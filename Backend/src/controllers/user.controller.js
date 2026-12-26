@@ -1,5 +1,5 @@
-import { ApiResponse } from '../../utils/ApiResponse.js';
-import { asyncHandler } from '../../utils/asyncHandler.js';
+import { ApiResponse } from '../utils/ApiResponse.js';
+import { asyncHandler } from '../utils/asyncHandler.js';
 import {
   assignRoleService,
   createUserService,
@@ -7,7 +7,7 @@ import {
   listUsersService,
   updateUserService,
   updateUserStatusService,
-} from './user.service.js';
+} from '../services/user.service.js';
 
 export const createUser = asyncHandler(async (req, res) => {
   const user = await createUserService(req.tenantId, req.body);

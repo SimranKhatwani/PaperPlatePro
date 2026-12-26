@@ -1,12 +1,12 @@
-import { ApiResponse } from '../../utils/ApiResponse.js';
-import { asyncHandler } from '../../utils/asyncHandler.js';
+import { ApiResponse } from '../utils/ApiResponse.js';
+import { asyncHandler } from '../utils/asyncHandler.js';
 import {
   createBranchService,
   getBranchByIdService,
   listBranchesService,
   updateBranchService,
   updateBranchStatusService,
-} from './branch.service.js';
+} from '../services/branch.service.js';
 
 export const createBranch = asyncHandler(async (req, res) => {
   const branch = await createBranchService(req.tenantId, req.body);

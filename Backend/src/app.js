@@ -8,10 +8,7 @@ import { sanitizeRequestInput } from './middleware/validateRequest.js';
 import { notFound } from './middleware/notFound.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { ApiResponse } from './utils/ApiResponse.js';
-import authRoutes from './modules/auth/auth.routes.js';
-import userRoutes from './modules/users/user.routes.js';
-import tenantRoutes from './modules/tenants/tenant.routes.js';
-import branchRoutes from './modules/branches/branch.routes.js';
+import apiRoutes from './routes/index.js';
 
 export const createApp = () => {
   const app = express();
@@ -65,10 +62,7 @@ export const createApp = () => {
   });
 
   // API v1 routes
-  app.use('/api/v1/auth', authRoutes);
-  app.use('/api/v1/users', userRoutes);
-  app.use('/api/v1/tenants', tenantRoutes);
-  app.use('/api/v1/branches', branchRoutes);
+  app.use('/api/v1', apiRoutes);
 
   // 404 & centralized error handler
   app.use(notFound);

@@ -1,9 +1,9 @@
 import { Router } from 'express';
-import { authenticate } from '../../middleware/authenticate.js';
-import { tenantAccess } from '../../middleware/tenantAccess.js';
-import { authorizePermission } from '../../middleware/authorizePermission.js';
-import { validateRequest } from '../../middleware/validateRequest.js';
-import { PERMISSIONS } from '../../rbac/permissions.js';
+import { authenticate } from '../middleware/authenticate.js';
+import { tenantAccess } from '../middleware/tenantAccess.js';
+import { authorizePermission } from '../middleware/authorizePermission.js';
+import { validateRequest } from '../middleware/validateRequest.js';
+import { PERMISSIONS } from '../rbac/permissions.js';
 import {
   assignRole,
   createUser,
@@ -11,14 +11,14 @@ import {
   listUsers,
   updateUser,
   updateUserStatus,
-} from './user.controller.js';
+} from '../controllers/user.controller.js';
 import {
   assignRoleSchema,
   createUserSchema,
   updateUserSchema,
   updateUserStatusSchema,
   userIdParamSchema,
-} from './user.validation.js';
+} from '../validations/user.validation.js';
 
 const router = Router();
 

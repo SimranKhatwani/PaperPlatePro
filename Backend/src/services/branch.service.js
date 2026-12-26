@@ -1,8 +1,8 @@
-import { Branch } from '../../models/Branch.model.js';
-import { Subscription } from '../../models/Subscription.model.js';
-import { Plan } from '../../models/Plan.model.js';
-import { ApiError } from '../../utils/ApiError.js';
-import { generateId } from '../../utils/generateId.js';
+import { Branch } from '../models/Branch.model.js';
+import { Subscription } from '../models/Subscription.model.js';
+import { Plan } from '../models/Plan.model.js';
+import { ApiError } from '../utils/ApiError.js';
+import { generateId } from '../utils/generateId.js';
 
 const checkBranchSubscriptionLimit = async (tenantId) => {
   const subscription = await Subscription.findOne({
@@ -92,7 +92,6 @@ export const createBranchService = async (tenantId, payload) => {
 export const listBranchesService = async (authContext) => {
   const filter = { tenant_id: authContext.tenant_id };
 
-  // Non-admins only see branches assigned to them
   if (!authContext.is_tenant_admin && !authContext.branch_scope.allBranches) {
     filter.branch_id = { $in: authContext.branch_scope.branchIds };
   }
@@ -164,7 +163,6 @@ export const updateBranchStatusService = async (tenantId, branchId, isActive) =>
     throw new ApiError(404, 'Branch not found.');
   }
 
-  // Enforce subscription branch limit when re-activating an inactive branch
   if (isActive && !branch.is_active) {
     await checkBranchSubscriptionLimit(tenantId);
   }

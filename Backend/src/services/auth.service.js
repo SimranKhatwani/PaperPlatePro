@@ -1,15 +1,15 @@
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import { env } from '../../config/env.js';
-import { Tenant } from '../../models/Tenant.model.js';
-import { User } from '../../models/User.model.js';
-import { Branch } from '../../models/Branch.model.js';
+import { env } from '../config/env.js';
+import { Tenant } from '../models/Tenant.model.js';
+import { User } from '../models/User.model.js';
+import { Branch } from '../models/Branch.model.js';
 import {
   getAccessibleBranchScope,
   getEffectivePermissions,
   isTenantAdmin,
-} from '../../rbac/rolePermissions.js';
-import { ApiError } from '../../utils/ApiError.js';
+} from '../rbac/rolePermissions.js';
+import { ApiError } from '../utils/ApiError.js';
 
 const signToken = ({ user, tenant }) => {
   return jwt.sign(

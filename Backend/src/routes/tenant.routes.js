@@ -1,11 +1,14 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { authenticate } from '../../middleware/authenticate.js';
-import { tenantAccess } from '../../middleware/tenantAccess.js';
-import { authorizePermission } from '../../middleware/authorizePermission.js';
-import { validateRequest } from '../../middleware/validateRequest.js';
-import { PERMISSIONS } from '../../rbac/permissions.js';
-import { getCurrentTenant, updateCurrentTenant } from './tenant.controller.js';
+import { authenticate } from '../middleware/authenticate.js';
+import { tenantAccess } from '../middleware/tenantAccess.js';
+import { authorizePermission } from '../middleware/authorizePermission.js';
+import { validateRequest } from '../middleware/validateRequest.js';
+import { PERMISSIONS } from '../rbac/permissions.js';
+import {
+  getCurrentTenant,
+  updateCurrentTenant,
+} from '../controllers/tenant.controller.js';
 
 const updateTenantSchema = {
   body: z

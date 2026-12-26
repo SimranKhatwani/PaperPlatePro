@@ -1,9 +1,9 @@
 import bcrypt from 'bcryptjs';
-import { User } from '../../models/User.model.js';
-import { Branch } from '../../models/Branch.model.js';
-import { ROLES, ROLE_DEFINITIONS } from '../../rbac/roles.js';
-import { ApiError } from '../../utils/ApiError.js';
-import { generateId } from '../../utils/generateId.js';
+import { User } from '../models/User.model.js';
+import { Branch } from '../models/Branch.model.js';
+import { ROLES, ROLE_DEFINITIONS } from '../rbac/roles.js';
+import { ApiError } from '../utils/ApiError.js';
+import { generateId } from '../utils/generateId.js';
 
 const normalizeRoleAssignment = async (tenantId, input) => {
   const roleDef = ROLE_DEFINITIONS[input.role_name];

@@ -1,9 +1,17 @@
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
-import { authenticate } from '../../middleware/authenticate.js';
-import { validateRequest } from '../../middleware/validateRequest.js';
-import { changePassword, getMe, login, logout } from './auth.controller.js';
-import { changePasswordSchema, loginSchema } from './auth.validation.js';
+import { authenticate } from '../middleware/authenticate.js';
+import { validateRequest } from '../middleware/validateRequest.js';
+import {
+  changePassword,
+  getMe,
+  login,
+  logout,
+} from '../controllers/auth.controller.js';
+import {
+  changePasswordSchema,
+  loginSchema,
+} from '../validations/auth.validation.js';
 
 const router = Router();
 

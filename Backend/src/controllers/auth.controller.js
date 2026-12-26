@@ -1,11 +1,11 @@
-import { env } from '../../config/env.js';
-import { ApiResponse } from '../../utils/ApiResponse.js';
-import { asyncHandler } from '../../utils/asyncHandler.js';
+import { env } from '../config/env.js';
+import { ApiResponse } from '../utils/ApiResponse.js';
+import { asyncHandler } from '../utils/asyncHandler.js';
 import {
   changePasswordService,
   getMeService,
   loginService,
-} from './auth.service.js';
+} from '../services/auth.service.js';
 
 const getCookieOptions = () => ({
   httpOnly: true,

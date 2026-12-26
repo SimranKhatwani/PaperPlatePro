@@ -18,37 +18,52 @@ Backend/
 │   ├── config/
 │   │   ├── database.js
 │   │   └── env.js
-│   ├── models/
-│   │   ├── Plan.model.js
-│   │   ├── Subscription.model.js
-│   │   ├── Tenant.model.js
-│   │   ├── Branch.model.js
-│   │   └── User.model.js
-│   ├── modules/
-│   │   ├── auth/
-│   │   ├── users/
-│   │   ├── tenants/
-│   │   └── branches/
+│   ├── controllers/
+│   │   ├── auth.controller.js
+│   │   ├── branch.controller.js
+│   │   ├── tenant.controller.js
+│   │   └── user.controller.js
 │   ├── middleware/
 │   │   ├── authenticate.js
 │   │   ├── authorizePermission.js
-│   │   ├── tenantAccess.js
 │   │   ├── branchAccess.js
 │   │   ├── errorHandler.js
 │   │   ├── notFound.js
+│   │   ├── tenantAccess.js
 │   │   └── validateRequest.js
+│   ├── models/
+│   │   ├── Branch.model.js
+│   │   ├── Plan.model.js
+│   │   ├── Subscription.model.js
+│   │   ├── Tenant.model.js
+│   │   └── User.model.js
 │   ├── rbac/
-│   │   ├── roles.js
 │   │   ├── permissions.js
 │   │   ├── rolePermissions.js
+│   │   ├── roles.js
 │   │   └── seedRbac.js
+│   ├── routes/
+│   │   ├── auth.routes.js
+│   │   ├── branch.routes.js
+│   │   ├── index.js
+│   │   ├── tenant.routes.js
+│   │   └── user.routes.js
+│   ├── services/
+│   │   ├── auth.service.js
+│   │   ├── branch.service.js
+│   │   ├── tenant.service.js
+│   │   └── user.service.js
 │   ├── utils/
 │   │   ├── ApiError.js
 │   │   ├── ApiResponse.js
 │   │   ├── asyncHandler.js
 │   │   └── generateId.js
+│   ├── validations/
+│   │   ├── auth.validation.js
+│   │   └── user.validation.js
 │   ├── app.js
 │   └── server.js
+├── .env
 ├── .env.example
 ├── .gitignore
 ├── package.json

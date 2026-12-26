@@ -1,9 +1,9 @@
-import { ApiResponse } from '../../utils/ApiResponse.js';
-import { asyncHandler } from '../../utils/asyncHandler.js';
+import { ApiResponse } from '../utils/ApiResponse.js';
+import { asyncHandler } from '../utils/asyncHandler.js';
 import {
   getCurrentTenantService,
   updateCurrentTenantService,
-} from './tenant.service.js';
+} from '../services/tenant.service.js';
 
 export const getCurrentTenant = asyncHandler(async (req, res) => {
   const data = await getCurrentTenantService(req.tenantId);

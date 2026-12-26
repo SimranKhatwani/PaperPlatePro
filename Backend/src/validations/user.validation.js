@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { SYSTEM_ROLE_NAMES } from '../../rbac/roles.js';
-import { ALL_PERMISSIONS } from '../../rbac/permissions.js';
+import { SYSTEM_ROLE_NAMES } from '../rbac/roles.js';
+import { ALL_PERMISSIONS } from '../rbac/permissions.js';
 
 const roleAssignmentInputSchema = z.object({
   role_name: z.enum(SYSTEM_ROLE_NAMES),

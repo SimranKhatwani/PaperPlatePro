@@ -1,7 +1,7 @@
-import { Tenant } from '../../models/Tenant.model.js';
-import { Subscription } from '../../models/Subscription.model.js';
-import { Plan } from '../../models/Plan.model.js';
-import { ApiError } from '../../utils/ApiError.js';
+import { Tenant } from '../models/Tenant.model.js';
+import { Subscription } from '../models/Subscription.model.js';
+import { Plan } from '../models/Plan.model.js';
+import { ApiError } from '../utils/ApiError.js';
 
 export const getCurrentTenantService = async (tenantId) => {
   const tenant = await Tenant.findOne({ tenant_id: tenantId });
