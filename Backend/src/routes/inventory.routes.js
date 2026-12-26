@@ -13,21 +13,21 @@ import * as ctrl from '../controllers/inventory.controller.js';
 import * as v from '../validations/erp.validation.js';
 
 const router = Router();
-router.use(authenticate, tenantAccess);
+router.use(['/stock-locations', '/inventory', '/stock-ledger', '/rolls'], authenticate, tenantAccess);
 
 // Stock Locations
-router.post('/stock-locations', authorizePermission(PERMISSIONS.INVENTORY_LOCATIONS_MANAGE), validateRequest(v.createLocationSchema), branchAccess(), ctrl.createStockLocation);
-router.get('/stock-locations', authorizePermission(PERMISSIONS.INVENTORY_VIEW), ctrl.listStockLocations);
-router.put('/stock-locations/:id', authorizePermission(PERMISSIONS.INVENTORY_LOCATIONS_MANAGE), ctrl.updateStockLocation);
-router.get('/inventory/summary', authorizePermission(PERMISSIONS.INVENTORY_VIEW), ctrl.getLocationStockSummary);
+router.post('/stock-locations', validateRequest(v.createLocationSchema), branchAccess(), authorizePermission(PERMISSIONS.INVENTORY_LOCATIONS_MANAGE), ctrl.createStockLocation);
+router.get('/stock-locations', branchAccess({ required: false }), authorizePermission(PERMISSIONS.INVENTORY_VIEW), ctrl.listStockLocations);
+router.put('/stock-locations/:id', validateRequest(v.updateLocationSchema), authorizePermission(PERMISSIONS.INVENTORY_LOCATIONS_MANAGE), ctrl.updateStockLocation);
+router.get('/inventory/summary', branchAccess({ required: false }), authorizePermission(PERMISSIONS.INVENTORY_VIEW), ctrl.getLocationStockSummary);
 
 // Stock Ledger, Transfers & Adjustments
-router.get('/stock-ledger', authorizePermission(PERMISSIONS.INVENTORY_VIEW), ctrl.listStockLedger);
-router.post('/inventory/transfer', authorizePermission(PERMISSIONS.INVENTORY_TRANSFER), validateRequest(v.transferStockSchema), branchAccess(), ctrl.transferStock);
-router.post('/inventory/adjust', authorizePermission(PERMISSIONS.INVENTORY_ADJUST), validateRequest(v.adjustStockSchema), branchAccess(), ctrl.adjustStock);
+router.get('/stock-ledger', branchAccess({ required: false }), authorizePermission(PERMISSIONS.INVENTORY_VIEW), ctrl.listStockLedger);
+router.post('/inventory/transfer', validateRequest(v.transferStockSchema), branchAccess(), authorizePermission(PERMISSIONS.INVENTORY_TRANSFER), ctrl.transferStock);
+router.post('/inventory/adjust', validateRequest(v.adjustStockSchema), branchAccess(), authorizePermission(PERMISSIONS.INVENTORY_ADJUST), ctrl.adjustStock);
 
 // Roll Traceability
-router.get('/rolls', authorizePermission(PERMISSIONS.ROLL_TRACEABILITY_VIEW), ctrl.listRolls);
+router.get('/rolls', branchAccess({ required: false }), authorizePermission(PERMISSIONS.ROLL_TRACEABILITY_VIEW), ctrl.listRolls);
 router.get('/rolls/:id', authorizePermission(PERMISSIONS.ROLL_TRACEABILITY_VIEW), ctrl.getRollDetail);
 
 export default router;

@@ -13,10 +13,10 @@ import * as ctrl from '../controllers/qc.controller.js';
 import * as v from '../validations/erp.validation.js';
 
 const router = Router();
-router.use(authenticate, tenantAccess);
+router.use('/qc-inspections', authenticate, tenantAccess);
 
-router.post('/qc-inspections', authorizePermission(PERMISSIONS.QC_INSPECT), validateRequest(v.createQcSchema), branchAccess(), ctrl.createQcInspection);
-router.get('/qc-inspections', authorizePermission(PERMISSIONS.QC_READ), ctrl.listQcInspections);
+router.post('/qc-inspections', validateRequest(v.createQcSchema), branchAccess(), authorizePermission(PERMISSIONS.QC_INSPECT), ctrl.createQcInspection);
+router.get('/qc-inspections', branchAccess({ required: false }), authorizePermission(PERMISSIONS.QC_READ), ctrl.listQcInspections);
 router.post('/qc-inspections/:id/approve', authorizePermission(PERMISSIONS.QC_APPROVE), ctrl.approveQcInspection);
 
 export default router;

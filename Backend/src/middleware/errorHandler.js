@@ -2,10 +2,17 @@ import { env } from '../config/env.js';
 
 // eslint-disable-next-line no-unused-vars
 export const errorHandler = (err, _req, res, _next) => {
-  let statusCode = err.statusCode || 500;
+  let statusCode = err.statusCode || err.status || 500;
   let message = err.message || 'Internal server error.';
   let errors = err.errors || null;
   let code = err.code || null;
+
+  // Malformed JSON request body from express.json()
+  if (err instanceof SyntaxError && err.status === 400 && 'body' in err) {
+    statusCode = 400;
+    message = 'Malformed JSON request body.';
+    code = 'INVALID_JSON';
+  }
 
   // Mongoose duplicate key error
   if (err.code === 11000) {

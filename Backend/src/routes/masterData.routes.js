@@ -12,7 +12,7 @@ import * as ctrl from '../controllers/masterData.controller.js';
 import * as v from '../validations/erp.validation.js';
 
 const router = Router();
-router.use(authenticate, tenantAccess);
+router.use(['/customers', '/suppliers', '/raw-materials', '/finished-goods'], authenticate, tenantAccess);
 
 // Customers
 router.post('/customers', authorizePermission(PERMISSIONS.CUSTOMERS_CREATE), validateRequest(v.createCustomerSchema), ctrl.createCustomer);

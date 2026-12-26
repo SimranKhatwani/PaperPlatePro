@@ -98,6 +98,15 @@ export const createLocationSchema = {
   }),
 };
 
+export const updateLocationSchema = {
+  body: z.object({
+    location_name: z.string().trim().min(2).max(120).optional(),
+    location_type: z.enum(['RAW_MATERIAL_STORE', 'WIP', 'FINISHED_GOODS_STORE', 'QUARANTINE', 'SCRAP', 'OTHER']).optional(),
+    description: z.string().trim().max(300).optional(),
+    is_active: z.boolean().optional(),
+  }).refine((d) => Object.keys(d).length > 0, { message: 'At least one field must be provided for update.' }),
+};
+
 export const transferStockSchema = {
   body: z.object({
     branch_id: z.string().trim().min(1),
@@ -139,6 +148,23 @@ export const createPoSchema = {
       )
       .min(1),
   }),
+};
+
+export const updatePoSchema = {
+  body: z.object({
+    po_date: z.string().optional(),
+    items_embedded: z
+      .array(
+        z.object({
+          material_id: z.string().trim().min(1),
+          ordered_qty: posNum,
+          unit_price: nonNegNum,
+          gst_rate: nonNegNum.max(100).optional(),
+        })
+      )
+      .min(1)
+      .optional(),
+  }).refine((d) => Object.keys(d).length > 0, { message: 'At least one field must be provided for update.' }),
 };
 
 export const createGrnSchema = {

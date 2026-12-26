@@ -16,6 +16,7 @@ export const authorizePermission = (...requiredPermissions) => {
       req.params?.branchId ||
       req.body?.branch_id ||
       req.query?.branch_id ||
+      req.headers?.['x-branch-id'] ||
       null;
 
     // Evaluate permissions within requested branch context when branchId is present

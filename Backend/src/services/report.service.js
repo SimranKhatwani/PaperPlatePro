@@ -44,6 +44,10 @@ export const getDashboardSummaryService = async (tenantId, query = {}) => {
     customerReceiptsAgg,
     supplierPaymentsAgg,
     grnBillsAgg,
+    salesReturnsAgg,
+    purchaseReturnsAgg,
+    custAdjAgg,
+    suppAdjAgg,
   ] = await Promise.all([
     Customer.countDocuments({ tenant_id: tenantId, status: 'ACTIVE' }),
     Supplier.countDocuments({ tenant_id: tenantId, status: 'ACTIVE' }),
@@ -89,6 +93,22 @@ export const getDashboardSummaryService = async (tenantId, query = {}) => {
       { $match: { ...base, status: { $ne: 'CANCELLED' } } },
       { $group: { _id: null, total: { $sum: '$bill_amount' } } },
     ]),
+    ReturnDoc.aggregate([
+      { $match: { ...base, return_type: 'SALES_RETURN', status: { $in: ['APPROVED', 'COMPLETED'] } } },
+      { $group: { _id: null, total: { $sum: '$total_amount' } } },
+    ]),
+    ReturnDoc.aggregate([
+      { $match: { ...base, return_type: 'PURCHASE_RETURN', status: { $in: ['APPROVED', 'COMPLETED'] } } },
+      { $group: { _id: null, total: { $sum: '$total_amount' } } },
+    ]),
+    FinancialAdjustment.aggregate([
+      { $match: { ...base, adjustment_type: { $in: ['CUSTOMER_DEBIT', 'CUSTOMER_CREDIT'] }, status: 'POSTED' } },
+      { $group: { _id: '$adjustment_type', total: { $sum: '$amount' } } },
+    ]),
+    FinancialAdjustment.aggregate([
+      { $match: { ...base, adjustment_type: { $in: ['SUPPLIER_DEBIT', 'SUPPLIER_CREDIT'] }, status: 'POSTED' } },
+      { $group: { _id: '$adjustment_type', total: { $sum: '$amount' } } },
+    ]),
   ]);
 
   const stockMap = {};
@@ -98,8 +118,15 @@ export const getDashboardSummaryService = async (tenantId, query = {}) => {
 
   const totalSales = salesAgg.length ? round2(toNumber(salesAgg[0].total)) : 0;
   const totalReceipts = customerReceiptsAgg.length ? round2(toNumber(customerReceiptsAgg[0].total)) : 0;
+  const totalSalesReturns = salesReturnsAgg.length ? round2(toNumber(salesReturnsAgg[0].total)) : 0;
+  const custDebitAdj = toNumber(custAdjAgg.find((a) => a._id === 'CUSTOMER_DEBIT')?.total);
+  const custCreditAdj = toNumber(custAdjAgg.find((a) => a._id === 'CUSTOMER_CREDIT')?.total);
+
   const totalGrnBills = grnBillsAgg.length ? round2(toNumber(grnBillsAgg[0].total)) : 0;
   const totalSupplierPayments = supplierPaymentsAgg.length ? round2(toNumber(supplierPaymentsAgg[0].total)) : 0;
+  const totalPurchaseReturns = purchaseReturnsAgg.length ? round2(toNumber(purchaseReturnsAgg[0].total)) : 0;
+  const suppDebitAdj = toNumber(suppAdjAgg.find((a) => a._id === 'SUPPLIER_DEBIT')?.total);
+  const suppCreditAdj = toNumber(suppAdjAgg.find((a) => a._id === 'SUPPLIER_CREDIT')?.total);
 
   return {
     total_customers: totalCustomers,
@@ -123,8 +150,8 @@ export const getDashboardSummaryService = async (tenantId, query = {}) => {
       total_packed: packagingAgg.length ? round3(toNumber(packagingAgg[0].total_packed)) : 0,
     },
     pending_deliveries: pendingDeliveries,
-    customer_outstanding: round2(Math.max(0, totalSales - totalReceipts)),
-    supplier_outstanding: round2(Math.max(0, totalGrnBills - totalSupplierPayments)),
+    customer_outstanding: round2(Math.max(0, totalSales + custDebitAdj - totalReceipts - totalSalesReturns - custCreditAdj)),
+    supplier_outstanding: round2(Math.max(0, totalGrnBills + suppCreditAdj - totalSupplierPayments - totalPurchaseReturns - suppDebitAdj)),
   };
 };
 

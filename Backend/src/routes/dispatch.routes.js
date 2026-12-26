@@ -13,15 +13,15 @@ import * as ctrl from '../controllers/dispatch.controller.js';
 import * as v from '../validations/erp.validation.js';
 
 const router = Router();
-router.use(authenticate, tenantAccess);
+router.use(['/dispatches', '/deliveries'], authenticate, tenantAccess);
 
 // Vehicle Dispatch
-router.post('/dispatches', authorizePermission(PERMISSIONS.DISPATCH_CREATE), validateRequest(v.createDispatchSchema), branchAccess(), ctrl.createDispatch);
-router.get('/dispatches', authorizePermission(PERMISSIONS.DISPATCH_READ), ctrl.listDispatches);
+router.post('/dispatches', validateRequest(v.createDispatchSchema), branchAccess(), authorizePermission(PERMISSIONS.DISPATCH_CREATE), ctrl.createDispatch);
+router.get('/dispatches', branchAccess({ required: false }), authorizePermission(PERMISSIONS.DISPATCH_READ), ctrl.listDispatches);
 
-// Delivery 
-router.post('/deliveries', authorizePermission(PERMISSIONS.DELIVERY_CREATE), validateRequest(v.createDeliverySchema), branchAccess(), ctrl.createDelivery);
-router.get('/deliveries', authorizePermission(PERMISSIONS.DELIVERY_READ), ctrl.listDeliveries);
-router.patch('/deliveries/:id/status', authorizePermission(PERMISSIONS.DELIVERY_UPDATE), validateRequest(v.updateDeliveryStatusSchema), ctrl.updateDeliveryStatus);
+// Delivery Register
+router.post('/deliveries', validateRequest(v.createDeliverySchema), branchAccess(), authorizePermission(PERMISSIONS.DELIVERY_CREATE), ctrl.createDelivery);
+router.get('/deliveries', branchAccess({ required: false }), authorizePermission(PERMISSIONS.DELIVERY_READ), ctrl.listDeliveries);
+router.patch('/deliveries/:id/status', validateRequest(v.updateDeliveryStatusSchema), authorizePermission(PERMISSIONS.DELIVERY_UPDATE), ctrl.updateDeliveryStatus);
 
 export default router;

@@ -13,22 +13,22 @@ import * as ctrl from '../controllers/production.controller.js';
 import * as v from '../validations/erp.validation.js';
 
 const router = Router();
-router.use(authenticate, tenantAccess);
+router.use(['/work-orders', '/material-issues', '/production-entries', '/packaging'], authenticate, tenantAccess);
 
 // Work Orders
-router.post('/work-orders', authorizePermission(PERMISSIONS.WORK_ORDERS_CREATE), validateRequest(v.createWorkOrderSchema), branchAccess(), ctrl.createWorkOrder);
-router.get('/work-orders', authorizePermission(PERMISSIONS.WORK_ORDERS_READ), ctrl.listWorkOrders);
+router.post('/work-orders', validateRequest(v.createWorkOrderSchema), branchAccess(), authorizePermission(PERMISSIONS.WORK_ORDERS_CREATE), ctrl.createWorkOrder);
+router.get('/work-orders', branchAccess({ required: false }), authorizePermission(PERMISSIONS.WORK_ORDERS_READ), ctrl.listWorkOrders);
 router.get('/work-orders/:id', authorizePermission(PERMISSIONS.WORK_ORDERS_READ), ctrl.getWorkOrderById);
 
 // Material Issues
-router.post('/material-issues', authorizePermission(PERMISSIONS.MATERIAL_ISSUES_CREATE), validateRequest(v.createMaterialIssueSchema), branchAccess(), ctrl.createMaterialIssue);
+router.post('/material-issues', validateRequest(v.createMaterialIssueSchema), branchAccess(), authorizePermission(PERMISSIONS.MATERIAL_ISSUES_CREATE), ctrl.createMaterialIssue);
 
 // Production Entries
-router.post('/production-entries', authorizePermission(PERMISSIONS.PRODUCTION_CREATE), validateRequest(v.createProductionEntrySchema), branchAccess(), ctrl.createProductionEntry);
-router.get('/production-entries', authorizePermission(PERMISSIONS.PRODUCTION_READ), ctrl.listProductionEntries);
+router.post('/production-entries', validateRequest(v.createProductionEntrySchema), branchAccess(), authorizePermission(PERMISSIONS.PRODUCTION_CREATE), ctrl.createProductionEntry);
+router.get('/production-entries', branchAccess({ required: false }), authorizePermission(PERMISSIONS.PRODUCTION_READ), ctrl.listProductionEntries);
 
 // Packaging
-router.post('/packaging', authorizePermission(PERMISSIONS.PACKAGING_CREATE), validateRequest(v.createPackagingSchema), branchAccess(), ctrl.createPackaging);
-router.get('/packaging', authorizePermission(PERMISSIONS.PACKAGING_READ), ctrl.listPackaging);
+router.post('/packaging', validateRequest(v.createPackagingSchema), branchAccess(), authorizePermission(PERMISSIONS.PACKAGING_CREATE), ctrl.createPackaging);
+router.get('/packaging', branchAccess({ required: false }), authorizePermission(PERMISSIONS.PACKAGING_READ), ctrl.listPackaging);
 
 export default router;
