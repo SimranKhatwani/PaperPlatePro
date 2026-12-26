@@ -1,6 +1,8 @@
 /**
  * @file MongoDB Atlas / Mongoose connection manager
  * Includes automatic public-DNS fallback for Windows/ISP resolvers blocking SRV lookups.
+ * Note: Atlas Network Access allows 0.0.0.0/0 for development/testing;
+ * restrict to production server IP(s) before deploying to production.
  */
 import dns from 'node:dns';
 import mongoose from 'mongoose';

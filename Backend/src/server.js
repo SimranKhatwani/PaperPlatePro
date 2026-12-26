@@ -10,9 +10,10 @@ const startServer = async () => {
   await connectDatabase();
 
   const app = createApp();
-  const server = app.listen(env.PORT, () => {
+  const HOST = '0.0.0.0';
+  const server = app.listen(env.PORT, HOST, () => {
     console.log(
-      `[SERVER] Paper Plate ERP Backend listening on port ${env.PORT} (${env.NODE_ENV})`
+      `[SERVER] Paper Plate ERP Backend listening on http://${HOST}:${env.PORT} (${env.NODE_ENV})`
     );
   });
 
