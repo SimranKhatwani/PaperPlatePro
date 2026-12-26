@@ -1,0 +1,149 @@
+import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
+import { env } from '../../config/env.js';
+import { Tenant } from '../../models/Tenant.model.js';
+import { User } from '../../models/User.model.js';
+import { Branch } from '../../models/Branch.model.js';
+import {
+  getAccessibleBranchScope,
+  getEffectivePermissions,
+  isTenantAdmin,
+} from '../../rbac/rolePermissions.js';
+import { ApiError } from '../../utils/ApiError.js';
+
+const signToken = ({ user, tenant }) => {
+  return jwt.sign(
+    {
+      sub: user.user_id,
+      user_id: user.user_id,
+      tenant_id: tenant.tenant_id,
+    },
+    env.JWT_SECRET,
+    {
+      algorithm: 'HS256',
+      expiresIn: env.JWT_EXPIRES_IN,
+    }
+  );
+};
+
+const buildSessionResponse = async (user, tenant) => {
+  const roleAssignments = user.role_assignments_embedded || [];
+  const branchScope = getAccessibleBranchScope(roleAssignments);
+  const permissions = getEffectivePermissions(roleAssignments);
+
+  let accessibleBranches = [];
+  if (branchScope.allBranches) {
+    accessibleBranches = await Branch.find({
+      tenant_id: tenant.tenant_id,
+      is_active: true,
+    })
+      .select('branch_id branch_name address GSTIN is_active -_id')
+      .lean();
+  } else if (branchScope.branchIds.length > 0) {
+    accessibleBranches = await Branch.find({
+      tenant_id: tenant.tenant_id,
+      branch_id: { $in: branchScope.branchIds },
+      is_active: true,
+    })
+      .select('branch_id branch_name address GSTIN is_active -_id')
+      .lean();
+  }
+
+  return {
+    user: {
+      user_id: user.user_id,
+      tenant_id: user.tenant_id,
+      name: user.name,
+      email: user.email,
+      status: user.status,
+      is_tenant_admin: isTenantAdmin(roleAssignments),
+      role_assignments_embedded: roleAssignments,
+    },
+    tenant: {
+      tenant_id: tenant.tenant_id,
+      business_name: tenant.business_name,
+      email: tenant.email,
+      status: tenant.status,
+    },
+    accessible_branches: accessibleBranches,
+    permissions,
+  };
+};
+
+export const loginService = async ({ email, password, tenant_id, tenant_email }) => {
+  const tenantFilter = tenant_id
+    ? { tenant_id: tenant_id.trim() }
+    : { email: tenant_email.trim().toLowerCase() };
+
+  const tenant = await Tenant.findOne(tenantFilter).lean();
+  if (!tenant || tenant.status !== 'ACTIVE') {
+    throw new ApiError(401, 'Invalid credentials or inactive tenant.');
+  }
+
+  const user = await User.findOne({
+    tenant_id: tenant.tenant_id,
+    email: email.trim().toLowerCase(),
+  }).select('+password_hash');
+
+  if (!user || user.status !== 'ACTIVE') {
+    throw new ApiError(401, 'Invalid credentials or inactive user account.');
+  }
+
+  const isPasswordValid = await user.comparePassword(password);
+  if (!isPasswordValid) {
+    throw new ApiError(401, 'Invalid credentials.');
+  }
+
+  const token = signToken({ user, tenant });
+  const session = await buildSessionResponse(user.toJSON(), tenant);
+
+  return { token, ...session };
+};
+
+export const getMeService = async (authContext) => {
+  const tenant = await Tenant.findOne({
+    tenant_id: authContext.tenant_id,
+    status: 'ACTIVE',
+  }).lean();
+
+  if (!tenant) {
+    throw new ApiError(401, 'Tenant is inactive or does not exist.');
+  }
+
+  const user = await User.findOne({
+    user_id: authContext.user_id,
+    tenant_id: authContext.tenant_id,
+  }).lean();
+
+  if (!user || user.status !== 'ACTIVE') {
+    throw new ApiError(401, 'User account is inactive or does not exist.');
+  }
+
+  return buildSessionResponse(user, tenant);
+};
+
+export const changePasswordService = async ({
+  userId,
+  tenantId,
+  currentPassword,
+  newPassword,
+}) => {
+  const user = await User.findOne({
+    user_id: userId,
+    tenant_id: tenantId,
+  }).select('+password_hash');
+
+  if (!user) {
+    throw new ApiError(404, 'User not found.');
+  }
+
+  const isMatch = await user.comparePassword(currentPassword);
+  if (!isMatch) {
+    throw new ApiError(400, 'Current password is incorrect.');
+  }
+
+  user.password_hash = await bcrypt.hash(newPassword, 12);
+  await user.save();
+
+  return { user_id: user.user_id, updated: true };
+};

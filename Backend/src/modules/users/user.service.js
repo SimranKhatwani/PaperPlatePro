@@ -1,0 +1,191 @@
+import bcrypt from 'bcryptjs';
+import { User } from '../../models/User.model.js';
+import { Branch } from '../../models/Branch.model.js';
+import { ROLES, ROLE_DEFINITIONS } from '../../rbac/roles.js';
+import { ApiError } from '../../utils/ApiError.js';
+import { generateId } from '../../utils/generateId.js';
+
+const normalizeRoleAssignment = async (tenantId, input) => {
+  const roleDef = ROLE_DEFINITIONS[input.role_name];
+  if (!roleDef) {
+    throw new ApiError(400, `Unsupported role: ${input.role_name}`);
+  }
+
+  let branchScope = input.branch_scope || roleDef.default_branch_scope;
+  let branchId = input.branch_id ?? null;
+
+  if (input.role_name === ROLES.TENANT_ADMIN) {
+    branchScope = 'ALL';
+    branchId = null;
+  } else if (branchScope === 'ASSIGNED') {
+    if (!branchId) {
+      throw new ApiError(
+        400,
+        `branch_id is required when assigning role ${input.role_name} with ASSIGNED branch scope.`
+      );
+    }
+
+    const branch = await Branch.findOne({
+      branch_id: branchId,
+      tenant_id: tenantId,
+    }).lean();
+
+    if (!branch) {
+      throw new ApiError(404, `Branch '${branchId}' not found in your tenant.`);
+    }
+  } else {
+    branchId = null;
+  }
+
+  return {
+    role_id: roleDef.role_id,
+    role_name: roleDef.role_name,
+    branch_id: branchId,
+    branch_scope: branchScope,
+    assigned_permissions: Array.from(new Set(input.assigned_permissions || [])),
+  };
+};
+
+export const createUserService = async (tenantId, payload) => {
+  const normalizedEmail = payload.email.trim().toLowerCase();
+
+  const existing = await User.findOne({
+    tenant_id: tenantId,
+    email: normalizedEmail,
+  }).lean();
+
+  if (existing) {
+    throw new ApiError(409, 'A user with this email already exists in your tenant.');
+  }
+
+  const normalizedAssignments = [];
+  if (Array.isArray(payload.role_assignments_embedded)) {
+    for (const assignment of payload.role_assignments_embedded) {
+      normalizedAssignments.push(await normalizeRoleAssignment(tenantId, assignment));
+    }
+  }
+
+  const passwordHash = await bcrypt.hash(payload.password, 12);
+
+  const user = await User.create({
+    user_id: generateId('USR'),
+    tenant_id: tenantId,
+    name: payload.name.trim(),
+    email: normalizedEmail,
+    password_hash: passwordHash,
+    status: payload.status || 'ACTIVE',
+    role_assignments_embedded: normalizedAssignments,
+  });
+
+  return user.toJSON();
+};
+
+export const listUsersService = async (tenantId, query = {}) => {
+  const filter = { tenant_id: tenantId };
+
+  if (query.status) {
+    filter.status = String(query.status).toUpperCase();
+  }
+
+  if (query.branch_id) {
+    filter['role_assignments_embedded.branch_id'] = String(query.branch_id).trim();
+  }
+
+  const users = await User.find(filter).sort({ createdAt: -1 });
+  return users.map((user) => user.toJSON());
+};
+
+export const getUserByIdService = async (tenantId, userId) => {
+  const user = await User.findOne({
+    tenant_id: tenantId,
+    user_id: userId,
+  });
+
+  if (!user) {
+    throw new ApiError(404, 'User not found.');
+  }
+
+  return user.toJSON();
+};
+
+export const updateUserService = async (tenantId, userId, payload) => {
+  const user = await User.findOne({
+    tenant_id: tenantId,
+    user_id: userId,
+  });
+
+  if (!user) {
+    throw new ApiError(404, 'User not found.');
+  }
+
+  if (payload.name !== undefined) {
+    user.name = payload.name.trim();
+  }
+
+  if (payload.email !== undefined) {
+    const normalizedEmail = payload.email.trim().toLowerCase();
+    if (normalizedEmail !== user.email) {
+      const duplicate = await User.findOne({
+        tenant_id: tenantId,
+        email: normalizedEmail,
+        user_id: { $ne: userId },
+      }).lean();
+      if (duplicate) {
+        throw new ApiError(409, 'Email is already in use by another user in your tenant.');
+      }
+      user.email = normalizedEmail;
+    }
+  }
+
+  await user.save();
+  return user.toJSON();
+};
+
+export const updateUserStatusService = async (tenantId, userId, status, actorUserId) => {
+  const user = await User.findOne({
+    tenant_id: tenantId,
+    user_id: userId,
+  });
+
+  if (!user) {
+    throw new ApiError(404, 'User not found.');
+  }
+
+  if (user.user_id === actorUserId && status !== 'ACTIVE') {
+    throw new ApiError(400, 'You cannot deactivate or suspend your own account.');
+  }
+
+  user.status = status;
+  await user.save();
+  return user.toJSON();
+};
+
+export const assignRoleService = async (tenantId, userId, roleInput) => {
+  const user = await User.findOne({
+    tenant_id: tenantId,
+    user_id: userId,
+  });
+
+  if (!user) {
+    throw new ApiError(404, 'User not found.');
+  }
+
+  const normalized = await normalizeRoleAssignment(tenantId, roleInput);
+
+  const existingIndex = user.role_assignments_embedded.findIndex(
+    (entry) =>
+      entry.role_name === normalized.role_name &&
+      entry.branch_id === normalized.branch_id &&
+      entry.branch_scope === normalized.branch_scope
+  );
+
+  if (existingIndex >= 0) {
+    user.role_assignments_embedded[existingIndex].assigned_permissions =
+      normalized.assigned_permissions;
+  } else {
+    user.role_assignments_embedded.push(normalized);
+  }
+
+  await user.save();
+  return user.toJSON();
+};

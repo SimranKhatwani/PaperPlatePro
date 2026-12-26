@@ -1,0 +1,64 @@
+import { Router } from 'express';
+import { authenticate } from '../../middleware/authenticate.js';
+import { tenantAccess } from '../../middleware/tenantAccess.js';
+import { authorizePermission } from '../../middleware/authorizePermission.js';
+import { validateRequest } from '../../middleware/validateRequest.js';
+import { PERMISSIONS } from '../../rbac/permissions.js';
+import {
+  assignRole,
+  createUser,
+  getUserById,
+  listUsers,
+  updateUser,
+  updateUserStatus,
+} from './user.controller.js';
+import {
+  assignRoleSchema,
+  createUserSchema,
+  updateUserSchema,
+  updateUserStatusSchema,
+  userIdParamSchema,
+} from './user.validation.js';
+
+const router = Router();
+
+router.use(authenticate, tenantAccess);
+
+router.post(
+  '/',
+  authorizePermission(PERMISSIONS.USERS_CREATE),
+  validateRequest(createUserSchema),
+  createUser
+);
+
+router.get('/', authorizePermission(PERMISSIONS.USERS_READ), listUsers);
+
+router.get(
+  '/:id',
+  authorizePermission(PERMISSIONS.USERS_READ),
+  validateRequest(userIdParamSchema),
+  getUserById
+);
+
+router.put(
+  '/:id',
+  authorizePermission(PERMISSIONS.USERS_UPDATE),
+  validateRequest(updateUserSchema),
+  updateUser
+);
+
+router.patch(
+  '/:id/status',
+  authorizePermission(PERMISSIONS.USERS_UPDATE),
+  validateRequest(updateUserStatusSchema),
+  updateUserStatus
+);
+
+router.post(
+  '/:id/assign-role',
+  authorizePermission(PERMISSIONS.USERS_ASSIGN_ROLE),
+  validateRequest(assignRoleSchema),
+  assignRole
+);
+
+export default router;
