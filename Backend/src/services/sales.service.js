@@ -1,0 +1,336 @@
+import { SalesOrder } from '../models/SalesOrder.model.js';
+import { SalesInvoice } from '../models/SalesInvoice.model.js';
+import { Customer } from '../models/Customer.model.js';
+import { FinishedGood } from '../models/FinishedGood.model.js';
+import { Branch } from '../models/Branch.model.js';
+import { Tenant } from '../models/Tenant.model.js';
+import { Payment } from '../models/Payment.model.js';
+import { ReturnDoc } from '../models/Return.model.js';
+import { ApiError } from '../utils/ApiError.js';
+import { generateId } from '../utils/generateId.js';
+import { generateDocumentNumber } from '../utils/docNumber.js';
+import { sessionOpt, withTransaction } from '../utils/dbTransaction.js';
+import { buildPaginatedResult, parsePagination, round2, round3, toNumber } from '../utils/pagination.js';
+import { logAudit } from './auditLog.service.js';
+
+const getStateCode = (gstin) => {
+  if (!gstin || typeof gstin !== 'string' || gstin.trim().length < 2) return null;
+  const code = gstin.trim().slice(0, 2);
+  return /^\d{2}$/.test(code) ? code : null;
+};
+
+// ---------------- Sales Orders ----------------
+const buildSalesOrderItems = async (tenantId, items, session = null) => {
+  const built = [];
+  let totalAmount = 0;
+
+  for (const item of items) {
+    const fg = await FinishedGood.findOne({ tenant_id: tenantId, product_id: item.product_id })
+      .session(session)
+      .lean();
+    if (!fg) throw new ApiError(404, `Finished good '${item.product_id}' not found.`);
+
+    const qty = round3(item.ordered_qty);
+    const price = round2(item.unit_price);
+    const gstRate = item.gst_rate !== undefined ? round2(item.gst_rate) : toNumber(fg.GST_rate);
+    const lineTaxable = round2(qty * price);
+    const lineTotal = round2(lineTaxable * (1 + gstRate / 100));
+    totalAmount = round2(totalAmount + lineTotal);
+
+    built.push({
+      product_id: fg.product_id,
+      product_name: fg.product_name,
+      unit: fg.unit,
+      ordered_qty: String(qty),
+      processed_qty: '0',
+      delivered_qty: '0',
+      unit_price: String(price),
+      gst_rate: String(gstRate),
+      line_total: String(lineTotal),
+    });
+  }
+
+  return { items: built, totalAmount };
+};
+
+export const createSalesOrderService = async (tenantId, branchId, payload, actorUserId) => {
+  return withTransaction(async (session) => {
+    const customer = await Customer.findOne({
+      tenant_id: tenantId,
+      customer_id: payload.customer_id,
+      status: 'ACTIVE',
+    })
+      .session(session)
+      .lean();
+    if (!customer) throw new ApiError(404, 'Active customer not found.');
+
+    const { items, totalAmount } = await buildSalesOrderItems(tenantId, payload.items_embedded, session);
+    const orderNumber = await generateDocumentNumber(SalesOrder, {
+      tenantId,
+      field: 'order_number',
+      prefix: 'SO',
+      session,
+    });
+
+    const [so] = await SalesOrder.create(
+      [
+        {
+          sales_order_id: generateId('SO'),
+          tenant_id: tenantId,
+          branch_id: branchId,
+          customer_id: customer.customer_id,
+          order_number: orderNumber,
+          order_date: payload.order_date ? new Date(payload.order_date) : new Date(),
+          items_embedded: items,
+          total_amount: String(totalAmount),
+          status: 'DRAFT',
+        },
+      ],
+      sessionOpt(session)
+    );
+
+    await logAudit({ tenantId, userId: actorUserId, action: 'CREATE', module: 'SALES_ORDER', recordId: so.sales_order_id, session });
+    return so.toJSON();
+  });
+};
+
+export const listSalesOrdersService = async (tenantId, query = {}) => {
+  const { page, limit, skip, sort } = parsePagination(query, '-order_date');
+  const filter = { tenant_id: tenantId };
+  if (query.branch_id) filter.branch_id = String(query.branch_id).trim();
+  if (query.customer_id) filter.customer_id = String(query.customer_id).trim();
+  if (query.status) filter.status = String(query.status).toUpperCase();
+
+  const [items, total] = await Promise.all([
+    SalesOrder.find(filter).sort(sort).skip(skip).limit(limit),
+    SalesOrder.countDocuments(filter),
+  ]);
+  return buildPaginatedResult(items.map((d) => d.toJSON()), total, { page, limit });
+};
+
+export const getSalesOrderByIdService = async (tenantId, salesOrderId) => {
+  const so = await SalesOrder.findOne({ tenant_id: tenantId, sales_order_id: salesOrderId });
+  if (!so) throw new ApiError(404, 'Sales order not found.');
+  return so.toJSON();
+};
+
+export const confirmSalesOrderService = async (tenantId, salesOrderId, actorUserId) => {
+  const so = await SalesOrder.findOne({ tenant_id: tenantId, sales_order_id: salesOrderId });
+  if (!so) throw new ApiError(404, 'Sales order not found.');
+  if (so.status !== 'DRAFT') throw new ApiError(409, `Cannot confirm order in '${so.status}' status.`);
+  so.status = 'CONFIRMED';
+  await so.save();
+  await logAudit({ tenantId, userId: actorUserId, action: 'CONFIRM', module: 'SALES_ORDER', recordId: salesOrderId });
+  return so.toJSON();
+};
+
+export const cancelSalesOrderService = async (tenantId, salesOrderId, actorUserId) => {
+  const so = await SalesOrder.findOne({ tenant_id: tenantId, sales_order_id: salesOrderId });
+  if (!so) throw new ApiError(404, 'Sales order not found.');
+  if (['DELIVERED', 'CANCELLED'].includes(so.status)) {
+    throw new ApiError(409, `Cannot cancel order in '${so.status}' status.`);
+  }
+  so.status = 'CANCELLED';
+  await so.save();
+  await logAudit({ tenantId, userId: actorUserId, action: 'CANCEL', module: 'SALES_ORDER', recordId: salesOrderId });
+  return so.toJSON();
+};
+
+// ---------------- Sales Invoices ----------------
+export const getInvoiceOutstanding = async (tenantId, invoiceId, session = null) => {
+  const invoice = await SalesInvoice.findOne({ tenant_id: tenantId, invoice_id: invoiceId })
+    .session(session)
+    .lean();
+  if (!invoice) throw new ApiError(404, 'Sales invoice not found.');
+
+  const paymentsAgg = Payment.aggregate([
+    { $match: { tenant_id: tenantId, status: 'POSTED', 'allocations_embedded.document_id': invoiceId } },
+    { $unwind: '$allocations_embedded' },
+    { $match: { 'allocations_embedded.document_id': invoiceId, 'allocations_embedded.document_type': 'SALES_INVOICE' } },
+    { $group: { _id: null, total: { $sum: '$allocations_embedded.allocated_amount' } } },
+  ]);
+  if (session) paymentsAgg.session(session);
+  const paidRes = await paymentsAgg;
+  const paid = paidRes.length ? toNumber(paidRes[0].total) : 0;
+
+  const returnsQuery = ReturnDoc.find({
+    tenant_id: tenantId,
+    return_type: 'SALES_RETURN',
+    source_type: 'SALES_INVOICE',
+    source_id: invoiceId,
+    status: { $in: ['APPROVED', 'COMPLETED'] },
+  }).lean();
+  if (session) returnsQuery.session(session);
+  const returns = await returnsQuery;
+  const returned = returns.reduce((s, r) => s + toNumber(r.total_amount), 0);
+
+  const grandTotal = toNumber(invoice.grand_total);
+  return {
+    grand_total: round2(grandTotal),
+    paid_amount: round2(paid),
+    returned_amount: round2(returned),
+    outstanding_amount: round2(Math.max(0, grandTotal - paid - returned)),
+  };
+};
+
+export const createSalesInvoiceService = async (tenantId, branchId, payload, actorUserId) => {
+  return withTransaction(async (session) => {
+    const customer = await Customer.findOne({
+      tenant_id: tenantId,
+      customer_id: payload.customer_id,
+    })
+      .session(session)
+      .lean();
+    if (!customer) throw new ApiError(404, 'Customer not found.');
+
+    const [branch, tenant] = await Promise.all([
+      Branch.findOne({ tenant_id: tenantId, branch_id: branchId }).session(session).lean(),
+      Tenant.findOne({ tenant_id: tenantId }).session(session).lean(),
+    ]);
+
+    const sellerState = getStateCode(branch?.GSTIN || tenant?.GSTIN);
+    const buyerState = getStateCode(customer.GSTIN);
+    const isInterState =
+      payload.is_inter_state !== undefined
+        ? Boolean(payload.is_inter_state)
+        : Boolean(sellerState && buyerState && sellerState !== buyerState);
+
+    if (payload.sales_order_id) {
+      const so = await SalesOrder.findOne({
+        tenant_id: tenantId,
+        branch_id: branchId,
+        sales_order_id: payload.sales_order_id,
+      })
+        .session(session)
+        .lean();
+      if (!so) throw new ApiError(404, 'Sales order not found in this branch.');
+    }
+
+    const builtItems = [];
+    let totalTaxable = 0;
+    let totalCgst = 0;
+    let totalSgst = 0;
+    let totalIgst = 0;
+    let grandTotal = 0;
+
+    for (const item of payload.items_embedded) {
+      const fg = await FinishedGood.findOne({ tenant_id: tenantId, product_id: item.product_id })
+        .session(session)
+        .lean();
+      if (!fg) throw new ApiError(404, `Finished good '${item.product_id}' not found.`);
+
+      const qty = round3(item.quantity);
+      const price = round2(item.unit_price);
+      const gstRate = item.gst_rate !== undefined ? round2(item.gst_rate) : toNumber(fg.GST_rate);
+      const taxable = round2(qty * price);
+      const taxAmount = round2((taxable * gstRate) / 100);
+      const cgst = isInterState ? 0 : round2(taxAmount / 2);
+      const sgst = isInterState ? 0 : round2(taxAmount - cgst);
+      const igst = isInterState ? taxAmount : 0;
+      const lineTotal = round2(taxable + cgst + sgst + igst);
+
+      totalTaxable = round2(totalTaxable + taxable);
+      totalCgst = round2(totalCgst + cgst);
+      totalSgst = round2(totalSgst + sgst);
+      totalIgst = round2(totalIgst + igst);
+      grandTotal = round2(grandTotal + lineTotal);
+
+      builtItems.push({
+        product_id: fg.product_id,
+        product_name: fg.product_name,
+        HSN: fg.HSN || '',
+        unit: fg.unit,
+        quantity: String(qty),
+        unit_price: String(price),
+        taxable_amount: String(taxable),
+        gst_rate: String(gstRate),
+        cgst: String(cgst),
+        sgst: String(sgst),
+        igst: String(igst),
+        line_total: String(lineTotal),
+      });
+    }
+
+    const invoiceNumber = await generateDocumentNumber(SalesInvoice, {
+      tenantId,
+      field: 'invoice_number',
+      prefix: 'INV',
+      session,
+    });
+
+    const [invoice] = await SalesInvoice.create(
+      [
+        {
+          invoice_id: generateId('INV'),
+          tenant_id: tenantId,
+          branch_id: branchId,
+          customer_id: customer.customer_id,
+          sales_order_id: payload.sales_order_id || null,
+          invoice_number: invoiceNumber,
+          invoice_date: payload.invoice_date ? new Date(payload.invoice_date) : new Date(),
+          items_embedded: builtItems,
+          taxable_amount: String(totalTaxable),
+          CGST: String(totalCgst),
+          SGST: String(totalSgst),
+          IGST: String(totalIgst),
+          grand_total: String(grandTotal),
+          status: payload.post_immediately ? 'POSTED' : 'DRAFT',
+        },
+      ],
+      sessionOpt(session)
+    );
+
+    await logAudit({ tenantId, userId: actorUserId, action: 'CREATE', module: 'SALES_INVOICE', recordId: invoice.invoice_id, session });
+    return invoice.toJSON();
+  });
+};
+
+export const postSalesInvoiceService = async (tenantId, invoiceId, actorUserId) => {
+  const invoice = await SalesInvoice.findOne({ tenant_id: tenantId, invoice_id: invoiceId });
+  if (!invoice) throw new ApiError(404, 'Sales invoice not found.');
+  if (invoice.status !== 'DRAFT') {
+    throw new ApiError(409, `Cannot post invoice in '${invoice.status}' status.`);
+  }
+  invoice.status = 'POSTED';
+  await invoice.save();
+  await logAudit({ tenantId, userId: actorUserId, action: 'POST', module: 'SALES_INVOICE', recordId: invoiceId });
+  return invoice.toJSON();
+};
+
+export const cancelSalesInvoiceService = async (tenantId, invoiceId, actorUserId) => {
+  const invoice = await SalesInvoice.findOne({ tenant_id: tenantId, invoice_id: invoiceId });
+  if (!invoice) throw new ApiError(404, 'Sales invoice not found.');
+  if (invoice.status === 'CANCELLED') {
+    throw new ApiError(409, 'Invoice is already cancelled.');
+  }
+  invoice.status = 'CANCELLED';
+  await invoice.save();
+  await logAudit({ tenantId, userId: actorUserId, action: 'CANCEL', module: 'SALES_INVOICE', recordId: invoiceId });
+  return invoice.toJSON();
+};
+
+export const listSalesInvoicesService = async (tenantId, query = {}) => {
+  const { page, limit, skip, sort } = parsePagination(query, '-invoice_date');
+  const filter = { tenant_id: tenantId };
+  if (query.branch_id) filter.branch_id = String(query.branch_id).trim();
+  if (query.customer_id) filter.customer_id = String(query.customer_id).trim();
+  if (query.status) filter.status = String(query.status).toUpperCase();
+  if (query.from_date || query.to_date) {
+    filter.invoice_date = {};
+    if (query.from_date) filter.invoice_date.$gte = new Date(query.from_date);
+    if (query.to_date) filter.invoice_date.$lte = new Date(query.to_date);
+  }
+
+  const [items, total] = await Promise.all([
+    SalesInvoice.find(filter).sort(sort).skip(skip).limit(limit),
+    SalesInvoice.countDocuments(filter),
+  ]);
+  return buildPaginatedResult(items.map((d) => d.toJSON()), total, { page, limit });
+};
+
+export const getSalesInvoiceByIdService = async (tenantId, invoiceId) => {
+  const invoice = await SalesInvoice.findOne({ tenant_id: tenantId, invoice_id: invoiceId });
+  if (!invoice) throw new ApiError(404, 'Sales invoice not found.');
+  const balance = await getInvoiceOutstanding(tenantId, invoiceId);
+  return { invoice: invoice.toJSON(), balance };
+};

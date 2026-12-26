@@ -1,0 +1,420 @@
+import { WorkOrder } from '../models/WorkOrder.model.js';
+import { MaterialIssue } from '../models/MaterialIssue.model.js';
+import { ProductionEntry } from '../models/ProductionEntry.model.js';
+import { Packaging } from '../models/Packaging.model.js';
+import { QcInspection } from '../models/QcInspection.model.js';
+import { FinishedGood } from '../models/FinishedGood.model.js';
+import { RawMaterial } from '../models/RawMaterial.model.js';
+import { Roll } from '../models/Roll.model.js';
+import { SalesOrder } from '../models/SalesOrder.model.js';
+import { ApiError } from '../utils/ApiError.js';
+import { generateId } from '../utils/generateId.js';
+import { generateDocumentNumber } from '../utils/docNumber.js';
+import { sessionOpt, withTransaction } from '../utils/dbTransaction.js';
+import { buildPaginatedResult, parsePagination, round3, toNumber } from '../utils/pagination.js';
+import { postStockLedgerEntry } from './inventory.service.js';
+import { logAudit } from './auditLog.service.js';
+
+// ---------------- Work Orders ----------------
+export const createWorkOrderService = async (tenantId, branchId, payload, actorUserId) => {
+  return withTransaction(async (session) => {
+    if (payload.sales_order_id) {
+      const so = await SalesOrder.findOne({
+        tenant_id: tenantId,
+        branch_id: branchId,
+        sales_order_id: payload.sales_order_id,
+      })
+        .session(session)
+        .lean();
+      if (!so) throw new ApiError(404, 'Referenced sales order not found in this branch.');
+    }
+
+    const productionItems = [];
+    const bomSnapshot = [];
+    let totalPlanned = 0;
+
+    for (const item of payload.production_items_embedded) {
+      const fg = await FinishedGood.findOne({ tenant_id: tenantId, product_id: item.product_id })
+        .session(session)
+        .lean();
+      if (!fg) throw new ApiError(404, `Finished good '${item.product_id}' not found.`);
+
+      const plannedQty = round3(item.planned_qty);
+      totalPlanned = round3(totalPlanned + plannedQty);
+
+      productionItems.push({
+        product_id: fg.product_id,
+        product_name: fg.product_name,
+        unit: fg.unit,
+        planned_qty: String(plannedQty),
+        produced_qty: '0',
+        packed_qty: '0',
+      });
+
+      // Snapshot the BOM at creation time; future BOM edits never mutate this work order.
+      for (const bomEntry of fg.BOM_embedded || []) {
+        const qtyPerUnit = toNumber(bomEntry.quantity_per_unit);
+        const wastagePct = toNumber(bomEntry.wastage_percent);
+        const reqQty = round3(plannedQty * qtyPerUnit * (1 + wastagePct / 100));
+        bomSnapshot.push({
+          product_id: fg.product_id,
+          material_id: bomEntry.material_id,
+          material_name: bomEntry.material_name,
+          quantity_per_unit: String(qtyPerUnit),
+          unit: bomEntry.unit,
+          wastage_percent: String(wastagePct),
+          required_qty: String(reqQty),
+        });
+      }
+    }
+
+    const woNumber = await generateDocumentNumber(WorkOrder, {
+      tenantId,
+      field: 'work_order_number',
+      prefix: 'WO',
+      session,
+    });
+
+    const [wo] = await WorkOrder.create(
+      [
+        {
+          work_order_id: generateId('WO'),
+          tenant_id: tenantId,
+          branch_id: branchId,
+          sales_order_id: payload.sales_order_id || null,
+          work_order_number: woNumber,
+          production_items_embedded: productionItems,
+          BOM_snapshot_embedded: bomSnapshot,
+          planned_qty: String(totalPlanned),
+          status: 'PENDING',
+        },
+      ],
+      sessionOpt(session)
+    );
+
+    await logAudit({ tenantId, userId: actorUserId, action: 'CREATE', module: 'WORK_ORDER', recordId: wo.work_order_id, session });
+    return wo.toJSON();
+  });
+};
+
+export const listWorkOrdersService = async (tenantId, query = {}) => {
+  const { page, limit, skip, sort } = parsePagination(query);
+  const filter = { tenant_id: tenantId };
+  if (query.branch_id) filter.branch_id = String(query.branch_id).trim();
+  if (query.status) filter.status = String(query.status).toUpperCase();
+  if (query.sales_order_id) filter.sales_order_id = String(query.sales_order_id).trim();
+
+  const [items, total] = await Promise.all([
+    WorkOrder.find(filter).sort(sort).skip(skip).limit(limit),
+    WorkOrder.countDocuments(filter),
+  ]);
+  return buildPaginatedResult(items.map((d) => d.toJSON()), total, { page, limit });
+};
+
+export const getWorkOrderByIdService = async (tenantId, workOrderId) => {
+  const wo = await WorkOrder.findOne({ tenant_id: tenantId, work_order_id: workOrderId });
+  if (!wo) throw new ApiError(404, 'Work order not found.');
+
+  const [issues, productions] = await Promise.all([
+    MaterialIssue.find({ tenant_id: tenantId, work_order_id: workOrderId }).sort({ issue_date: -1 }),
+    ProductionEntry.find({ tenant_id: tenantId, work_order_id: workOrderId }).sort({ production_date: -1 }),
+  ]);
+
+  return {
+    work_order: wo.toJSON(),
+    material_issues: issues.map((d) => d.toJSON()),
+    production_entries: productions.map((d) => d.toJSON()),
+  };
+};
+
+// ---------------- Material Issue ----------------
+export const createMaterialIssueService = async (tenantId, branchId, payload, actorUserId) => {
+  return withTransaction(async (session) => {
+    const wo = await WorkOrder.findOne({
+      tenant_id: tenantId,
+      branch_id: branchId,
+      work_order_id: payload.work_order_id,
+    }).session(session);
+
+    if (!wo) throw new ApiError(404, 'Work order not found in this branch.');
+    if (['COMPLETED', 'CANCELLED'].includes(wo.status)) {
+      throw new ApiError(409, `Cannot issue materials to work order in '${wo.status}' status.`);
+    }
+
+    const issueId = generateId('ISS');
+    const embeddedMaterials = [];
+    const ledgerEntries = [];
+
+    for (const item of payload.materials_embedded) {
+      const mat = await RawMaterial.findOne({ tenant_id: tenantId, material_id: item.material_id })
+        .session(session)
+        .lean();
+      if (!mat) throw new ApiError(404, `Raw material '${item.material_id}' not found.`);
+
+      const qty = round3(item.issued_qty);
+      if (qty <= 0) throw new ApiError(400, 'issued_qty must be positive.');
+
+      if (item.roll_id) {
+        const roll = await Roll.findOne({
+          tenant_id: tenantId,
+          branch_id: branchId,
+          roll_id: item.roll_id,
+          material_id: item.material_id,
+        }).session(session);
+        if (!roll) throw new ApiError(404, `Roll '${item.roll_id}' not found for material '${item.material_id}'.`);
+        if (!['AVAILABLE', 'PARTIALLY_CONSUMED'].includes(roll.status)) {
+          throw new ApiError(409, `Roll '${roll.roll_number}' is not available for consumption (status: ${roll.status}).`);
+        }
+
+        const remaining = toNumber(roll.remaining_weight);
+        if (qty > remaining) {
+          throw new ApiError(
+            409,
+            `Requested quantity (${qty}) exceeds remaining roll weight (${remaining}) on roll '${roll.roll_number}'.`
+          );
+        }
+
+        const newConsumed = round3(toNumber(roll.consumed_weight) + qty);
+        const newRemaining = round3(remaining - qty);
+        roll.consumed_weight = String(newConsumed);
+        roll.remaining_weight = String(newRemaining);
+        roll.status = newRemaining <= 0 ? 'CONSUMED' : 'PARTIALLY_CONSUMED';
+        await roll.save(sessionOpt(session));
+      }
+
+      ledgerEntries.push(
+        await postStockLedgerEntry({
+          tenantId,
+          branchId,
+          locationId: item.location_id,
+          itemType: 'RAW_MATERIAL',
+          itemId: item.material_id,
+          rollId: item.roll_id || null,
+          transactionType: 'PRODUCTION_CONSUMPTION',
+          sourceType: 'MATERIAL_ISSUE',
+          sourceId: issueId,
+          quantityOut: qty,
+          createdBy: actorUserId,
+          session,
+        })
+      );
+
+      embeddedMaterials.push({
+        material_id: mat.material_id,
+        material_name: mat.material_name,
+        roll_id: item.roll_id || null,
+        location_id: item.location_id,
+        issued_qty: String(qty),
+        unit: mat.unit,
+      });
+    }
+
+    const [issue] = await MaterialIssue.create(
+      [
+        {
+          issue_id: issueId,
+          tenant_id: tenantId,
+          branch_id: branchId,
+          work_order_id: wo.work_order_id,
+          materials_embedded: embeddedMaterials,
+          issue_date: payload.issue_date ? new Date(payload.issue_date) : new Date(),
+          status: 'ISSUED',
+        },
+      ],
+      sessionOpt(session)
+    );
+
+    if (wo.status === 'PENDING') {
+      wo.status = 'WORK_IN_PROCESS';
+      await wo.save(sessionOpt(session));
+    }
+
+    await logAudit({ tenantId, userId: actorUserId, action: 'CREATE', module: 'MATERIAL_ISSUE', recordId: issueId, session });
+    return { material_issue: issue.toJSON(), stock_ledger_entries: ledgerEntries };
+  });
+};
+
+// ---------------- Production Entry ----------------
+export const createProductionEntryService = async (tenantId, branchId, payload, actorUserId) => {
+  return withTransaction(async (session) => {
+    const wo = await WorkOrder.findOne({
+      tenant_id: tenantId,
+      branch_id: branchId,
+      work_order_id: payload.work_order_id,
+    }).session(session);
+    if (!wo) throw new ApiError(404, 'Work order not found in this branch.');
+    if (['COMPLETED', 'CANCELLED'].includes(wo.status)) {
+      throw new ApiError(409, `Cannot record production for work order in '${wo.status}' status.`);
+    }
+
+    const producedNow = round3(payload.produced_qty);
+    if (producedNow <= 0) throw new ApiError(400, 'produced_qty must be positive.');
+
+    const existingEntries = await ProductionEntry.find({
+      tenant_id: tenantId,
+      work_order_id: wo.work_order_id,
+      status: { $ne: 'CANCELLED' },
+    })
+      .session(session)
+      .lean();
+    const totalProduced = round3(existingEntries.reduce((s, p) => s + toNumber(p.produced_qty), 0));
+    const plannedTotal = toNumber(wo.planned_qty);
+
+    if (totalProduced + producedNow > plannedTotal + 0.001) {
+      throw new ApiError(
+        409,
+        `Produced quantity exceeds authorized work order quantity (remaining: ${round3(plannedTotal - totalProduced)}).`
+      );
+    }
+
+    const [entry] = await ProductionEntry.create(
+      [
+        {
+          production_id: generateId('PRD'),
+          tenant_id: tenantId,
+          branch_id: branchId,
+          work_order_id: wo.work_order_id,
+          produced_qty: String(producedNow),
+          production_date: payload.production_date ? new Date(payload.production_date) : new Date(),
+          status: 'PENDING_QC', // Triggers outbound QC
+        },
+      ],
+      sessionOpt(session)
+    );
+
+    if (wo.production_items_embedded.length > 0) {
+      const firstItem = wo.production_items_embedded[0];
+      firstItem.produced_qty = String(round3(toNumber(firstItem.produced_qty) + producedNow));
+    }
+    wo.status = 'WORK_IN_PROCESS';
+    await wo.save(sessionOpt(session));
+
+    await logAudit({ tenantId, userId: actorUserId, action: 'CREATE', module: 'PRODUCTION_ENTRY', recordId: entry.production_id, session });
+    return entry.toJSON();
+  });
+};
+
+export const listProductionEntriesService = async (tenantId, query = {}) => {
+  const { page, limit, skip, sort } = parsePagination(query, '-production_date');
+  const filter = { tenant_id: tenantId };
+  if (query.branch_id) filter.branch_id = String(query.branch_id).trim();
+  if (query.work_order_id) filter.work_order_id = String(query.work_order_id).trim();
+  if (query.status) filter.status = String(query.status).toUpperCase();
+
+  const [items, total] = await Promise.all([
+    ProductionEntry.find(filter).sort(sort).skip(skip).limit(limit),
+    ProductionEntry.countDocuments(filter),
+  ]);
+  return buildPaginatedResult(items.map((d) => d.toJSON()), total, { page, limit });
+};
+
+// ---------------- Packaging ----------------
+export const createPackagingService = async (tenantId, branchId, payload, actorUserId) => {
+  return withTransaction(async (session) => {
+    const prod = await ProductionEntry.findOne({
+      tenant_id: tenantId,
+      branch_id: branchId,
+      production_id: payload.production_id,
+    }).session(session);
+    if (!prod) throw new ApiError(404, 'Production entry not found in this branch.');
+    if (!['QC_APPROVED', 'PARTIALLY_QC_APPROVED', 'PACKED'].includes(prod.status)) {
+      throw new ApiError(409, `Only QC-approved production entries can be packed (current status: ${prod.status}).`);
+    }
+
+    const approvedQcs = await QcInspection.find({
+      tenant_id: tenantId,
+      qc_type: 'OUTBOUND',
+      production_id: prod.production_id,
+      status: 'APPROVED',
+    })
+      .session(session)
+      .lean();
+    const eligibleQty = round3(approvedQcs.reduce((s, q) => s + toNumber(q.passed_qty), 0));
+
+    const existingPacks = await Packaging.find({
+      tenant_id: tenantId,
+      production_id: prod.production_id,
+      status: { $ne: 'CANCELLED' },
+    })
+      .session(session)
+      .lean();
+    const alreadyPacked = round3(existingPacks.reduce((s, p) => s + toNumber(p.packed_qty), 0));
+    const packNow = round3(payload.packed_qty);
+
+    if (packNow <= 0) throw new ApiError(400, 'packed_qty must be positive.');
+    if (alreadyPacked + packNow > eligibleQty + 0.001) {
+      throw new ApiError(
+        409,
+        `Packed quantity (${packNow}) exceeds eligible QC-passed quantity (remaining to pack: ${round3(eligibleQty - alreadyPacked)}).`
+      );
+    }
+
+    const wo = await WorkOrder.findOne({ tenant_id: tenantId, work_order_id: prod.work_order_id }).session(session);
+    if (!wo || wo.production_items_embedded.length === 0) {
+      throw new ApiError(404, 'Associated work order or production item not found.');
+    }
+
+    const productId = payload.product_id || wo.production_items_embedded[0].product_id;
+    const packagingId = generateId('PKG');
+
+    const [pkg] = await Packaging.create(
+      [
+        {
+          packaging_id: packagingId,
+          tenant_id: tenantId,
+          branch_id: branchId,
+          production_id: prod.production_id,
+          location_id: payload.location_id,
+          packed_qty: String(packNow),
+          packaging_type: (payload.packaging_type || 'CARTON').trim().toUpperCase(),
+          packaging_date: payload.packaging_date ? new Date(payload.packaging_date) : new Date(),
+          status: 'PACKED',
+        },
+      ],
+      sessionOpt(session)
+    );
+
+    const ledgerEntry = await postStockLedgerEntry({
+      tenantId,
+      branchId,
+      locationId: payload.location_id,
+      itemType: 'FINISHED_GOOD',
+      itemId: productId,
+      transactionType: 'PRODUCTION_OUTPUT',
+      sourceType: 'PACKAGING',
+      sourceId: packagingId,
+      quantityIn: packNow,
+      createdBy: actorUserId,
+      session,
+    });
+
+    const woItem = wo.production_items_embedded.find((i) => i.product_id === productId) || wo.production_items_embedded[0];
+    woItem.packed_qty = String(round3(toNumber(woItem.packed_qty) + packNow));
+
+    const totalPacked = round3(wo.production_items_embedded.reduce((s, i) => s + toNumber(i.packed_qty), 0));
+    wo.status = totalPacked >= toNumber(wo.planned_qty) - 0.001 ? 'COMPLETED' : 'PACKAGING';
+    await wo.save(sessionOpt(session));
+
+    if (alreadyPacked + packNow >= eligibleQty - 0.001) {
+      prod.status = 'PACKED';
+      await prod.save(sessionOpt(session));
+    }
+
+    await logAudit({ tenantId, userId: actorUserId, action: 'CREATE', module: 'PACKAGING', recordId: packagingId, session });
+    return { packaging: pkg.toJSON(), stock_ledger_entry: ledgerEntry, work_order_status: wo.status };
+  });
+};
+
+export const listPackagingService = async (tenantId, query = {}) => {
+  const { page, limit, skip, sort } = parsePagination(query, '-packaging_date');
+  const filter = { tenant_id: tenantId };
+  if (query.branch_id) filter.branch_id = String(query.branch_id).trim();
+  if (query.production_id) filter.production_id = String(query.production_id).trim();
+  if (query.status) filter.status = String(query.status).toUpperCase();
+
+  const [items, total] = await Promise.all([
+    Packaging.find(filter).sort(sort).skip(skip).limit(limit),
+    Packaging.countDocuments(filter),
+  ]);
+  return buildPaginatedResult(items.map((d) => d.toJSON()), total, { page, limit });
+};

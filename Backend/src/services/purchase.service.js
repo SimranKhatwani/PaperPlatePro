@@ -1,0 +1,344 @@
+import { PurchaseOrder } from '../models/PurchaseOrder.model.js';
+import { Grn } from '../models/Grn.model.js';
+import { Supplier } from '../models/Supplier.model.js';
+import { RawMaterial } from '../models/RawMaterial.model.js';
+import { Roll } from '../models/Roll.model.js';
+import { StockLocation } from '../models/StockLocation.model.js';
+import { ApiError } from '../utils/ApiError.js';
+import { generateId } from '../utils/generateId.js';
+import { generateDocumentNumber } from '../utils/docNumber.js';
+import { sessionOpt, withTransaction } from '../utils/dbTransaction.js';
+import { buildPaginatedResult, parsePagination, round2, round3, toNumber } from '../utils/pagination.js';
+import { logAudit } from './auditLog.service.js';
+
+const buildPoItems = async (tenantId, items, session = null) => {
+  const built = [];
+  let totalAmount = 0;
+
+  for (const item of items) {
+    const material = await RawMaterial.findOne({
+      tenant_id: tenantId,
+      material_id: item.material_id,
+    })
+      .session(session)
+      .lean();
+    if (!material) {
+      throw new ApiError(404, `Raw material '${item.material_id}' not found.`);
+    }
+
+    const qty = round3(item.ordered_qty);
+    const price = round2(item.unit_price);
+    const gstRate = item.gst_rate !== undefined ? round2(item.gst_rate) : toNumber(material.GST_rate);
+    const lineTaxable = round2(qty * price);
+    const lineTotal = round2(lineTaxable * (1 + gstRate / 100));
+    totalAmount = round2(totalAmount + lineTotal);
+
+    built.push({
+      material_id: material.material_id,
+      material_name: material.material_name,
+      unit: material.unit,
+      ordered_qty: String(qty),
+      received_qty: '0',
+      unit_price: String(price),
+      gst_rate: String(gstRate),
+      line_total: String(lineTotal),
+    });
+  }
+
+  return { items: built, totalAmount };
+};
+
+export const createPurchaseOrderService = async (tenantId, branchId, payload, actorUserId) => {
+  return withTransaction(async (session) => {
+    const supplier = await Supplier.findOne({
+      tenant_id: tenantId,
+      supplier_id: payload.supplier_id,
+      status: 'ACTIVE',
+    })
+      .session(session)
+      .lean();
+    if (!supplier) {
+      throw new ApiError(404, 'Active supplier not found.');
+    }
+
+    const { items, totalAmount } = await buildPoItems(tenantId, payload.items_embedded, session);
+    const poNumber = await generateDocumentNumber(PurchaseOrder, {
+      tenantId,
+      field: 'po_number',
+      prefix: 'PO',
+      session,
+    });
+
+    const [po] = await PurchaseOrder.create(
+      [
+        {
+          po_id: generateId('PO'),
+          tenant_id: tenantId,
+          branch_id: branchId,
+          supplier_id: supplier.supplier_id,
+          po_number: poNumber,
+          po_date: payload.po_date ? new Date(payload.po_date) : new Date(),
+          items_embedded: items,
+          total_amount: String(totalAmount),
+          status: 'DRAFT',
+        },
+      ],
+      sessionOpt(session)
+    );
+
+    await logAudit({ tenantId, userId: actorUserId, action: 'CREATE', module: 'PURCHASE_ORDER', recordId: po.po_id, session });
+    return po.toJSON();
+  });
+};
+
+export const listPurchaseOrdersService = async (tenantId, query = {}) => {
+  const { page, limit, skip, sort } = parsePagination(query, '-po_date');
+  const filter = { tenant_id: tenantId };
+  if (query.branch_id) filter.branch_id = String(query.branch_id).trim();
+  if (query.supplier_id) filter.supplier_id = String(query.supplier_id).trim();
+  if (query.status) filter.status = String(query.status).toUpperCase();
+  if (query.from_date || query.to_date) {
+    filter.po_date = {};
+    if (query.from_date) filter.po_date.$gte = new Date(query.from_date);
+    if (query.to_date) filter.po_date.$lte = new Date(query.to_date);
+  }
+
+  const [items, total] = await Promise.all([
+    PurchaseOrder.find(filter).sort(sort).skip(skip).limit(limit),
+    PurchaseOrder.countDocuments(filter),
+  ]);
+  return buildPaginatedResult(items.map((d) => d.toJSON()), total, { page, limit });
+};
+
+export const getPurchaseOrderByIdService = async (tenantId, poId) => {
+  const po = await PurchaseOrder.findOne({ tenant_id: tenantId, po_id: poId });
+  if (!po) throw new ApiError(404, 'Purchase order not found.');
+  const grns = await Grn.find({ tenant_id: tenantId, po_id: poId }).sort({ received_date: -1 });
+  return { purchase_order: po.toJSON(), grns: grns.map((g) => g.toJSON()) };
+};
+
+export const updatePurchaseOrderService = async (tenantId, poId, payload, actorUserId) => {
+  return withTransaction(async (session) => {
+    const po = await PurchaseOrder.findOne({ tenant_id: tenantId, po_id: poId }).session(session);
+    if (!po) throw new ApiError(404, 'Purchase order not found.');
+    if (po.status !== 'DRAFT') {
+      throw new ApiError(409, 'Only DRAFT purchase orders can be edited.');
+    }
+
+    if (payload.po_date) po.po_date = new Date(payload.po_date);
+    if (payload.items_embedded) {
+      const { items, totalAmount } = await buildPoItems(tenantId, payload.items_embedded, session);
+      po.items_embedded = items;
+      po.total_amount = String(totalAmount);
+    }
+
+    await po.save(sessionOpt(session));
+    await logAudit({ tenantId, userId: actorUserId, action: 'UPDATE', module: 'PURCHASE_ORDER', recordId: poId, session });
+    return po.toJSON();
+  });
+};
+
+export const approvePurchaseOrderService = async (tenantId, poId, actorUserId) => {
+  return withTransaction(async (session) => {
+    const po = await PurchaseOrder.findOne({ tenant_id: tenantId, po_id: poId }).session(session);
+    if (!po) throw new ApiError(404, 'Purchase order not found.');
+    if (po.status !== 'DRAFT') {
+      throw new ApiError(409, `Cannot approve purchase order in '${po.status}' status.`);
+    }
+    po.status = 'APPROVED';
+    await po.save(sessionOpt(session));
+    await logAudit({ tenantId, userId: actorUserId, action: 'APPROVE', module: 'PURCHASE_ORDER', recordId: poId, session });
+    return po.toJSON();
+  });
+};
+
+export const cancelPurchaseOrderService = async (tenantId, poId, actorUserId) => {
+  return withTransaction(async (session) => {
+    const po = await PurchaseOrder.findOne({ tenant_id: tenantId, po_id: poId }).session(session);
+    if (!po) throw new ApiError(404, 'Purchase order not found.');
+    if (['RECEIVED', 'CANCELLED'].includes(po.status)) {
+      throw new ApiError(409, `Cannot cancel purchase order in '${po.status}' status.`);
+    }
+    const existingGrn = await Grn.findOne({ tenant_id: tenantId, po_id: poId, status: { $ne: 'CANCELLED' } }).session(session).lean();
+    if (existingGrn) {
+      throw new ApiError(409, 'Cannot cancel a purchase order that already has active GRNs.');
+    }
+    po.status = 'CANCELLED';
+    await po.save(sessionOpt(session));
+    await logAudit({ tenantId, userId: actorUserId, action: 'CANCEL', module: 'PURCHASE_ORDER', recordId: poId, session });
+    return po.toJSON();
+  });
+};
+
+// ---------------- Goods Receipt Note (GRN) ----------------
+export const createGrnService = async (tenantId, branchId, payload, actorUserId) => {
+  return withTransaction(async (session) => {
+    const po = await PurchaseOrder.findOne({
+      tenant_id: tenantId,
+      branch_id: branchId,
+      po_id: payload.po_id,
+    }).session(session);
+
+    if (!po) throw new ApiError(404, 'Purchase order not found in this branch.');
+    if (!['APPROVED', 'PARTIALLY_RECEIVED'].includes(po.status)) {
+      throw new ApiError(409, `GRN can only be created for APPROVED or PARTIALLY_RECEIVED PO (current: ${po.status}).`);
+    }
+
+    const dupBill = await Grn.findOne({
+      tenant_id: tenantId,
+      po_id: po.po_id,
+      supplier_bill_number: payload.supplier_bill_number.trim(),
+    })
+      .session(session)
+      .lean();
+    if (dupBill) {
+      throw new ApiError(409, `Duplicate supplier bill number '${payload.supplier_bill_number}' for this PO.`);
+    }
+
+    const grnNumber = await generateDocumentNumber(Grn, {
+      tenantId,
+      field: 'grn_number',
+      prefix: 'GRN',
+      session,
+    });
+    const grnId = generateId('GRN');
+
+    const normalizedItems = [];
+    const createdRolls = [];
+
+    for (const reqItem of payload.received_items_embedded) {
+      const poLine = po.items_embedded.find((i) => i.material_id === reqItem.material_id);
+      if (!poLine) {
+        throw new ApiError(400, `Material '${reqItem.material_id}' is not part of purchase order '${po.po_number}'.`);
+      }
+
+      const ordered = toNumber(poLine.ordered_qty);
+      const alreadyReceived = toNumber(poLine.received_qty);
+      const pending = round3(ordered - alreadyReceived);
+      const receiveNow = round3(reqItem.received_qty);
+
+      if (receiveNow <= 0) {
+        throw new ApiError(400, `Received quantity for '${reqItem.material_id}' must be positive.`);
+      }
+      if (receiveNow > pending) {
+        throw new ApiError(
+          409,
+          `Received quantity (${receiveNow}) exceeds pending PO quantity (${pending}) for material '${reqItem.material_id}'.`
+        );
+      }
+
+      if (reqItem.location_id) {
+        const loc = await StockLocation.findOne({
+          tenant_id: tenantId,
+          branch_id: branchId,
+          location_id: reqItem.location_id,
+          is_active: true,
+        })
+          .session(session)
+          .lean();
+        if (!loc) {
+          throw new ApiError(404, `Active stock location '${reqItem.location_id}' not found in branch.`);
+        }
+      }
+
+      const rollNumbers = [];
+      if (reqItem.is_roll_based && Array.isArray(reqItem.rolls) && reqItem.rolls.length > 0) {
+        const totalRollWeight = round3(
+          reqItem.rolls.reduce((s, r) => s + Number(r.received_weight || 0), 0)
+        );
+        if (Math.abs(totalRollWeight - receiveNow) > 0.01) {
+          throw new ApiError(
+            400,
+            `Sum of roll weights (${totalRollWeight}) must match received_qty (${receiveNow}) for '${reqItem.material_id}'.`
+          );
+        }
+
+        for (const rollInput of reqItem.rolls) {
+          const rollNum = rollInput.roll_number.trim();
+          const weight = round3(rollInput.received_weight);
+          const [rollDoc] = await Roll.create(
+            [
+              {
+                roll_id: generateId('ROL'),
+                tenant_id: tenantId,
+                branch_id: branchId,
+                grn_id: grnId,
+                material_id: reqItem.material_id,
+                roll_number: rollNum,
+                received_weight: String(weight),
+                consumed_weight: '0',
+                remaining_weight: String(weight),
+                status: 'PENDING_QC', // Cannot be consumed until inbound QC approves
+              },
+            ],
+            sessionOpt(session)
+          );
+          createdRolls.push(rollDoc.toJSON());
+          rollNumbers.push(rollNum);
+        }
+      }
+
+      poLine.received_qty = String(round3(alreadyReceived + receiveNow));
+      normalizedItems.push({
+        material_id: reqItem.material_id,
+        material_name: poLine.material_name,
+        unit: poLine.unit,
+        received_qty: String(receiveNow),
+        unit_price: String(toNumber(poLine.unit_price)),
+        is_roll_based: Boolean(reqItem.is_roll_based),
+        roll_numbers: rollNumbers,
+        location_id: reqItem.location_id || '',
+      });
+    }
+
+    const allReceived = po.items_embedded.every(
+      (i) => toNumber(i.received_qty) >= toNumber(i.ordered_qty)
+    );
+    po.status = allReceived ? 'RECEIVED' : 'PARTIALLY_RECEIVED';
+    await po.save(sessionOpt(session));
+
+    // IMPORTANT: Stock is NOT posted as available here; must pass inbound QC first.
+    const [grn] = await Grn.create(
+      [
+        {
+          grn_id: grnId,
+          tenant_id: tenantId,
+          branch_id: branchId,
+          po_id: po.po_id,
+          grn_number: grnNumber,
+          received_date: payload.received_date ? new Date(payload.received_date) : new Date(),
+          received_items_embedded: normalizedItems,
+          supplier_bill_number: payload.supplier_bill_number.trim(),
+          supplier_bill_date: new Date(payload.supplier_bill_date),
+          bill_amount: String(round2(payload.bill_amount)),
+          status: 'PENDING_QC',
+        },
+      ],
+      sessionOpt(session)
+    );
+
+    await logAudit({ tenantId, userId: actorUserId, action: 'CREATE', module: 'GRN', recordId: grn.grn_id, session });
+    return { grn: grn.toJSON(), rolls_created: createdRolls, purchase_order_status: po.status };
+  });
+};
+
+export const listGrnsService = async (tenantId, query = {}) => {
+  const { page, limit, skip, sort } = parsePagination(query, '-received_date');
+  const filter = { tenant_id: tenantId };
+  if (query.branch_id) filter.branch_id = String(query.branch_id).trim();
+  if (query.po_id) filter.po_id = String(query.po_id).trim();
+  if (query.status) filter.status = String(query.status).toUpperCase();
+
+  const [items, total] = await Promise.all([
+    Grn.find(filter).sort(sort).skip(skip).limit(limit),
+    Grn.countDocuments(filter),
+  ]);
+  return buildPaginatedResult(items.map((d) => d.toJSON()), total, { page, limit });
+};
+
+export const getGrnByIdService = async (tenantId, grnId) => {
+  const grn = await Grn.findOne({ tenant_id: tenantId, grn_id: grnId });
+  if (!grn) throw new ApiError(404, 'GRN not found.');
+  const rolls = await Roll.find({ tenant_id: tenantId, grn_id: grnId });
+  return { grn: grn.toJSON(), rolls: rolls.map((r) => r.toJSON()) };
+};

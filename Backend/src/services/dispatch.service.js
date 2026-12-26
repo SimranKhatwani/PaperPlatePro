@@ -1,0 +1,162 @@
+import { VehicleDispatch } from '../models/VehicleDispatch.model.js';
+import { DeliveryRegister } from '../models/DeliveryRegister.model.js';
+import { Customer } from '../models/Customer.model.js';
+import { SalesInvoice } from '../models/SalesInvoice.model.js';
+import { ApiError } from '../utils/ApiError.js';
+import { generateId } from '../utils/generateId.js';
+import { generateDocumentNumber } from '../utils/docNumber.js';
+import { sessionOpt, withTransaction } from '../utils/dbTransaction.js';
+import { buildPaginatedResult, parsePagination } from '../utils/pagination.js';
+import { logAudit } from './auditLog.service.js';
+
+export const createDispatchService = async (tenantId, branchId, payload, actorUserId) => {
+  return withTransaction(async (session) => {
+    const customer = await Customer.findOne({ tenant_id: tenantId, customer_id: payload.customer_id })
+      .session(session)
+      .lean();
+    if (!customer) throw new ApiError(404, 'Customer not found.');
+
+    const invoiceRefs = [];
+    for (const ref of payload.invoice_references_embedded || []) {
+      const inv = await SalesInvoice.findOne({
+        tenant_id: tenantId,
+        customer_id: customer.customer_id,
+        invoice_id: ref.invoice_id,
+      })
+        .session(session)
+        .lean();
+      if (!inv) {
+        throw new ApiError(404, `Sales invoice '${ref.invoice_id}' not found for this customer.`);
+      }
+      invoiceRefs.push({ invoice_id: inv.invoice_id, invoice_number: inv.invoice_number });
+    }
+
+    const dispatchNumber = await generateDocumentNumber(VehicleDispatch, {
+      tenantId,
+      field: 'dispatch_number',
+      prefix: 'DSP',
+      session,
+    });
+
+    const [dispatch] = await VehicleDispatch.create(
+      [
+        {
+          dispatch_id: generateId('DSP'),
+          tenant_id: tenantId,
+          branch_id: branchId,
+          customer_id: customer.customer_id,
+          dispatch_number: dispatchNumber,
+          vehicle_number: payload.vehicle_number.trim().toUpperCase(),
+          driver_name: payload.driver_name.trim(),
+          driver_phone: payload.driver_phone.trim(),
+          dispatch_date: payload.dispatch_date ? new Date(payload.dispatch_date) : new Date(),
+          invoice_references_embedded: invoiceRefs,
+          status: payload.status || 'DISPATCHED',
+        },
+      ],
+      sessionOpt(session)
+    );
+
+    await logAudit({ tenantId, userId: actorUserId, action: 'CREATE', module: 'VEHICLE_DISPATCH', recordId: dispatch.dispatch_id, session });
+    return dispatch.toJSON();
+  });
+};
+
+export const listDispatchesService = async (tenantId, query = {}) => {
+  const { page, limit, skip, sort } = parsePagination(query, '-dispatch_date');
+  const filter = { tenant_id: tenantId };
+  if (query.branch_id) filter.branch_id = String(query.branch_id).trim();
+  if (query.customer_id) filter.customer_id = String(query.customer_id).trim();
+  if (query.status) filter.status = String(query.status).toUpperCase();
+
+  const [items, total] = await Promise.all([
+    VehicleDispatch.find(filter).sort(sort).skip(skip).limit(limit),
+    VehicleDispatch.countDocuments(filter),
+  ]);
+  return buildPaginatedResult(items.map((d) => d.toJSON()), total, { page, limit });
+};
+
+export const createDeliveryService = async (tenantId, branchId, payload, actorUserId) => {
+  return withTransaction(async (session) => {
+    const dispatch = await VehicleDispatch.findOne({
+      tenant_id: tenantId,
+      branch_id: branchId,
+      dispatch_id: payload.dispatch_id,
+    }).session(session);
+    if (!dispatch) throw new ApiError(404, 'Vehicle dispatch not found in this branch.');
+
+    const deliveryNumber = await generateDocumentNumber(DeliveryRegister, {
+      tenantId,
+      field: 'delivery_number',
+      prefix: 'DEL',
+      session,
+    });
+
+    const [delivery] = await DeliveryRegister.create(
+      [
+        {
+          delivery_id: generateId('DEL'),
+          tenant_id: tenantId,
+          branch_id: branchId,
+          dispatch_id: dispatch.dispatch_id,
+          customer_id: dispatch.customer_id,
+          delivery_number: deliveryNumber,
+          delivery_date: payload.delivery_date ? new Date(payload.delivery_date) : new Date(),
+          delivery_address: payload.delivery_address.trim(),
+          receiver_name: payload.receiver_name.trim(),
+          receiver_phone: payload.receiver_phone.trim(),
+          delivery_status: payload.delivery_status || 'PENDING',
+          remarks: payload.remarks ? payload.remarks.trim() : '',
+        },
+      ],
+      sessionOpt(session)
+    );
+
+    if (delivery.delivery_status === 'DELIVERED') {
+      dispatch.status = 'DELIVERED';
+      await dispatch.save(sessionOpt(session));
+    } else if (delivery.delivery_status === 'PARTIALLY_DELIVERED') {
+      dispatch.status = 'PARTIALLY_DELIVERED';
+      await dispatch.save(sessionOpt(session));
+    }
+
+    await logAudit({ tenantId, userId: actorUserId, action: 'CREATE', module: 'DELIVERY_REGISTER', recordId: delivery.delivery_id, session });
+    return delivery.toJSON();
+  });
+};
+
+export const updateDeliveryStatusService = async (tenantId, deliveryId, payload, actorUserId) => {
+  return withTransaction(async (session) => {
+    const delivery = await DeliveryRegister.findOne({ tenant_id: tenantId, delivery_id: deliveryId }).session(session);
+    if (!delivery) throw new ApiError(404, 'Delivery record not found.');
+
+    delivery.delivery_status = payload.delivery_status;
+    if (payload.remarks !== undefined) delivery.remarks = payload.remarks.trim();
+    await delivery.save(sessionOpt(session));
+
+    if (['DELIVERED', 'PARTIALLY_DELIVERED'].includes(payload.delivery_status)) {
+      await VehicleDispatch.updateOne(
+        { tenant_id: tenantId, dispatch_id: delivery.dispatch_id },
+        { $set: { status: payload.delivery_status } },
+        sessionOpt(session)
+      );
+    }
+
+    await logAudit({ tenantId, userId: actorUserId, action: 'STATUS_UPDATE', module: 'DELIVERY_REGISTER', recordId: deliveryId, session });
+    return delivery.toJSON();
+  });
+};
+
+export const listDeliveriesService = async (tenantId, query = {}) => {
+  const { page, limit, skip, sort } = parsePagination(query, '-delivery_date');
+  const filter = { tenant_id: tenantId };
+  if (query.branch_id) filter.branch_id = String(query.branch_id).trim();
+  if (query.dispatch_id) filter.dispatch_id = String(query.dispatch_id).trim();
+  if (query.delivery_status) filter.delivery_status = String(query.delivery_status).toUpperCase();
+
+  const [items, total] = await Promise.all([
+    DeliveryRegister.find(filter).sort(sort).skip(skip).limit(limit),
+    DeliveryRegister.countDocuments(filter),
+  ]);
+  return buildPaginatedResult(items.map((d) => d.toJSON()), total, { page, limit });
+};

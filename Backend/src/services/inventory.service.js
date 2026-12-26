@@ -1,0 +1,469 @@
+import { StockLocation } from '../models/StockLocation.model.js';
+import { StockLedger } from '../models/StockLedger.model.js';
+import { Roll } from '../models/Roll.model.js';
+import { RawMaterial } from '../models/RawMaterial.model.js';
+import { FinishedGood } from '../models/FinishedGood.model.js';
+import { ApiError } from '../utils/ApiError.js';
+import { generateId } from '../utils/generateId.js';
+import { sessionOpt, withTransaction } from '../utils/dbTransaction.js';
+import { buildPaginatedResult, parsePagination, round3, toNumber } from '../utils/pagination.js';
+import { logAudit } from './auditLog.service.js';
+
+export const getStockBalance = async ({
+  tenantId,
+  branchId = null,
+  locationId = null,
+  itemType,
+  itemId,
+  session = null,
+}) => {
+  const match = {
+    tenant_id: tenantId,
+    item_type: itemType,
+    item_id: itemId,
+  };
+  if (branchId) match.branch_id = branchId;
+  if (locationId) match.location_id = locationId;
+
+  const agg = StockLedger.aggregate([
+    { $match: match },
+    {
+      $group: {
+        _id: null,
+        total_in: { $sum: '$quantity_in' },
+        total_out: { $sum: '$quantity_out' },
+      },
+    },
+  ]);
+
+  if (session) agg.session(session);
+  const result = await agg;
+  if (!result.length) return 0;
+  return round3(toNumber(result[0].total_in) - toNumber(result[0].total_out));
+};
+
+export const getBulkStockBalances = async ({ tenantId, branchId = null, itemType }) => {
+  const match = { tenant_id: tenantId, item_type: itemType };
+  if (branchId) match.branch_id = branchId;
+
+  const rows = await StockLedger.aggregate([
+    { $match: match },
+    {
+      $group: {
+        _id: '$item_id',
+        total_in: { $sum: '$quantity_in' },
+        total_out: { $sum: '$quantity_out' },
+      },
+    },
+  ]);
+
+  const map = new Map();
+  for (const row of rows) {
+    map.set(row._id, round3(toNumber(row.total_in) - toNumber(row.total_out)));
+  }
+  return map;
+};
+
+/**
+ * Central immutable stock ledger posting function.
+ * Validates sufficient stock before any OUT movement unless explicitly allowed.
+ */
+export const postStockLedgerEntry = async ({
+  tenantId,
+  branchId,
+  locationId,
+  itemType,
+  itemId,
+  rollId = null,
+  transactionType,
+  sourceType,
+  sourceId,
+  transactionGroupId = null,
+  quantityIn = 0,
+  quantityOut = 0,
+  transactionDate = new Date(),
+  createdBy,
+  allowNegative = false,
+  session = null,
+}) => {
+  const qtyIn = round3(Number(quantityIn) || 0);
+  const qtyOut = round3(Number(quantityOut) || 0);
+
+  if (qtyIn < 0 || qtyOut < 0) {
+    throw new ApiError(400, 'Stock quantities cannot be negative.');
+  }
+  if (qtyIn === 0 && qtyOut === 0) {
+    throw new ApiError(400, 'Either quantity_in or quantity_out must be greater than zero.');
+  }
+
+  const location = await StockLocation.findOne({
+    tenant_id: tenantId,
+    branch_id: branchId,
+    location_id: locationId,
+    is_active: true,
+  })
+    .session(session || null)
+    .lean();
+
+  if (!location) {
+    throw new ApiError(404, `Active stock location '${locationId}' not found in branch '${branchId}'.`);
+  }
+
+  const currentBalance = await getStockBalance({
+    tenantId,
+    branchId,
+    locationId,
+    itemType,
+    itemId,
+    session,
+  });
+
+  const newBalance = round3(currentBalance + qtyIn - qtyOut);
+  if (!allowNegative && newBalance < 0) {
+    throw new ApiError(
+      409,
+      `Insufficient stock for ${itemType} '${itemId}' at location '${location.location_name}' (available: ${currentBalance}, requested out: ${qtyOut}).`,
+      null,
+      'INSUFFICIENT_STOCK'
+    );
+  }
+
+  const [entry] = await StockLedger.create(
+    [
+      {
+        ledger_id: generateId('LDG'),
+        tenant_id: tenantId,
+        branch_id: branchId,
+        location_id: locationId,
+        item_type: itemType,
+        item_id: itemId,
+        roll_id: rollId || null,
+        transaction_type: transactionType,
+        source_type: sourceType,
+        source_id: sourceId,
+        transaction_group_id: transactionGroupId || null,
+        quantity_in: String(qtyIn),
+        quantity_out: String(qtyOut),
+        balance_qty: String(newBalance),
+        transaction_date: transactionDate,
+        created_by: createdBy,
+      },
+    ],
+    sessionOpt(session)
+  );
+
+  return entry.toJSON();
+};
+
+export const getRollCurrentLocation = async (tenantId, rollId) => {
+  const latest = await StockLedger.findOne({
+    tenant_id: tenantId,
+    roll_id: rollId,
+  })
+    .sort({ createdAt: -1, transaction_date: -1 })
+    .lean();
+
+  if (!latest) return null;
+
+  const location = await StockLocation.findOne({
+    tenant_id: tenantId,
+    location_id: latest.location_id,
+  })
+    .select('location_id location_name location_code location_type branch_id -_id')
+    .lean();
+
+  return location || { location_id: latest.location_id, branch_id: latest.branch_id };
+};
+
+// ---------------- Stock Locations ----------------
+export const createStockLocationService = async (tenantId, branchId, payload, actorUserId) => {
+  return withTransaction(async (session) => {
+    const code = payload.location_code.trim().toUpperCase();
+    const existing = await StockLocation.findOne({
+      tenant_id: tenantId,
+      branch_id: branchId,
+      location_code: code,
+    })
+      .session(session)
+      .lean();
+
+    if (existing) {
+      throw new ApiError(409, `Stock location code '${code}' already exists in this branch.`);
+    }
+
+    const [loc] = await StockLocation.create(
+      [
+        {
+          location_id: generateId('LOC'),
+          tenant_id: tenantId,
+          branch_id: branchId,
+          location_name: payload.location_name.trim(),
+          location_code: code,
+          location_type: payload.location_type || 'RAW_MATERIAL_STORE',
+          description: payload.description ? payload.description.trim() : '',
+          is_active: payload.is_active !== undefined ? Boolean(payload.is_active) : true,
+        },
+      ],
+      sessionOpt(session)
+    );
+
+    await logAudit({
+      tenantId,
+      userId: actorUserId,
+      action: 'CREATE',
+      module: 'STOCK_LOCATION',
+      recordId: loc.location_id,
+      session,
+    });
+
+    return loc.toJSON();
+  });
+};
+
+export const listStockLocationsService = async (authContext, query = {}) => {
+  const filter = { tenant_id: authContext.tenant_id };
+  if (query.branch_id) {
+    filter.branch_id = String(query.branch_id).trim();
+  } else if (!authContext.is_tenant_admin && !authContext.branch_scope.allBranches) {
+    filter.branch_id = { $in: authContext.branch_scope.branchIds };
+  }
+  if (query.is_active !== undefined) {
+    filter.is_active = query.is_active === 'true' || query.is_active === true;
+  }
+  if (query.location_type) {
+    filter.location_type = String(query.location_type).toUpperCase();
+  }
+
+  const locations = await StockLocation.find(filter).sort({ createdAt: -1 });
+  return locations.map((l) => l.toJSON());
+};
+
+export const updateStockLocationService = async (tenantId, locationId, payload, actorUserId) => {
+  return withTransaction(async (session) => {
+    const loc = await StockLocation.findOne({ tenant_id: tenantId, location_id: locationId }).session(session);
+    if (!loc) throw new ApiError(404, 'Stock location not found.');
+
+    if (payload.location_name !== undefined) loc.location_name = payload.location_name.trim();
+    if (payload.location_type !== undefined) loc.location_type = payload.location_type;
+    if (payload.description !== undefined) loc.description = payload.description.trim();
+    if (payload.is_active !== undefined) loc.is_active = Boolean(payload.is_active);
+
+    await loc.save(sessionOpt(session));
+    await logAudit({
+      tenantId,
+      userId: actorUserId,
+      action: 'UPDATE',
+      module: 'STOCK_LOCATION',
+      recordId: loc.location_id,
+      session,
+    });
+    return loc.toJSON();
+  });
+};
+
+export const getLocationStockSummaryService = async (tenantId, branchId = null, locationId = null) => {
+  const match = { tenant_id: tenantId };
+  if (branchId) match.branch_id = branchId;
+  if (locationId) match.location_id = locationId;
+
+  const rows = await StockLedger.aggregate([
+    { $match: match },
+    {
+      $group: {
+        _id: {
+          branch_id: '$branch_id',
+          location_id: '$location_id',
+          item_type: '$item_type',
+          item_id: '$item_id',
+        },
+        total_in: { $sum: '$quantity_in' },
+        total_out: { $sum: '$quantity_out' },
+      },
+    },
+    {
+      $project: {
+        _id: 0,
+        branch_id: '$_id.branch_id',
+        location_id: '$_id.location_id',
+        item_type: '$_id.item_type',
+        item_id: '$_id.item_id',
+        total_in: { $toDouble: '$total_in' },
+        total_out: { $toDouble: '$total_out' },
+        current_stock: { $round: [{ $subtract: [{ $toDouble: '$total_in' }, { $toDouble: '$total_out' }] }, 3] },
+      },
+    },
+    { $sort: { location_id: 1, item_type: 1, item_id: 1 } },
+  ]);
+
+  return rows;
+};
+
+// ---------------- Transfers & Adjustments ----------------
+export const transferStockService = async (tenantId, branchId, payload, actorUserId) => {
+  if (payload.from_location_id === payload.to_location_id) {
+    throw new ApiError(400, 'Source and destination locations must be different.');
+  }
+
+  return withTransaction(async (session) => {
+    const groupId = generateId('TRG');
+
+    const itemExists =
+      payload.item_type === 'RAW_MATERIAL'
+        ? await RawMaterial.findOne({ tenant_id: tenantId, material_id: payload.item_id }).session(session).lean()
+        : await FinishedGood.findOne({ tenant_id: tenantId, product_id: payload.item_id }).session(session).lean();
+    if (!itemExists) {
+      throw new ApiError(404, `${payload.item_type} '${payload.item_id}' not found.`);
+    }
+
+    const outEntry = await postStockLedgerEntry({
+      tenantId,
+      branchId,
+      locationId: payload.from_location_id,
+      itemType: payload.item_type,
+      itemId: payload.item_id,
+      rollId: payload.roll_id || null,
+      transactionType: 'TRANSFER_OUT',
+      sourceType: 'STOCK_TRANSFER',
+      sourceId: groupId,
+      transactionGroupId: groupId,
+      quantityOut: payload.quantity,
+      createdBy: actorUserId,
+      session,
+    });
+
+    const inEntry = await postStockLedgerEntry({
+      tenantId,
+      branchId,
+      locationId: payload.to_location_id,
+      itemType: payload.item_type,
+      itemId: payload.item_id,
+      rollId: payload.roll_id || null,
+      transactionType: 'TRANSFER_IN',
+      sourceType: 'STOCK_TRANSFER',
+      sourceId: groupId,
+      transactionGroupId: groupId,
+      quantityIn: payload.quantity,
+      createdBy: actorUserId,
+      session,
+    });
+
+    await logAudit({
+      tenantId,
+      userId: actorUserId,
+      action: 'TRANSFER',
+      module: 'STOCK_LEDGER',
+      recordId: groupId,
+      session,
+    });
+
+    return { transaction_group_id: groupId, out_entry: outEntry, in_entry: inEntry };
+  });
+};
+
+export const adjustStockService = async (tenantId, branchId, payload, actorUserId) => {
+  return withTransaction(async (session) => {
+    const qtyIn = payload.direction === 'IN' ? payload.quantity : 0;
+    const qtyOut = payload.direction === 'OUT' ? payload.quantity : 0;
+    const groupId = generateId('ADJ');
+
+    const entry = await postStockLedgerEntry({
+      tenantId,
+      branchId,
+      locationId: payload.location_id,
+      itemType: payload.item_type,
+      itemId: payload.item_id,
+      rollId: payload.roll_id || null,
+      transactionType: 'ADJUSTMENT',
+      sourceType: 'MANUAL_ADJUSTMENT',
+      sourceId: groupId,
+      transactionGroupId: groupId,
+      quantityIn: qtyIn,
+      quantityOut: qtyOut,
+      createdBy: actorUserId,
+      session,
+    });
+
+    await logAudit({
+      tenantId,
+      userId: actorUserId,
+      action: 'ADJUST',
+      module: 'STOCK_LEDGER',
+      recordId: entry.ledger_id,
+      session,
+    });
+
+    return entry;
+  });
+};
+
+export const listStockLedgerService = async (tenantId, query = {}) => {
+  const { page, limit, skip, sort } = parsePagination(query, '-transaction_date');
+  const filter = { tenant_id: tenantId };
+
+  if (query.branch_id) filter.branch_id = String(query.branch_id).trim();
+  if (query.location_id) filter.location_id = String(query.location_id).trim();
+  if (query.item_type) filter.item_type = String(query.item_type).toUpperCase();
+  if (query.item_id) filter.item_id = String(query.item_id).trim();
+  if (query.roll_id) filter.roll_id = String(query.roll_id).trim();
+  if (query.transaction_type) filter.transaction_type = String(query.transaction_type).toUpperCase();
+  if (query.source_type) filter.source_type = String(query.source_type).toUpperCase();
+  if (query.source_id) filter.source_id = String(query.source_id).trim();
+  if (query.from_date || query.to_date) {
+    filter.transaction_date = {};
+    if (query.from_date) filter.transaction_date.$gte = new Date(query.from_date);
+    if (query.to_date) filter.transaction_date.$lte = new Date(query.to_date);
+  }
+
+  const [items, total] = await Promise.all([
+    StockLedger.find(filter).sort(sort).skip(skip).limit(limit),
+    StockLedger.countDocuments(filter),
+  ]);
+
+  return buildPaginatedResult(
+    items.map((doc) => doc.toJSON()),
+    total,
+    { page, limit }
+  );
+};
+
+// ---------------- Rolls Traceability ----------------
+export const listRollsService = async (tenantId, query = {}) => {
+  const { page, limit, skip, sort } = parsePagination(query);
+  const filter = { tenant_id: tenantId };
+
+  if (query.branch_id) filter.branch_id = String(query.branch_id).trim();
+  if (query.material_id) filter.material_id = String(query.material_id).trim();
+  if (query.grn_id) filter.grn_id = String(query.grn_id).trim();
+  if (query.status) filter.status = String(query.status).toUpperCase();
+
+  const [rolls, total] = await Promise.all([
+    Roll.find(filter).sort(sort).skip(skip).limit(limit),
+    Roll.countDocuments(filter),
+  ]);
+
+  const enriched = await Promise.all(
+    rolls.map(async (r) => {
+      const json = r.toJSON();
+      json.current_location = await getRollCurrentLocation(tenantId, json.roll_id);
+      return json;
+    })
+  );
+
+  return buildPaginatedResult(enriched, total, { page, limit });
+};
+
+export const getRollDetailService = async (tenantId, rollId) => {
+  const roll = await Roll.findOne({ tenant_id: tenantId, roll_id: rollId });
+  if (!roll) throw new ApiError(404, 'Roll not found.');
+
+  const [currentLocation, history] = await Promise.all([
+    getRollCurrentLocation(tenantId, rollId),
+    StockLedger.find({ tenant_id: tenantId, roll_id: rollId }).sort({ createdAt: -1 }),
+  ]);
+
+  return {
+    roll: roll.toJSON(),
+    current_location: currentLocation,
+    movement_history: history.map((h) => h.toJSON()),
+  };
+};
