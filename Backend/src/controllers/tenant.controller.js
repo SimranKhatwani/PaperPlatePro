@@ -1,3 +1,7 @@
+/**
+ * @file Tenant controllers
+ * Handles fetching and updating the authenticated tenant's own profile.
+ */
 import { ApiResponse } from '../utils/ApiResponse.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import {

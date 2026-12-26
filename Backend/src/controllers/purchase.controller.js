@@ -1,3 +1,7 @@
+/**
+ * @file Purchase controllers
+ * Handles purchase orders and goods receipt notes (GRN).
+ */
 import { ApiResponse } from '../utils/ApiResponse.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import * as purchase from '../services/purchase.service.js';

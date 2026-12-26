@@ -1,3 +1,4 @@
+/** @file RETURN collection — Sales returns (vs SALES_INVOICE) and purchase returns (vs GRN). */
 import mongoose from 'mongoose';
 import { toNumber } from '../utils/pagination.js';
 

@@ -1,3 +1,7 @@
+/**
+ * @file Financial adjustment service (customer/supplier credit & debit notes)
+ * Enforces mutually exclusive party linkage (customer_id OR supplier_id) and GST totals.
+ */
 import { FinancialAdjustment } from '../models/FinancialAdjustment.model.js';
 import { Customer } from '../models/Customer.model.js';
 import { Supplier } from '../models/Supplier.model.js';

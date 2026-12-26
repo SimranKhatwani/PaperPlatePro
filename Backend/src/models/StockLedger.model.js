@@ -1,3 +1,4 @@
+/** @file STOCK_LEDGER collection — Immutable single source of truth for all inventory movements. */
 import mongoose from 'mongoose';
 import { toNumber } from '../utils/pagination.js';
 

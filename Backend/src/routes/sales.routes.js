@@ -1,3 +1,7 @@
+/**
+ * @file Sales routes (/sales-orders, /sales-invoices)
+ * Supports order lifecycle and GST-compliant invoice generation (CGST/SGST vs IGST).
+ */
 import { Router } from 'express';
 import { authenticate } from '../middleware/authenticate.js';
 import { tenantAccess } from '../middleware/tenantAccess.js';

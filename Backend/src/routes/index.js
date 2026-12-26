@@ -1,3 +1,7 @@
+/**
+ * @file Root API v1 router aggregator mounted at /api/v1
+ * Combines foundation routes and all ERP business module routers.
+ */
 import { Router } from 'express';
 import authRoutes from './auth.routes.js';
 import userRoutes from './user.routes.js';

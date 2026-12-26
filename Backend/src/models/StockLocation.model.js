@@ -1,3 +1,4 @@
+/** @file STOCK_LOCATION collection — Branch-scoped warehouse/store/WIP locations. */
 import mongoose from 'mongoose';
 
 const stockLocationSchema = new mongoose.Schema(

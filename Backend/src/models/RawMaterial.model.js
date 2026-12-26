@@ -1,3 +1,4 @@
+/** @file RAW_MATERIAL collection — Raw material master (stock derived from STOCK_LEDGER, never stored here). */
 import mongoose from 'mongoose';
 import { toNumber } from '../utils/pagination.js';
 

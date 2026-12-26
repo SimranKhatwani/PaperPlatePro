@@ -1,3 +1,7 @@
+/**
+ * @file Vehicle dispatch and delivery register service
+ * Validates customer/invoice ownership and tracks delivery status without modifying invoice payment status.
+ */
 import { VehicleDispatch } from '../models/VehicleDispatch.model.js';
 import { DeliveryRegister } from '../models/DeliveryRegister.model.js';
 import { Customer } from '../models/Customer.model.js';

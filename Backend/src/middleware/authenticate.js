@@ -1,3 +1,8 @@
+/**
+ * @file JWT authentication middleware
+ * Verifies HS256 token (Bearer header or HttpOnly cookie), checks active Tenant & User,
+ * and attaches backend-computed permissions & branch scope to req.auth.
+ */
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
 import { Tenant } from '../models/Tenant.model.js';

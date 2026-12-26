@@ -1,3 +1,7 @@
+/**
+ * @file Returns service (Sales Returns & Purchase Returns)
+ * Prevents over-returning against original SALES_INVOICE/GRN and posts stock movements on approval.
+ */
 import { ReturnDoc } from '../models/Return.model.js';
 import { SalesInvoice } from '../models/SalesInvoice.model.js';
 import { Grn } from '../models/Grn.model.js';

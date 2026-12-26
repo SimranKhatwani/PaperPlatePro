@@ -1,3 +1,6 @@
+/**
+ * @file Shared pagination, safe regex escaping, Decimal128 conversion, and rounding helpers.
+ */
 export const parsePagination = (query = {}, defaultSort = '-createdAt') => {
   const page = Math.max(1, parseInt(query.page, 10) || 1);
   const limit = Math.min(100, Math.max(1, parseInt(query.limit, 10) || 20));

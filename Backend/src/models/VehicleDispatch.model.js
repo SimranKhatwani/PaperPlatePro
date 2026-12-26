@@ -1,3 +1,4 @@
+/** @file VEHICLE_DISPATCH collection — Dispatch header referencing customer invoices. */
 import mongoose from 'mongoose';
 
 const invoiceRefSchema = new mongoose.Schema(

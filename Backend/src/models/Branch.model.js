@@ -1,3 +1,4 @@
+/** @file BRANCH collection — Physical plants/units owned by a tenant (unique name per tenant). */
 import mongoose from 'mongoose';
 
 const branchSchema = new mongoose.Schema(

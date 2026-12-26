@@ -1,3 +1,6 @@
+/**
+ * @file Role-to-permission mappings and effective permission / branch-scope helpers.
+ */
 import { ROLES } from './roles.js';
 import { PERMISSIONS, ALL_PERMISSIONS, VALID_PERMISSION_SET } from './permissions.js';
 

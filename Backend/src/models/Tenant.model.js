@@ -1,3 +1,4 @@
+/** @file TENANT collection — Organization/company master record for multi-tenant isolation. */
 import mongoose from 'mongoose';
 
 const tenantSchema = new mongoose.Schema(

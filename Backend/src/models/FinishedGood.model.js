@@ -1,3 +1,4 @@
+/** @file FINISHED_GOOD collection — Finished product master with embedded BOM_embedded array. */
 import mongoose from 'mongoose';
 import { toNumber } from '../utils/pagination.js';
 

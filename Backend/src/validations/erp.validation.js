@@ -1,3 +1,6 @@
+/**
+ * @file Zod validation schemas for all ERP business module endpoints.
+ */
 import { z } from 'zod';
 
 const posNum = z.coerce.number().positive('Must be greater than 0');

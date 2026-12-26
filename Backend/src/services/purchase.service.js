@@ -1,3 +1,7 @@
+/**
+ * @file Purchase management service (Purchase Orders & GRN)
+ * Tracks ordered/received/pending quantities and creates PENDING_QC rolls without posting available stock.
+ */
 import { PurchaseOrder } from '../models/PurchaseOrder.model.js';
 import { Grn } from '../models/Grn.model.js';
 import { Supplier } from '../models/Supplier.model.js';

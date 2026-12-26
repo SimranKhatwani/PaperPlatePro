@@ -1,3 +1,4 @@
+/** @file SALES_ORDER collection — Customer sales order with embedded items_embedded lines. */
 import mongoose from 'mongoose';
 import { toNumber } from '../utils/pagination.js';
 

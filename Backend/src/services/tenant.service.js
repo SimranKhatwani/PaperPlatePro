@@ -1,3 +1,7 @@
+/**
+ * @file Tenant profile service
+ * Retrieves tenant profile alongside its active subscription and plan details.
+ */
 import { Tenant } from '../models/Tenant.model.js';
 import { Subscription } from '../models/Subscription.model.js';
 import { Plan } from '../models/Plan.model.js';

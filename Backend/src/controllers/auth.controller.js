@@ -1,3 +1,7 @@
+/**
+ * @file Authentication controllers
+ * Thin HTTP layer delegating login, logout, session lookup, and password updates to auth.service.js.
+ */
 import { env } from '../config/env.js';
 import { ApiResponse } from '../utils/ApiResponse.js';
 import { asyncHandler } from '../utils/asyncHandler.js';

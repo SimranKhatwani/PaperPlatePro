@@ -1,3 +1,7 @@
+/**
+ * @file Branch controllers
+ * Thin HTTP handlers for tenant-scoped branch CRUD and activation status updates.
+ */
 import { ApiResponse } from '../utils/ApiResponse.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import {

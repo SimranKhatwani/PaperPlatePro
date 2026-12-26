@@ -1,3 +1,6 @@
+/**
+ * @file Zod validation schemas for authentication endpoints.
+ */
 import { z } from 'zod';
 
 export const loginSchema = {

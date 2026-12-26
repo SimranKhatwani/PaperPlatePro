@@ -1,3 +1,7 @@
+/**
+ * @file Production controllers
+ * Handles work orders, material issues, production entries, and packaging into FG inventory.
+ */
 import { ApiResponse } from '../utils/ApiResponse.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import * as prod from '../services/production.service.js';

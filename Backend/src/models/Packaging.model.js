@@ -1,3 +1,4 @@
+/** @file PACKAGING collection — Moves QC-passed finished goods into saleable inventory. */
 import mongoose from 'mongoose';
 import { toNumber } from '../utils/pagination.js';
 

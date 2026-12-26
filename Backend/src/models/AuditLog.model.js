@@ -1,3 +1,4 @@
+/** @file AUDIT_LOG collection — Immutable server-side trail of critical system actions. */
 import mongoose from 'mongoose';
 
 const auditLogSchema = new mongoose.Schema(

@@ -1,3 +1,7 @@
+/**
+ * @file Branch management service
+ * Enforces tenant isolation, unique branch names per tenant, and active subscription branch_limit.
+ */
 import { Branch } from '../models/Branch.model.js';
 import { Subscription } from '../models/Subscription.model.js';
 import { Plan } from '../models/Plan.model.js';

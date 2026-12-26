@@ -1,3 +1,7 @@
+/**
+ * @file Production management service
+ * Implements Work Orders (immutable BOM snapshot), Material Issues, Production Entries, and Packaging.
+ */
 import { WorkOrder } from '../models/WorkOrder.model.js';
 import { MaterialIssue } from '../models/MaterialIssue.model.js';
 import { ProductionEntry } from '../models/ProductionEntry.model.js';

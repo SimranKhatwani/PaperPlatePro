@@ -1,3 +1,7 @@
+/**
+ * @file MongoDB Atlas / Mongoose connection manager
+ * Includes automatic public-DNS fallback for Windows/ISP resolvers blocking SRV lookups.
+ */
 import dns from 'node:dns';
 import mongoose from 'mongoose';
 import { env } from './env.js';

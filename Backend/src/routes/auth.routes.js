@@ -1,3 +1,7 @@
+/**
+ * @file Authentication routes (/api/v1/auth)
+ * Public login/logout endpoints plus JWT-protected session & password endpoints.
+ */
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { authenticate } from '../middleware/authenticate.js';

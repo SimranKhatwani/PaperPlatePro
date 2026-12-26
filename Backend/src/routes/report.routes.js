@@ -1,3 +1,7 @@
+/**
+ * @file Reporting, dashboard KPIs, and immutable audit log routes
+ * All figures are aggregated live from MongoDB tenant-scoped collections.
+ */
 import { Router } from 'express';
 import { authenticate } from '../middleware/authenticate.js';
 import { tenantAccess } from '../middleware/tenantAccess.js';

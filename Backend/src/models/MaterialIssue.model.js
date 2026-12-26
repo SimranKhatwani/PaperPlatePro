@@ -1,3 +1,4 @@
+/** @file MATERIAL_ISSUE collection — Raw materials/rolls issued against a work order. */
 import mongoose from 'mongoose';
 import { toNumber } from '../utils/pagination.js';
 

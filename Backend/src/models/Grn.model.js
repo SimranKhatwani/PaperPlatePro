@@ -1,3 +1,4 @@
+/** @file GRN collection — Goods Receipt Note against approved POs (triggers inbound QC). */
 import mongoose from 'mongoose';
 import { toNumber } from '../utils/pagination.js';
 

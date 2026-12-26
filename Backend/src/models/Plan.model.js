@@ -1,3 +1,4 @@
+/** @file PLAN collection — SaaS subscription plans defining branch_limit and user_limit. */
 import mongoose from 'mongoose';
 
 const planSchema = new mongoose.Schema(

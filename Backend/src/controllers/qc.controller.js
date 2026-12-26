@@ -1,3 +1,7 @@
+/**
+ * @file Quality Control controllers
+ * Handles inbound (GRN) and outbound (production) QC inspections and approvals.
+ */
 import { ApiResponse } from '../utils/ApiResponse.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import * as qc from '../services/qc.service.js';

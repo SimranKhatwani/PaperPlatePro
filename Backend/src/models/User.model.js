@@ -1,3 +1,4 @@
+/** @file USER collection — Tenant users with bcrypt password_hash and embedded role assignments. */
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 import { SYSTEM_ROLE_NAMES } from '../rbac/roles.js';

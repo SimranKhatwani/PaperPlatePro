@@ -1,3 +1,4 @@
+/** @file QC_INSPECTION collection — Inbound (GRN) and outbound (production) quality inspections. */
 import mongoose from 'mongoose';
 import { toNumber } from '../utils/pagination.js';
 

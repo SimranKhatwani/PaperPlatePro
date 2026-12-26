@@ -1,3 +1,7 @@
+/**
+ * @file Master data controllers
+ * Handles customers, suppliers, raw materials, finished goods, and embedded BOM components.
+ */
 import { ApiResponse } from '../utils/ApiResponse.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import * as master from '../services/masterData.service.js';

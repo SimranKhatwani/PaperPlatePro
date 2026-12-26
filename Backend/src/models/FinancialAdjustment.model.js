@@ -1,3 +1,4 @@
+/** @file FINANCIAL_ADJUSTMENT collection — Customer/supplier credit & debit notes with GST. */
 import mongoose from 'mongoose';
 import { toNumber } from '../utils/pagination.js';
 

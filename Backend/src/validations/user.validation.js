@@ -1,3 +1,6 @@
+/**
+ * @file Zod validation schemas for user management and embedded role assignments.
+ */
 import { z } from 'zod';
 import { SYSTEM_ROLE_NAMES } from '../rbac/roles.js';
 import { ALL_PERMISSIONS } from '../rbac/permissions.js';

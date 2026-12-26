@@ -1,3 +1,7 @@
+/**
+ * @file Payment controllers
+ * Handles customer receipts, supplier payments, embedded allocations, and cancellations.
+ */
 import { ApiResponse } from '../utils/ApiResponse.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import * as pay from '../services/payment.service.js';

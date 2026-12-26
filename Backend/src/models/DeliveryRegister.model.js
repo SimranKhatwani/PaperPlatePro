@@ -1,3 +1,4 @@
+/** @file DELIVERY_REGISTER collection — Delivery tracking records linked to vehicle dispatches. */
 import mongoose from 'mongoose';
 
 const deliveryRegisterSchema = new mongoose.Schema(

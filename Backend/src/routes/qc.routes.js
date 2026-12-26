@@ -1,3 +1,7 @@
+/**
+ * @file Quality Control routes (/qc-inspections)
+ * Handles both INBOUND QC (linked to GRN) and OUTBOUND QC (linked to ProductionEntry).
+ */
 import { Router } from 'express';
 import { authenticate } from '../middleware/authenticate.js';
 import { tenantAccess } from '../middleware/tenantAccess.js';

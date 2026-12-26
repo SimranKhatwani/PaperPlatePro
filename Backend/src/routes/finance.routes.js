@@ -1,3 +1,7 @@
+/**
+ * @file Financial workflow routes (/api/v1/payments, /api/v1/returns, /api/v1/financial-adjustments)
+ * Handles customer receipts, supplier payments, sales/purchase returns, and credit/debit adjustments.
+ */
 import { Router } from 'express';
 import { authenticate } from '../middleware/authenticate.js';
 import { tenantAccess } from '../middleware/tenantAccess.js';

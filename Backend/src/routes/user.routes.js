@@ -1,3 +1,7 @@
+/**
+ * @file User management and embedded role assignment routes (/api/v1/users)
+ * Requires authentication, tenant isolation, and explicit users:* RBAC permissions.
+ */
 import { Router } from 'express';
 import { authenticate } from '../middleware/authenticate.js';
 import { tenantAccess } from '../middleware/tenantAccess.js';

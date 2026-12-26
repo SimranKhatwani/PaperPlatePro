@@ -1,3 +1,7 @@
+/**
+ * @file Payment service (customer receipts & supplier payments)
+ * Validates party ownership, embedded document allocations, and outstanding balances atomically.
+ */
 import { Payment } from '../models/Payment.model.js';
 import { Customer } from '../models/Customer.model.js';
 import { Supplier } from '../models/Supplier.model.js';

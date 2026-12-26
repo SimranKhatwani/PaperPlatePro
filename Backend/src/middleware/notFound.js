@@ -1,3 +1,6 @@
+/**
+ * @file Express 404 catch-all middleware forwarding an ApiError to the centralized errorHandler.
+ */
 import { ApiError } from '../utils/ApiError.js';
 
 export const notFound = (req, _res, next) => {

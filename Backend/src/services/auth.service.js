@@ -1,3 +1,8 @@
+/**
+ * @file Authentication service
+ * Handles tenant-scoped login with bcrypt verification, HS256 JWT signing,
+ * session hydration (roles, branches, permissions), and password changes.
+ */
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';

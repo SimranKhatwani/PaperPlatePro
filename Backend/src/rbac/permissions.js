@@ -1,3 +1,6 @@
+/**
+ * @file Centralized module:action permission constants (code-only RBAC — no PERMISSION collection).
+ */
 export const PERMISSIONS = Object.freeze({
   DASHBOARD_VIEW: 'dashboard:view',
 

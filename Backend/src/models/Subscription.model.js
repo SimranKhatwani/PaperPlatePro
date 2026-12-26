@@ -1,3 +1,4 @@
+/** @file SUBSCRIPTION collection — Links a tenant to a plan with validity dates and status. */
 import mongoose from 'mongoose';
 
 const subscriptionSchema = new mongoose.Schema(

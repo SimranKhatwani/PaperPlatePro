@@ -1,3 +1,7 @@
+/**
+ * @file Immutable server-side audit logging service (AUDIT_LOG collection)
+ * Records sensitive create/update/approve/cancel/stock/RBAC actions. Never editable via user APIs.
+ */
 import { AuditLog } from '../models/AuditLog.model.js';
 import { generateId } from '../utils/generateId.js';
 import { sessionOpt } from '../utils/dbTransaction.js';

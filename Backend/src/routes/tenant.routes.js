@@ -1,3 +1,7 @@
+/**
+ * @file Tenant profile routes (/api/v1/tenants)
+ * Scoped strictly to the authenticated user's tenant_id.
+ */
 import { Router } from 'express';
 import { z } from 'zod';
 import { authenticate } from '../middleware/authenticate.js';

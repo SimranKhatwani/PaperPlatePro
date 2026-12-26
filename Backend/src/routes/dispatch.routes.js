@@ -1,3 +1,7 @@
+/**
+ * @file Vehicle dispatch and delivery register routes (/api/v1/dispatches, /api/v1/deliveries)
+ * All routes enforce authentication, tenant isolation, branch access, and RBAC permissions.
+ */
 import { Router } from 'express';
 import { authenticate } from '../middleware/authenticate.js';
 import { tenantAccess } from '../middleware/tenantAccess.js';

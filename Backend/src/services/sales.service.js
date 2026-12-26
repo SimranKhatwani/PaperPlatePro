@@ -1,3 +1,7 @@
+/**
+ * @file Sales management service (Sales Orders & GST Sales Invoices)
+ * Computes taxable amount, CGST/SGST (intra-state) or IGST (inter-state), and invoice balances.
+ */
 import { SalesOrder } from '../models/SalesOrder.model.js';
 import { SalesInvoice } from '../models/SalesInvoice.model.js';
 import { Customer } from '../models/Customer.model.js';

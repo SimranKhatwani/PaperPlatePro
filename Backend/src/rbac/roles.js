@@ -1,3 +1,6 @@
+/**
+ * @file System role definitions (code-only RBAC — no ROLE collection in MongoDB).
+ */
 export const ROLES = Object.freeze({
   TENANT_ADMIN: 'TENANT_ADMIN',
   BRANCH_MANAGER: 'BRANCH_MANAGER',

@@ -1,3 +1,7 @@
+/**
+ * @file Sales controllers
+ * Handles sales orders and GST sales invoices.
+ */
 import { ApiResponse } from '../utils/ApiResponse.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import * as sales from '../services/sales.service.js';

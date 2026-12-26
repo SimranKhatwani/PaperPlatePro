@@ -1,3 +1,7 @@
+/**
+ * @file Quality Control service (INBOUND & OUTBOUND inspections)
+ * Enforces single source reference, eligible qty checks, duplicate posting prevention, and ledger posting.
+ */
 import { QcInspection } from '../models/QcInspection.model.js';
 import { Grn } from '../models/Grn.model.js';
 import { Roll } from '../models/Roll.model.js';

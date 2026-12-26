@@ -1,3 +1,4 @@
+/** @file SALES_INVOICE collection — GST sales invoice with CGST/SGST/IGST and embedded items. */
 import mongoose from 'mongoose';
 import { toNumber } from '../utils/pagination.js';
 

@@ -1,3 +1,4 @@
+/** @file ROLL collection — Individual raw material roll traceability records. */
 import mongoose from 'mongoose';
 import { toNumber } from '../utils/pagination.js';
 

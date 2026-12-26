@@ -1,3 +1,7 @@
+/**
+ * @file Dispatch & delivery controllers
+ * Handles vehicle dispatches and delivery register records without marking invoices paid.
+ */
 import { ApiResponse } from '../utils/ApiResponse.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import * as dispatch from '../services/dispatch.service.js';

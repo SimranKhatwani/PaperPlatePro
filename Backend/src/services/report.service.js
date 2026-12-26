@@ -1,3 +1,7 @@
+/**
+ * @file Dashboard and reporting aggregation service
+ * Computes all KPIs and reports directly from live MongoDB collections (no mock data).
+ */
 import { Customer } from '../models/Customer.model.js';
 import { Supplier } from '../models/Supplier.model.js';
 import { PurchaseOrder } from '../models/PurchaseOrder.model.js';

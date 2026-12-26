@@ -1,3 +1,4 @@
+/** @file PURCHASE_ORDER collection — Supplier PO header with embedded items_embedded lines. */
 import mongoose from 'mongoose';
 import { toNumber } from '../utils/pagination.js';
 

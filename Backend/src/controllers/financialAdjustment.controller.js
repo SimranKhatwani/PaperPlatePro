@@ -1,3 +1,7 @@
+/**
+ * @file Financial adjustment controllers
+ * Handles customer/supplier credit and debit adjustment creation, posting, and cancellation.
+ */
 import { ApiResponse } from '../utils/ApiResponse.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import * as adj from '../services/financialAdjustment.service.js';

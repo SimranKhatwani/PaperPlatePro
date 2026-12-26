@@ -1,3 +1,7 @@
+/**
+ * @file Returns controllers
+ * Handles sales returns and purchase returns against original invoices or GRNs.
+ */
 import { ApiResponse } from '../utils/ApiResponse.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import * as ret from '../services/return.service.js';

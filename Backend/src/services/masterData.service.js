@@ -1,3 +1,7 @@
+/**
+ * @file Master data service (Customers, Suppliers, Raw Materials, Finished Goods & BOM)
+ * Calculates party outstanding balances and item stock dynamically from transaction collections.
+ */
 import { Customer } from '../models/Customer.model.js';
 import { Supplier } from '../models/Supplier.model.js';
 import { RawMaterial } from '../models/RawMaterial.model.js';

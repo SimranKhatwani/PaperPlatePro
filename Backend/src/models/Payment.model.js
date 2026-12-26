@@ -1,3 +1,4 @@
+/** @file PAYMENT collection — Customer receipts & supplier payments with allocations_embedded. */
 import mongoose from 'mongoose';
 import { toNumber } from '../utils/pagination.js';
 

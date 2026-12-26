@@ -1,3 +1,7 @@
+/**
+ * @file Inventory, stock locations, stock ledger, transfers, and roll traceability routes
+ * All stock mutations go through the immutable STOCK_LEDGER service with negative-stock guards.
+ */
 import { Router } from 'express';
 import { authenticate } from '../middleware/authenticate.js';
 import { tenantAccess } from '../middleware/tenantAccess.js';

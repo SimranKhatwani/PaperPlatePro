@@ -1,3 +1,4 @@
+/** @file PRODUCTION_ENTRY collection — Actual produced quantities awaiting outbound QC. */
 import mongoose from 'mongoose';
 import { toNumber } from '../utils/pagination.js';
 

@@ -1,3 +1,7 @@
+/**
+ * @file Master data routes (/customers, /suppliers, /raw-materials, /finished-goods)
+ * Includes embedded BOM component management for finished goods.
+ */
 import { Router } from 'express';
 import { authenticate } from '../middleware/authenticate.js';
 import { tenantAccess } from '../middleware/tenantAccess.js';

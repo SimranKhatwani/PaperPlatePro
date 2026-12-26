@@ -1,3 +1,6 @@
+/**
+ * @file Request input sanitization (MongoDB operator-key guard) & Zod validation middleware.
+ */
 import { ApiError } from '../utils/ApiError.js';
 
 const hasDangerousMongoKeys = (value) => {

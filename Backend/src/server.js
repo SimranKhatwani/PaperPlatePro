@@ -1,3 +1,7 @@
+/**
+ * @file HTTP server entrypoint
+ * Connects to MongoDB, starts the Express app, and handles graceful SIGINT/SIGTERM shutdown.
+ */
 import { env } from './config/env.js';
 import { connectDatabase, disconnectDatabase } from './config/database.js';
 import { createApp } from './app.js';

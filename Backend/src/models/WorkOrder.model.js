@@ -1,3 +1,4 @@
+/** @file WORK_ORDER collection — Production order with immutable BOM_snapshot_embedded. */
 import mongoose from 'mongoose';
 import { toNumber } from '../utils/pagination.js';
 

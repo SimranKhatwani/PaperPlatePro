@@ -1,3 +1,4 @@
+/** @file CUSTOMER collection — Tenant-scoped customer master records. */
 import mongoose from 'mongoose';
 
 const customerSchema = new mongoose.Schema(

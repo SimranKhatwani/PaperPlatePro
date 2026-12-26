@@ -1,3 +1,6 @@
+/**
+ * @file Standardized JSON API response envelope with ok() and created() helpers.
+ */
 export class ApiResponse {
   constructor(statusCode, message, data = null) {
     this.success = statusCode >= 200 && statusCode < 300;

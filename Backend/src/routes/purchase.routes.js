@@ -1,3 +1,7 @@
+/**
+ * @file Procurement routes (/purchase-orders, /grns)
+ * GRN creation records received items and rolls as PENDING_QC until inbound QC approves stock.
+ */
 import { Router } from 'express';
 import { authenticate } from '../middleware/authenticate.js';
 import { tenantAccess } from '../middleware/tenantAccess.js';

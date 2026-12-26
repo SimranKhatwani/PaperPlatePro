@@ -1,3 +1,7 @@
+/**
+ * @file Inventory controllers
+ * Handles stock locations, immutable stock ledger queries, transfers, adjustments, and roll traceability.
+ */
 import { ApiResponse } from '../utils/ApiResponse.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import * as inv from '../services/inventory.service.js';

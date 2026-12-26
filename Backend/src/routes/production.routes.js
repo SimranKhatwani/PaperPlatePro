@@ -1,3 +1,7 @@
+/**
+ * @file Production workflow routes (/work-orders, /material-issues, /production-entries, /packaging)
+ * Flow: Work Order -> Material Issue -> Production Entry -> Outbound QC -> Packaging -> FG Stock.
+ */
 import { Router } from 'express';
 import { authenticate } from '../middleware/authenticate.js';
 import { tenantAccess } from '../middleware/tenantAccess.js';

@@ -1,3 +1,7 @@
+/**
+ * @file User management service
+ * Manages tenant-scoped users, bcrypt password hashing, status updates, and embedded role assignments.
+ */
 import bcrypt from 'bcryptjs';
 import { User } from '../models/User.model.js';
 import { Branch } from '../models/Branch.model.js';

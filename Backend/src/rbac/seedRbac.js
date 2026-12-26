@@ -1,3 +1,7 @@
+/**
+ * @file Idempotent seed script for base subscription plans and optional dev-only demo tenant/admin.
+ * Never seeds default passwords in production and creates zero role/permission collections.
+ */
 import bcrypt from 'bcryptjs';
 import { pathToFileURL } from 'url';
 import { env } from '../config/env.js';

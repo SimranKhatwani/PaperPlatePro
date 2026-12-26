@@ -1,3 +1,4 @@
+/** @file SUPPLIER collection — Tenant-scoped supplier/mill master records. */
 import mongoose from 'mongoose';
 
 const supplierSchema = new mongoose.Schema(

@@ -1,3 +1,7 @@
+/**
+ * @file User management controllers
+ * Thin HTTP handlers for tenant-scoped user CRUD, status updates, and role assignments.
+ */
 import { ApiResponse } from '../utils/ApiResponse.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import {

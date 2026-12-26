@@ -1,3 +1,7 @@
+/**
+ * @file Environment variable loader & Zod startup validator
+ * Fails fast on boot if required secrets or configuration values are missing/invalid.
+ */
 import dotenv from 'dotenv';
 import { z } from 'zod';
 

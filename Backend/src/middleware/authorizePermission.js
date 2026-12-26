@@ -1,3 +1,7 @@
+/**
+ * @file RBAC permission authorization middleware
+ * Evaluates required module:action permissions in the active branch context (returns 403 if missing).
+ */
 import { getEffectivePermissions } from '../rbac/rolePermissions.js';
 import { ApiError } from '../utils/ApiError.js';
 

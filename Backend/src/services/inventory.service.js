@@ -1,3 +1,7 @@
+/**
+ * @file Inventory, stock ledger, and roll traceability service
+ * All stock balances and roll locations are derived from immutable STOCK_LEDGER entries.
+ */
 import { StockLocation } from '../models/StockLocation.model.js';
 import { StockLedger } from '../models/StockLedger.model.js';
 import { Roll } from '../models/Roll.model.js';

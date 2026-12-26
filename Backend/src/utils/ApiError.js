@@ -1,3 +1,6 @@
+/**
+ * @file Custom operational error class carrying HTTP statusCode, optional field errors, and code.
+ */
 export class ApiError extends Error {
   constructor(statusCode, message, errors = null, code = null) {
     super(message);

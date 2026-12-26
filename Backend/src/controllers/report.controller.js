@@ -1,3 +1,7 @@
+/**
+ * @file Dashboard, reporting, and audit log controllers
+ * Serves live MongoDB aggregations and read-only server-side audit logs.
+ */
 import { ApiError } from '../utils/ApiError.js';
 import { ApiResponse } from '../utils/ApiResponse.js';
 import { asyncHandler } from '../utils/asyncHandler.js';

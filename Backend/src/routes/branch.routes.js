@@ -1,3 +1,7 @@
+/**
+ * @file Branch management routes (/api/v1/branches)
+ * Enforces authentication, tenant isolation, branch-level access, and subscription branch limits.
+ */
 import { Router } from 'express';
 import { z } from 'zod';
 import { authenticate } from '../middleware/authenticate.js';
