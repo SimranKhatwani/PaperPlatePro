@@ -1,235 +1,113 @@
-# Paper Plate Manufacturing ERP — Backend Foundation
+# Paper Plate Manufacturing ERP — Backend API
 
-Modular, multi-tenant, RBAC-protected Node.js + Express + MongoDB (Mongoose) backend using JavaScript ES Modules.
+Complete multi-tenant, RBAC-protected Node.js + Express + MongoDB Atlas (Mongoose) backend using JavaScript ES Modules, strictly implementing the **approved 27-collection ERD**.
 
-## Architecture Highlights
+## Architecture
 
-- **Strict ERD compliance (5 foundation collections only):** `plans`, `subscriptions`, `tenants`, `branches`, `users`.
-- **No separate ROLE or PERMISSION collections.** Role assignments are stored in `users.role_assignments_embedded`.
-- **Centralized RBAC in code** (`src/rbac/roles.js`, `src/rbac/permissions.js`, `src/rbac/rolePermissions.js`).
-- **Tenant & Branch isolation** enforced via `authenticate`, `tenantAccess`, `branchAccess`, and `authorizePermission` middleware.
-- **Security:** `helmet`, env-configured `cors`, rate limiting (global + strict login limiter), `bcryptjs` password hashing, JWT (header Bearer + HttpOnly cookie), Zod request validation, MongoDB operator-key sanitization, and centralized error handling.
+- **Strict 27-Collection ERD:** No extra collections, no `ROLE`/`PERMISSION` collections, no `EXPENSE` module, and no `location_id` on `ROLL`.
+- **Layer-based structure under `src/`:** `config/`, `controllers/`, `middleware/`, `models/`, `rbac/`, `routes/`, `services/`, `utils/`, `validations/`.
+- **Centralized RBAC in code** (`src/rbac/roles.js`, `src/rbac/permissions.js`, `src/rbac/rolePermissions.js`) with 10 system roles and `module:action` permissions.
+- **ACID MongoDB Transactions** (`src/utils/dbTransaction.js`) for GRN/roll creation, QC stock posting, material issues, packaging, stock transfers, payments, returns, and adjustments.
+- **MongoDB Atlas DNS Fallback** in `src/config/database.js` automatically retries SRV lookup with public DNS (`8.8.8.8`, `1.1.1.1`) if Windows/ISP DNS refuses `_mongodb._tcp` queries.
 
-## Project Structure
+## Approved 27 Collections
 
-```
-Backend/
-├── src/
-│   ├── config/
-│   │   ├── database.js
-│   │   └── env.js
-│   ├── controllers/
-│   │   ├── auth.controller.js
-│   │   ├── branch.controller.js
-│   │   ├── tenant.controller.js
-│   │   └── user.controller.js
-│   ├── middleware/
-│   │   ├── authenticate.js
-│   │   ├── authorizePermission.js
-│   │   ├── branchAccess.js
-│   │   ├── errorHandler.js
-│   │   ├── notFound.js
-│   │   ├── tenantAccess.js
-│   │   └── validateRequest.js
-│   ├── models/
-│   │   ├── Branch.model.js
-│   │   ├── Plan.model.js
-│   │   ├── Subscription.model.js
-│   │   ├── Tenant.model.js
-│   │   └── User.model.js
-│   ├── rbac/
-│   │   ├── permissions.js
-│   │   ├── rolePermissions.js
-│   │   ├── roles.js
-│   │   └── seedRbac.js
-│   ├── routes/
-│   │   ├── auth.routes.js
-│   │   ├── branch.routes.js
-│   │   ├── index.js
-│   │   ├── tenant.routes.js
-│   │   └── user.routes.js
-│   ├── services/
-│   │   ├── auth.service.js
-│   │   ├── branch.service.js
-│   │   ├── tenant.service.js
-│   │   └── user.service.js
-│   ├── utils/
-│   │   ├── ApiError.js
-│   │   ├── ApiResponse.js
-│   │   ├── asyncHandler.js
-│   │   └── generateId.js
-│   ├── validations/
-│   │   ├── auth.validation.js
-│   │   └── user.validation.js
-│   ├── app.js
-│   └── server.js
-├── .env
-├── .env.example
-├── .gitignore
-├── package.json
-└── README.md
+**Foundation (5):**
+1. `plans` (`Plan`)
+2. `subscriptions` (`Subscription`)
+3. `tenants` (`Tenant`)
+4. `branches` (`Branch`)
+5. `users` (`User` — with `role_assignments_embedded`)
+
+**Business Modules (22):**
+6. `customers` (`Customer`)
+7. `suppliers` (`Supplier`)
+8. `raw_materials` (`RawMaterial`)
+9. `finished_goods` (`FinishedGood` — with `BOM_embedded`)
+10. `purchase_orders` (`PurchaseOrder` — with `items_embedded`)
+11. `grns` (`Grn` — with `received_items_embedded`)
+12. `qc_inspections` (`QcInspection`)
+13. `rolls` (`Roll` — no `location_id`; location derived from `stock_ledgers`)
+14. `stock_locations` (`StockLocation`)
+15. `stock_ledgers` (`StockLedger` — immutable transaction ledger)
+16. `sales_orders` (`SalesOrder` — with `items_embedded`)
+17. `work_orders` (`WorkOrder` — with `production_items_embedded` & `BOM_snapshot_embedded`)
+18. `material_issues` (`MaterialIssue` — with `materials_embedded`)
+19. `production_entries` (`ProductionEntry`)
+20. `packagings` (`Packaging`)
+21. `sales_invoices` (`SalesInvoice` — with `items_embedded`)
+22. `payments` (`Payment` — with `allocations_embedded`)
+23. `vehicle_dispatches` (`VehicleDispatch` — with `invoice_references_embedded`)
+24. `delivery_registers` (`DeliveryRegister`)
+25. `audit_logs` (`AuditLog` — server-side immutable log)
+26. `returns` (`Return` — with `items_embedded`)
+27. `financial_adjustments` (`FinancialAdjustment`)
+
+## Setup & Commands
+
+```bash
+cd Backend
+npm install
+cp .env.example .env   # Configure MONGODB_URI, JWT_SECRET, FRONTEND_URL
+npm run seed           # Seeds base plans + optional dev demo tenant
+npm run dev            # Development server (nodemon)
+npm start              # Production server
 ```
 
-## Setup & Installation
+### Environment Variables
+- `PORT` (default `5000`)
+- `NODE_ENV` (`development` | `test` | `production`)
+- `MONGODB_URI` (MongoDB Atlas URI)
+- `JWT_SECRET` (minimum 32 characters)
+- `JWT_EXPIRES_IN` (default `1d`)
+- `FRONTEND_URL` (comma-separated allowed origins)
+- `SEED_DEMO_DATA` (`true` | `false`, ignored in production)
+- `SEED_ADMIN_PASSWORD` (required if `SEED_DEMO_DATA=true`)
 
-1. **Install dependencies:**
-   ```bash
-   cd Backend
-   npm install
-   ```
+## Key Business Workflows
 
-2. **Configure environment variables:**
-   Copy `.env.example` to `.env` and fill in your MongoDB Atlas URI, a strong `JWT_SECRET` (at least 32 characters), and `FRONTEND_URL`.
-   ```bash
-   cp .env.example .env
-   ```
+- **Purchase → GRN → Inbound QC → Raw Material / Roll Stock:** Receiving via GRN creates rolls with `PENDING_QC` status and does **not** make stock available until inbound QC approves it and posts `IN` entries to `stock_ledgers`.
+- **Work Order → Material Issue → Production Entry → Outbound QC → Packaging → Finished Goods Stock:** Work orders snapshot `BOM_embedded` at creation time. Material issues deduct raw material/roll stock (`PRODUCTION_CONSUMPTION`). Production entries trigger outbound QC. Packaging posts only QC-passed finished goods into saleable inventory (`PRODUCTION_OUTPUT`).
+- **Sales Order → Sales Invoice (GST):** Automatically calculates CGST/SGST (intra-state) or IGST (inter-state) using GSTIN state codes or explicit `is_inter_state`.
+- **Payments, Returns & Financial Adjustments:** Enforce tenant/branch/party ownership, validate outstanding balances, prevent over-allocation/over-returning, and update calculated outstanding balances dynamically.
 
-   Required variables:
-   - `PORT` (default `5000`)
-   - `NODE_ENV` (`development` | `test` | `production`)
-   - `MONGODB_URI`
-   - `JWT_SECRET` (minimum 32 characters)
-   - `JWT_EXPIRES_IN` (default `1d`)
-   - `FRONTEND_URL` (comma-separated allowed origins)
+## API Routes (`/api/v1`)
 
-3. **Run RBAC / Plan / Optional Demo Seed:**
-   Base subscription plans (`PLAN_STARTER`, `PLAN_GROWTH`, `PLAN_ENTERPRISE`) are seeded idempotently. Demo tenant, branch, and `TENANT_ADMIN` user are only seeded when **all** of the following are true:
-   - `NODE_ENV` is not `production`
-   - `SEED_DEMO_DATA=true`
-   - `SEED_ADMIN_PASSWORD` is provided in `.env` (min 8 chars)
-
-   ```bash
-   npm run seed
-   ```
-
-4. **Start the server:**
-   ```bash
-   # Development (with nodemon)
-   npm run dev
-
-   # Production
-   npm start
-   ```
-
-## Authentication Flow
-
-1. Client calls `POST /api/v1/auth/login` with `email`, `password`, and `tenant_id` (or `tenant_email`).
-2. Server verifies active tenant, active user within that tenant, and `bcrypt` password hash.
-3. Server signs a JWT (`HS256`) containing `sub`, `user_id`, and `tenant_id`.
-4. Server sets an `HttpOnly` cookie (`access_token`) **and** returns the token + sanitized user session, tenant summary, accessible branches, and computed effective permissions.
-5. Protected routes accept `Authorization: Bearer <token>` or the `access_token` cookie. `authenticate` re-verifies tenant and user status in MongoDB and computes permissions on the backend. Frontend-supplied `tenant_id`, `user_id`, roles, or permissions are never trusted.
-
-## RBAC Overview
-
-System roles defined in `src/rbac/roles.js`:
-- `TENANT_ADMIN` — all permissions across all branches in the tenant.
-- `BRANCH_MANAGER` — operational permissions scoped to assigned branches.
-- `PURCHASE_MANAGER` — suppliers, purchase orders, inventory view, reports.
-- `INVENTORY_MANAGER` — inventory view/adjust, PO/production read, reports.
-- `PRODUCTION_MANAGER` — production create/read/update, inventory view, reports.
-- `QC_MANAGER` — QC inspect/approve, production/inventory read, reports.
-- `SALES_MANAGER` — customers, sales orders, invoices, returns, reports.
-- `ACCOUNTANT` — invoices, payments, financial adjustments, reports.
-- `DISPATCH_MANAGER` — dispatch create/read/update, sales/invoice/inventory read, reports.
-- `STAFF` — zero default permissions; only explicitly assigned permissions apply.
-
-Permissions follow the `module:action` convention (e.g., `users:create`, `branches:manage`, `inventory:adjust`).
-
-## API Endpoints
-
-### Health
-- `GET /api/v1/health`
-
-### Auth
-- `POST /api/v1/auth/login`
-- `POST /api/v1/auth/logout`
-- `GET /api/v1/auth/me` *(authenticated)*
-- `POST /api/v1/auth/change-password` *(authenticated)*
-
-### Tenants
-- `GET /api/v1/tenants/me` *(authenticated)*
-- `PUT /api/v1/tenants/me` *(requires `settings:manage`)*
-
-### Users *(all require authentication + tenant isolation)*
-- `POST /api/v1/users` *(requires `users:create`)*
-- `GET /api/v1/users` *(requires `users:read`)*
-- `GET /api/v1/users/:id` *(requires `users:read`)*
-- `PUT /api/v1/users/:id` *(requires `users:update`)*
-- `PATCH /api/v1/users/:id/status` *(requires `users:update`)*
-- `POST /api/v1/users/:id/assign-role` *(requires `users:assign_role`)*
-
-### Branches *(all require authentication + tenant isolation)*
-- `POST /api/v1/branches` *(requires `branches:manage`, enforces subscription `branch_limit`)*
-- `GET /api/v1/branches` *(lists all tenant branches for admin, or assigned branches only)*
-- `GET /api/v1/branches/:id` *(enforces `branchAccess`)*
-- `PUT /api/v1/branches/:id` *(requires `branches:manage` + `branchAccess`)*
-- `PATCH /api/v1/branches/:id/status` *(requires `branches:manage` + `branchAccess`; enforces `branch_limit` on re-activation)*
-
-## Example Requests & Responses
-
-### Login
-`POST /api/v1/auth/login`
-```json
-{
-  "tenant_email": "admin@demo-paper.local",
-  "email": "admin@demo-paper.local",
-  "password": "YourStrongPassword123!"
-}
-```
-
-Response (`200 OK`):
-```json
-{
-  "success": true,
-  "statusCode": 200,
-  "message": "Login successful.",
-  "data": {
-    "token": "<jwt>",
-    "user": {
-      "user_id": "USR_...",
-      "tenant_id": "TNT_...",
-      "name": "Tenant Administrator",
-      "email": "admin@demo-paper.local",
-      "status": "ACTIVE",
-      "is_tenant_admin": true,
-      "role_assignments_embedded": [
-        {
-          "role_id": "ROLE_TENANT_ADMIN",
-          "role_name": "TENANT_ADMIN",
-          "branch_id": null,
-          "branch_scope": "ALL",
-          "assigned_permissions": []
-        }
-      ]
-    },
-    "tenant": {
-      "tenant_id": "TNT_...",
-      "business_name": "Demo Paper Products Pvt Ltd",
-      "email": "admin@demo-paper.local",
-      "status": "ACTIVE"
-    },
-    "accessible_branches": [],
-    "permissions": ["branches:manage", "dashboard:view", "..."]
-  }
-}
-```
-
-### Assign Role
-`POST /api/v1/users/USR_123/assign-role`
-```json
-{
-  "role_name": "STAFF",
-  "branch_id": "BRN_456",
-  "branch_scope": "ASSIGNED",
-  "assigned_permissions": ["inventory:view", "production:read"]
-}
-```
-
-### Standard Error Response
-```json
-{
-  "success": false,
-  "statusCode": 403,
-  "message": "Forbidden: missing required permission (users:create)."
-}
-```
+- **Health:** `GET /health`
+- **Auth:** `POST /auth/login`, `POST /auth/logout`, `GET /auth/me`, `POST /auth/change-password`
+- **Tenants:** `GET /tenants/me`, `PUT /tenants/me`
+- **Users:** `POST /users`, `GET /users`, `GET /users/:id`, `PUT /users/:id`, `PATCH /users/:id/status`, `POST /users/:id/assign-role`
+- **Branches:** `POST /branches`, `GET /branches`, `GET /branches/:id`, `PUT /branches/:id`, `PATCH /branches/:id/status`
+- **Master Data:**
+  - `/customers` (`POST`, `GET`, `GET /:id`, `GET /:id/history`, `PUT /:id`, `PATCH /:id/status`)
+  - `/suppliers` (`POST`, `GET`, `GET /:id`, `GET /:id/history`, `PUT /:id`, `PATCH /:id/status`)
+  - `/raw-materials` (`POST`, `GET`, `GET /:id`, `PUT /:id`)
+  - `/finished-goods` (`POST`, `GET`, `GET /:id`, `PUT /:id`, `POST /:id/bom`, `DELETE /:id/bom/:materialId`)
+- **Inventory & Roll Traceability:**
+  - `/stock-locations` (`POST`, `GET`, `PUT /:id`)
+  - `GET /inventory/summary`, `GET /stock-ledger`, `POST /inventory/transfer`, `POST /inventory/adjust`
+  - `GET /rolls`, `GET /rolls/:id`
+- **Purchase & GRN:**
+  - `/purchase-orders` (`POST`, `GET`, `GET /:id`, `PUT /:id`, `POST /:id/approve`, `POST /:id/cancel`)
+  - `/grns` (`POST`, `GET`, `GET /:id`)
+- **Quality Control:**
+  - `/qc-inspections` (`POST`, `GET`, `POST /:id/approve`)
+- **Production:**
+  - `/work-orders` (`POST`, `GET`, `GET /:id`)
+  - `POST /material-issues`
+  - `/production-entries` (`POST`, `GET`)
+  - `/packaging` (`POST`, `GET`)
+- **Sales:**
+  - `/sales-orders` (`POST`, `GET`, `GET /:id`, `POST /:id/confirm`, `POST /:id/cancel`)
+  - `/sales-invoices` (`POST`, `GET`, `GET /:id`, `POST /:id/post`, `POST /:id/cancel`)
+- **Finance (Payments, Returns, Adjustments):**
+  - `/payments` (`POST`, `GET`, `POST /:id/cancel`)
+  - `/returns` (`POST`, `GET`, `POST /:id/approve`)
+  - `/financial-adjustments` (`POST`, `GET`, `POST /:id/post`, `POST /:id/cancel`)
+- **Dispatch & Delivery:**
+  - `/dispatches` (`POST`, `GET`)
+  - `/deliveries` (`POST`, `GET`, `PATCH /:id/status`)
+- **Dashboard, Reports & Audit Logs:**
+  - `GET /dashboard`
+  - `GET /reports/:type` (`purchases`, `sales`, `qc`, `production`, `returns`, `payments`, `adjustments`, `deliveries`)
+  - `GET /audit-logs`

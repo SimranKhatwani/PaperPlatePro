@@ -1,0 +1,376 @@
+import { z } from 'zod';
+
+const posNum = z.coerce.number().positive('Must be greater than 0');
+const nonNegNum = z.coerce.number().min(0, 'Must be 0 or greater');
+
+// Customers
+export const createCustomerSchema = {
+  body: z.object({
+    customer_name: z.string().trim().min(2).max(160),
+    customer_type: z.enum(['WHOLESALER', 'RETAILER', 'DISTRIBUTOR', 'CORPORATE', 'WALK_IN']).optional(),
+    GSTIN: z.string().trim().max(20).optional(),
+    PAN: z.string().trim().max(15).optional(),
+    phone: z.string().trim().min(7).max(20),
+    email: z.string().trim().email().or(z.literal('')).optional(),
+    address: z.string().trim().max(300).optional(),
+  }),
+};
+
+export const updateCustomerSchema = {
+  body: createCustomerSchema.body.partial(),
+};
+
+export const statusActiveInactiveSchema = {
+  body: z.object({ status: z.enum(['ACTIVE', 'INACTIVE']) }),
+};
+
+// Suppliers
+export const createSupplierSchema = {
+  body: z.object({
+    supplier_name: z.string().trim().min(2).max(160),
+    supplier_type: z.enum(['MANUFACTURER', 'DISTRIBUTOR', 'TRADER', 'MILL', 'OTHER']).optional(),
+    GSTIN: z.string().trim().max(20).optional(),
+    PAN: z.string().trim().max(15).optional(),
+    phone: z.string().trim().min(7).max(20),
+    email: z.string().trim().email().or(z.literal('')).optional(),
+    address: z.string().trim().max(300).optional(),
+  }),
+};
+
+export const updateSupplierSchema = {
+  body: createSupplierSchema.body.partial(),
+};
+
+// Raw Materials
+export const createRawMaterialSchema = {
+  body: z.object({
+    material_name: z.string().trim().min(2).max(160),
+    category: z.string().trim().min(1).max(80),
+    unit: z.string().trim().min(1).max(20),
+    HSN: z.string().trim().max(20).optional(),
+    GST_rate: nonNegNum.max(100).optional(),
+    reorder_level: nonNegNum.optional(),
+  }),
+};
+
+export const updateRawMaterialSchema = {
+  body: createRawMaterialSchema.body.partial(),
+};
+
+// Finished Goods & BOM
+const bomItemZod = z.object({
+  material_id: z.string().trim().min(1),
+  quantity_per_unit: posNum,
+  unit: z.string().trim().min(1).max(20).optional(),
+  wastage_percent: nonNegNum.max(100).optional(),
+});
+
+export const createFinishedGoodSchema = {
+  body: z.object({
+    product_name: z.string().trim().min(2).max(160),
+    category: z.string().trim().min(1).max(80),
+    unit: z.string().trim().min(1).max(20),
+    size: z.string().trim().max(60).optional(),
+    HSN: z.string().trim().max(20).optional(),
+    GST_rate: nonNegNum.max(100).optional(),
+    BOM_embedded: z.array(bomItemZod).optional(),
+  }),
+};
+
+export const updateFinishedGoodSchema = {
+  body: createFinishedGoodSchema.body.partial(),
+};
+
+export const upsertBomSchema = { body: bomItemZod };
+
+// Stock Locations, Transfers, Adjustments
+export const createLocationSchema = {
+  body: z.object({
+    branch_id: z.string().trim().min(1),
+    location_name: z.string().trim().min(2).max(120),
+    location_code: z.string().trim().min(1).max(30),
+    location_type: z.enum(['RAW_MATERIAL_STORE', 'WIP', 'FINISHED_GOODS_STORE', 'QUARANTINE', 'SCRAP', 'OTHER']).optional(),
+    description: z.string().trim().max(300).optional(),
+    is_active: z.boolean().optional(),
+  }),
+};
+
+export const transferStockSchema = {
+  body: z.object({
+    branch_id: z.string().trim().min(1),
+    from_location_id: z.string().trim().min(1),
+    to_location_id: z.string().trim().min(1),
+    item_type: z.enum(['RAW_MATERIAL', 'FINISHED_GOOD']),
+    item_id: z.string().trim().min(1),
+    roll_id: z.string().trim().nullable().optional(),
+    quantity: posNum,
+  }),
+};
+
+export const adjustStockSchema = {
+  body: z.object({
+    branch_id: z.string().trim().min(1),
+    location_id: z.string().trim().min(1),
+    item_type: z.enum(['RAW_MATERIAL', 'FINISHED_GOOD']),
+    item_id: z.string().trim().min(1),
+    roll_id: z.string().trim().nullable().optional(),
+    direction: z.enum(['IN', 'OUT']),
+    quantity: posNum,
+  }),
+};
+
+// Purchase Orders & GRN
+export const createPoSchema = {
+  body: z.object({
+    branch_id: z.string().trim().min(1),
+    supplier_id: z.string().trim().min(1),
+    po_date: z.string().optional(),
+    items_embedded: z
+      .array(
+        z.object({
+          material_id: z.string().trim().min(1),
+          ordered_qty: posNum,
+          unit_price: nonNegNum,
+          gst_rate: nonNegNum.max(100).optional(),
+        })
+      )
+      .min(1),
+  }),
+};
+
+export const createGrnSchema = {
+  body: z.object({
+    branch_id: z.string().trim().min(1),
+    po_id: z.string().trim().min(1),
+    received_date: z.string().optional(),
+    supplier_bill_number: z.string().trim().min(1).max(80),
+    supplier_bill_date: z.string().min(1),
+    bill_amount: nonNegNum,
+    received_items_embedded: z
+      .array(
+        z.object({
+          material_id: z.string().trim().min(1),
+          received_qty: posNum,
+          is_roll_based: z.boolean().optional(),
+          location_id: z.string().trim().optional(),
+          rolls: z
+            .array(
+              z.object({
+                roll_number: z.string().trim().min(1),
+                received_weight: posNum,
+              })
+            )
+            .optional(),
+        })
+      )
+      .min(1),
+  }),
+};
+
+// QC
+export const createQcSchema = {
+  body: z.object({
+    branch_id: z.string().trim().min(1),
+    qc_type: z.enum(['INBOUND', 'OUTBOUND']),
+    grn_id: z.string().trim().nullable().optional(),
+    production_id: z.string().trim().nullable().optional(),
+    inspected_qty: posNum,
+    passed_qty: nonNegNum,
+    rejected_qty: nonNegNum,
+    remarks: z.string().trim().max(500).optional(),
+  }),
+};
+
+// Production
+export const createWorkOrderSchema = {
+  body: z.object({
+    branch_id: z.string().trim().min(1),
+    sales_order_id: z.string().trim().nullable().optional(),
+    production_items_embedded: z
+      .array(
+        z.object({
+          product_id: z.string().trim().min(1),
+          planned_qty: posNum,
+        })
+      )
+      .min(1),
+  }),
+};
+
+export const createMaterialIssueSchema = {
+  body: z.object({
+    branch_id: z.string().trim().min(1),
+    work_order_id: z.string().trim().min(1),
+    issue_date: z.string().optional(),
+    materials_embedded: z
+      .array(
+        z.object({
+          material_id: z.string().trim().min(1),
+          location_id: z.string().trim().min(1),
+          roll_id: z.string().trim().nullable().optional(),
+          issued_qty: posNum,
+        })
+      )
+      .min(1),
+  }),
+};
+
+export const createProductionEntrySchema = {
+  body: z.object({
+    branch_id: z.string().trim().min(1),
+    work_order_id: z.string().trim().min(1),
+    produced_qty: posNum,
+    production_date: z.string().optional(),
+  }),
+};
+
+export const createPackagingSchema = {
+  body: z.object({
+    branch_id: z.string().trim().min(1),
+    production_id: z.string().trim().min(1),
+    location_id: z.string().trim().min(1),
+    product_id: z.string().trim().optional(),
+    packed_qty: posNum,
+    packaging_type: z.string().trim().max(60).optional(),
+    packaging_date: z.string().optional(),
+  }),
+};
+
+// Sales Orders & Invoices
+export const createSalesOrderSchema = {
+  body: z.object({
+    branch_id: z.string().trim().min(1),
+    customer_id: z.string().trim().min(1),
+    order_date: z.string().optional(),
+    items_embedded: z
+      .array(
+        z.object({
+          product_id: z.string().trim().min(1),
+          ordered_qty: posNum,
+          unit_price: nonNegNum,
+          gst_rate: nonNegNum.max(100).optional(),
+        })
+      )
+      .min(1),
+  }),
+};
+
+export const createSalesInvoiceSchema = {
+  body: z.object({
+    branch_id: z.string().trim().min(1),
+    customer_id: z.string().trim().min(1),
+    sales_order_id: z.string().trim().nullable().optional(),
+    invoice_date: z.string().optional(),
+    is_inter_state: z.boolean().optional(),
+    post_immediately: z.boolean().optional(),
+    items_embedded: z
+      .array(
+        z.object({
+          product_id: z.string().trim().min(1),
+          quantity: posNum,
+          unit_price: nonNegNum,
+          gst_rate: nonNegNum.max(100).optional(),
+        })
+      )
+      .min(1),
+  }),
+};
+
+// Payments
+export const createPaymentSchema = {
+  body: z.object({
+    branch_id: z.string().trim().min(1),
+    payment_type: z.enum(['CUSTOMER_RECEIPT', 'SUPPLIER_PAYMENT']),
+    customer_id: z.string().trim().nullable().optional(),
+    supplier_id: z.string().trim().nullable().optional(),
+    amount: posNum,
+    payment_mode: z.enum(['CASH', 'BANK_TRANSFER', 'UPI', 'CHEQUE', 'CARD', 'OTHER']),
+    payment_date: z.string().optional(),
+    allocations_embedded: z
+      .array(
+        z.object({
+          document_type: z.enum(['SALES_INVOICE', 'GRN']),
+          document_id: z.string().trim().min(1),
+          allocated_amount: posNum,
+        })
+      )
+      .optional(),
+  }),
+};
+
+// Returns
+export const createReturnSchema = {
+  body: z.object({
+    branch_id: z.string().trim().min(1),
+    return_type: z.enum(['SALES_RETURN', 'PURCHASE_RETURN']),
+    source_id: z.string().trim().min(1),
+    return_date: z.string().optional(),
+    reason: z.string().trim().min(2).max(500),
+    items_embedded: z
+      .array(
+        z.object({
+          item_id: z.string().trim().min(1),
+          roll_id: z.string().trim().nullable().optional(),
+          location_id: z.string().trim().optional(),
+          quantity: posNum,
+          unit_price: nonNegNum.optional(),
+          qc_passed: z.boolean().optional(),
+        })
+      )
+      .min(1),
+  }),
+};
+
+// Financial Adjustments
+export const createFinancialAdjustmentSchema = {
+  body: z.object({
+    branch_id: z.string().trim().min(1),
+    adjustment_type: z.enum(['CUSTOMER_CREDIT', 'CUSTOMER_DEBIT', 'SUPPLIER_CREDIT', 'SUPPLIER_DEBIT']),
+    customer_id: z.string().trim().nullable().optional(),
+    supplier_id: z.string().trim().nullable().optional(),
+    reference_type: z.enum(['SALES_INVOICE', 'GRN', 'RETURN', 'PAYMENT', 'GENERAL']),
+    reference_id: z.string().trim().min(1),
+    adjustment_date: z.string().optional(),
+    taxable_amount: nonNegNum,
+    CGST: nonNegNum.optional(),
+    SGST: nonNegNum.optional(),
+    IGST: nonNegNum.optional(),
+    reason: z.string().trim().min(2).max(500),
+  }),
+};
+
+// Dispatch & Delivery
+export const createDispatchSchema = {
+  body: z.object({
+    branch_id: z.string().trim().min(1),
+    customer_id: z.string().trim().min(1),
+    vehicle_number: z.string().trim().min(2).max(30),
+    driver_name: z.string().trim().min(2).max(120),
+    driver_phone: z.string().trim().min(7).max(20),
+    dispatch_date: z.string().optional(),
+    status: z.enum(['SCHEDULED', 'DISPATCHED']).optional(),
+    invoice_references_embedded: z
+      .array(z.object({ invoice_id: z.string().trim().min(1) }))
+      .optional(),
+  }),
+};
+
+export const createDeliverySchema = {
+  body: z.object({
+    branch_id: z.string().trim().min(1),
+    dispatch_id: z.string().trim().min(1),
+    delivery_date: z.string().optional(),
+    delivery_address: z.string().trim().min(3).max(300),
+    receiver_name: z.string().trim().min(2).max(120),
+    receiver_phone: z.string().trim().min(7).max(20),
+    delivery_status: z.enum(['PENDING', 'IN_TRANSIT', 'PARTIALLY_DELIVERED', 'DELIVERED', 'FAILED']).optional(),
+    remarks: z.string().trim().max(500).optional(),
+  }),
+};
+
+export const updateDeliveryStatusSchema = {
+  body: z.object({
+    delivery_status: z.enum(['PENDING', 'IN_TRANSIT', 'PARTIALLY_DELIVERED', 'DELIVERED', 'FAILED']),
+    remarks: z.string().trim().max(500).optional(),
+  }),
+};

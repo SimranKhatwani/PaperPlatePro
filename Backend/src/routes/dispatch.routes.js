@@ -15,7 +15,7 @@ router.use(authenticate, tenantAccess);
 router.post('/dispatches', authorizePermission(PERMISSIONS.DISPATCH_CREATE), validateRequest(v.createDispatchSchema), branchAccess(), ctrl.createDispatch);
 router.get('/dispatches', authorizePermission(PERMISSIONS.DISPATCH_READ), ctrl.listDispatches);
 
-// Delivery Register
+// Delivery 
 router.post('/deliveries', authorizePermission(PERMISSIONS.DELIVERY_CREATE), validateRequest(v.createDeliverySchema), branchAccess(), ctrl.createDelivery);
 router.get('/deliveries', authorizePermission(PERMISSIONS.DELIVERY_READ), ctrl.listDeliveries);
 router.patch('/deliveries/:id/status', authorizePermission(PERMISSIONS.DELIVERY_UPDATE), validateRequest(v.updateDeliveryStatusSchema), ctrl.updateDeliveryStatus);
