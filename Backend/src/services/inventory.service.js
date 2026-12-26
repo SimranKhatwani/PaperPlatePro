@@ -11,6 +11,7 @@ import { ApiError } from '../utils/ApiError.js';
 import { generateId } from '../utils/generateId.js';
 import { sessionOpt, withTransaction } from '../utils/dbTransaction.js';
 import { buildPaginatedResult, parsePagination, round3, toNumber } from '../utils/pagination.js';
+import { applyBranchFilter, assertBranchAccess } from '../utils/branchScope.js';
 import { logAudit } from './auditLog.service.js';
 
 export const getStockBalance = async ({
@@ -242,10 +243,11 @@ export const listStockLocationsService = async (authContext, query = {}) => {
   return locations.map((l) => l.toJSON());
 };
 
-export const updateStockLocationService = async (tenantId, locationId, payload, actorUserId) => {
+export const updateStockLocationService = async (tenantId, locationId, payload, actorUserId, authContext = null) => {
   return withTransaction(async (session) => {
     const loc = await StockLocation.findOne({ tenant_id: tenantId, location_id: locationId }).session(session);
     if (!loc) throw new ApiError(404, 'Stock location not found.');
+    if (authContext) assertBranchAccess(authContext, loc.branch_id, 'stock location');
 
     if (payload.location_name !== undefined) loc.location_name = payload.location_name.trim();
     if (payload.location_type !== undefined) loc.location_type = payload.location_type;
@@ -265,9 +267,13 @@ export const updateStockLocationService = async (tenantId, locationId, payload, 
   });
 };
 
-export const getLocationStockSummaryService = async (tenantId, branchId = null, locationId = null) => {
+export const getLocationStockSummaryService = async (tenantId, branchId = null, locationId = null, authContext = null) => {
   const match = { tenant_id: tenantId };
-  if (branchId) match.branch_id = branchId;
+  if (authContext) {
+    applyBranchFilter(match, authContext, branchId);
+  } else if (branchId) {
+    match.branch_id = branchId;
+  }
   if (locationId) match.location_id = locationId;
 
   const rows = await StockLedger.aggregate([
@@ -400,11 +406,15 @@ export const adjustStockService = async (tenantId, branchId, payload, actorUserI
   });
 };
 
-export const listStockLedgerService = async (tenantId, query = {}) => {
+export const listStockLedgerService = async (tenantId, query = {}, authContext = null) => {
   const { page, limit, skip, sort } = parsePagination(query, '-transaction_date');
   const filter = { tenant_id: tenantId };
 
-  if (query.branch_id) filter.branch_id = String(query.branch_id).trim();
+  if (authContext) {
+    applyBranchFilter(filter, authContext, query.branch_id || null);
+  } else if (query.branch_id) {
+    filter.branch_id = String(query.branch_id).trim();
+  }
   if (query.location_id) filter.location_id = String(query.location_id).trim();
   if (query.item_type) filter.item_type = String(query.item_type).toUpperCase();
   if (query.item_id) filter.item_id = String(query.item_id).trim();
@@ -431,11 +441,15 @@ export const listStockLedgerService = async (tenantId, query = {}) => {
 };
 
 // ---------------- Rolls Traceability ----------------
-export const listRollsService = async (tenantId, query = {}) => {
+export const listRollsService = async (tenantId, query = {}, authContext = null) => {
   const { page, limit, skip, sort } = parsePagination(query);
   const filter = { tenant_id: tenantId };
 
-  if (query.branch_id) filter.branch_id = String(query.branch_id).trim();
+  if (authContext) {
+    applyBranchFilter(filter, authContext, query.branch_id || null);
+  } else if (query.branch_id) {
+    filter.branch_id = String(query.branch_id).trim();
+  }
   if (query.material_id) filter.material_id = String(query.material_id).trim();
   if (query.grn_id) filter.grn_id = String(query.grn_id).trim();
   if (query.status) filter.status = String(query.status).toUpperCase();
@@ -456,9 +470,10 @@ export const listRollsService = async (tenantId, query = {}) => {
   return buildPaginatedResult(enriched, total, { page, limit });
 };
 
-export const getRollDetailService = async (tenantId, rollId) => {
+export const getRollDetailService = async (tenantId, rollId, authContext = null) => {
   const roll = await Roll.findOne({ tenant_id: tenantId, roll_id: rollId });
   if (!roll) throw new ApiError(404, 'Roll not found.');
+  if (authContext) assertBranchAccess(authContext, roll.branch_id, 'roll');
 
   const [currentLocation, history] = await Promise.all([
     getRollCurrentLocation(tenantId, rollId),

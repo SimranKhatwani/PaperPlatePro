@@ -9,11 +9,11 @@ import { getDashboardSummaryService, getReportService } from '../services/report
 import { listAuditLogsService } from '../services/auditLog.service.js';
 
 export const getDashboardSummary = asyncHandler(async (req, res) =>
-  ApiResponse.ok(res, 'Dashboard summary fetched.', await getDashboardSummaryService(req.tenantId, req.query))
+  ApiResponse.ok(res, 'Dashboard summary fetched.', await getDashboardSummaryService(req.tenantId, req.query, req.auth))
 );
 
 export const getReport = asyncHandler(async (req, res) => {
-  const data = await getReportService(req.tenantId, req.params.type, req.query);
+  const data = await getReportService(req.tenantId, req.params.type, req.query, req.auth);
   if (data === null) {
     throw new ApiError(404, `Unknown report type '${req.params.type}'.`);
   }

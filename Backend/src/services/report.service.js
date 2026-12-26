@@ -16,6 +16,7 @@ import { Payment } from '../models/Payment.model.js';
 import { ReturnDoc } from '../models/Return.model.js';
 import { FinancialAdjustment } from '../models/FinancialAdjustment.model.js';
 import { round2, round3, toNumber } from '../utils/pagination.js';
+import { applyBranchFilter } from '../utils/branchScope.js';
 
 const buildDateFilter = (field, query) => {
   if (!query.from_date && !query.to_date) return {};
@@ -25,9 +26,13 @@ const buildDateFilter = (field, query) => {
   return { [field]: range };
 };
 
-export const getDashboardSummaryService = async (tenantId, query = {}) => {
-  const branchFilter = query.branch_id ? { branch_id: String(query.branch_id).trim() } : {};
-  const base = { tenant_id: tenantId, ...branchFilter };
+export const getDashboardSummaryService = async (tenantId, query = {}, authContext = null) => {
+  const base = { tenant_id: tenantId };
+  if (authContext) {
+    applyBranchFilter(base, authContext, query.branch_id || null);
+  } else if (query.branch_id) {
+    base.branch_id = String(query.branch_id).trim();
+  }
 
   const [
     totalCustomers,
@@ -155,9 +160,13 @@ export const getDashboardSummaryService = async (tenantId, query = {}) => {
   };
 };
 
-export const getReportService = async (tenantId, reportType, query = {}) => {
+export const getReportService = async (tenantId, reportType, query = {}, authContext = null) => {
   const base = { tenant_id: tenantId };
-  if (query.branch_id) base.branch_id = String(query.branch_id).trim();
+  if (authContext) {
+    applyBranchFilter(base, authContext, query.branch_id || null);
+  } else if (query.branch_id) {
+    base.branch_id = String(query.branch_id).trim();
+  }
   if (query.status) base.status = String(query.status).toUpperCase();
 
   switch (reportType) {

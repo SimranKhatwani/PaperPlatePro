@@ -12,6 +12,7 @@ import { ApiError } from '../utils/ApiError.js';
 import { generateId } from '../utils/generateId.js';
 import { sessionOpt, withTransaction } from '../utils/dbTransaction.js';
 import { buildPaginatedResult, parsePagination, round3, toNumber } from '../utils/pagination.js';
+import { applyBranchFilter, assertBranchAccess } from '../utils/branchScope.js';
 import { postStockLedgerEntry } from './inventory.service.js';
 import { logAudit } from './auditLog.service.js';
 
@@ -137,10 +138,11 @@ export const createQcInspectionService = async (tenantId, branchId, payload, act
   });
 };
 
-export const approveQcInspectionService = async (tenantId, qcId, payload = {}, actorUserId) => {
+export const approveQcInspectionService = async (tenantId, qcId, payload = {}, actorUserId, authContext = null) => {
   return withTransaction(async (session) => {
     const qc = await QcInspection.findOne({ tenant_id: tenantId, qc_id: qcId }).session(session);
     if (!qc) throw new ApiError(404, 'QC inspection not found.');
+    if (authContext) assertBranchAccess(authContext, qc.branch_id, 'QC inspection');
     if (qc.status !== 'PENDING') {
       throw new ApiError(409, `QC inspection already finalized with status '${qc.status}'.`);
     }
@@ -306,10 +308,14 @@ export const approveQcInspectionService = async (tenantId, qcId, payload = {}, a
   });
 };
 
-export const listQcInspectionsService = async (tenantId, query = {}) => {
+export const listQcInspectionsService = async (tenantId, query = {}, authContext = null) => {
   const { page, limit, skip, sort } = parsePagination(query);
   const filter = { tenant_id: tenantId };
-  if (query.branch_id) filter.branch_id = String(query.branch_id).trim();
+  if (authContext) {
+    applyBranchFilter(filter, authContext, query.branch_id || null);
+  } else if (query.branch_id) {
+    filter.branch_id = String(query.branch_id).trim();
+  }
   if (query.qc_type) filter.qc_type = String(query.qc_type).toUpperCase();
   if (query.status) filter.status = String(query.status).toUpperCase();
   if (query.grn_id) filter.grn_id = String(query.grn_id).trim();

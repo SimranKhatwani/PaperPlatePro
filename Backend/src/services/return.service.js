@@ -6,11 +6,14 @@ import { ReturnDoc } from '../models/Return.model.js';
 import { SalesInvoice } from '../models/SalesInvoice.model.js';
 import { Grn } from '../models/Grn.model.js';
 import { PurchaseOrder } from '../models/PurchaseOrder.model.js';
+import { StockLedger } from '../models/StockLedger.model.js';
+import { Roll } from '../models/Roll.model.js';
 import { ApiError } from '../utils/ApiError.js';
 import { generateId } from '../utils/generateId.js';
 import { generateDocumentNumber } from '../utils/docNumber.js';
 import { sessionOpt, withTransaction } from '../utils/dbTransaction.js';
 import { buildPaginatedResult, parsePagination, round2, round3, toNumber } from '../utils/pagination.js';
+import { applyBranchFilter, assertBranchAccess } from '../utils/branchScope.js';
 import { postStockLedgerEntry } from './inventory.service.js';
 import { logAudit } from './auditLog.service.js';
 
@@ -157,16 +160,28 @@ export const createReturnService = async (tenantId, branchId, payload, actorUser
   });
 };
 
-export const approveReturnService = async (tenantId, returnId, payload = {}, actorUserId) => {
+export const approveReturnService = async (tenantId, returnId, payload = {}, actorUserId, authContext = null) => {
   return withTransaction(async (session) => {
     const ret = await ReturnDoc.findOne({ tenant_id: tenantId, return_id: returnId }).session(session);
     if (!ret) throw new ApiError(404, 'Return document not found.');
+    if (authContext) assertBranchAccess(authContext, ret.branch_id, 'return');
     if (ret.status !== 'DRAFT') throw new ApiError(409, `Cannot approve return in '${ret.status}' status.`);
+
+    // Prevent duplicate stock posting for the same return
+    const existingLedger = await StockLedger.findOne({
+      tenant_id: tenantId,
+      source_type: 'RETURN',
+      source_id: ret.return_id,
+    }).session(session).lean();
+    if (existingLedger) {
+      throw new ApiError(409, 'Stock movements have already been posted for this return.');
+    }
 
     const ledgerEntries = [];
 
     for (const item of ret.items_embedded) {
       const targetLoc = item.location_id || payload.location_id;
+      const qty = toNumber(item.quantity);
       if (ret.return_type === 'SALES_RETURN') {
         if (item.qc_passed && targetLoc) {
           ledgerEntries.push(
@@ -179,29 +194,49 @@ export const approveReturnService = async (tenantId, returnId, payload = {}, act
               transactionType: 'SALES_RETURN',
               sourceType: 'RETURN',
               sourceId: ret.return_id,
-              quantityIn: toNumber(item.quantity),
+              quantityIn: qty,
               createdBy: actorUserId,
               session,
             })
           );
         }
-      } else if (targetLoc) {
-        ledgerEntries.push(
-          await postStockLedgerEntry({
-            tenantId,
-            branchId: ret.branch_id,
-            locationId: targetLoc,
-            itemType: 'RAW_MATERIAL',
-            itemId: item.item_id,
-            rollId: item.roll_id || null,
-            transactionType: 'PURCHASE_RETURN',
-            sourceType: 'RETURN',
-            sourceId: ret.return_id,
-            quantityOut: toNumber(item.quantity),
-            createdBy: actorUserId,
-            session,
-          })
-        );
+      } else {
+        // Update roll balance & status for roll-based purchase returns
+        if (item.roll_id) {
+          const roll = await Roll.findOne({
+            tenant_id: tenantId,
+            branch_id: ret.branch_id,
+            roll_id: item.roll_id,
+          }).session(session);
+          if (!roll) throw new ApiError(404, `Roll '${item.roll_id}' not found in this branch.`);
+          const remaining = toNumber(roll.remaining_weight);
+          if (qty > remaining) {
+            throw new ApiError(409, `Return quantity (${qty}) exceeds remaining roll weight (${remaining}).`);
+          }
+          const newRemaining = round3(remaining - qty);
+          roll.remaining_weight = String(newRemaining);
+          if (newRemaining <= 0) roll.status = 'RETURNED';
+          await roll.save(sessionOpt(session));
+        }
+
+        if (targetLoc) {
+          ledgerEntries.push(
+            await postStockLedgerEntry({
+              tenantId,
+              branchId: ret.branch_id,
+              locationId: targetLoc,
+              itemType: 'RAW_MATERIAL',
+              itemId: item.item_id,
+              rollId: item.roll_id || null,
+              transactionType: 'PURCHASE_RETURN',
+              sourceType: 'RETURN',
+              sourceId: ret.return_id,
+              quantityOut: qty,
+              createdBy: actorUserId,
+              session,
+            })
+          );
+        }
       }
     }
 
@@ -212,10 +247,14 @@ export const approveReturnService = async (tenantId, returnId, payload = {}, act
   });
 };
 
-export const listReturnsService = async (tenantId, query = {}) => {
+export const listReturnsService = async (tenantId, query = {}, authContext = null) => {
   const { page, limit, skip, sort } = parsePagination(query, '-return_date');
   const filter = { tenant_id: tenantId };
-  if (query.branch_id) filter.branch_id = String(query.branch_id).trim();
+  if (authContext) {
+    applyBranchFilter(filter, authContext, query.branch_id || null);
+  } else if (query.branch_id) {
+    filter.branch_id = String(query.branch_id).trim();
+  }
   if (query.return_type) filter.return_type = String(query.return_type).toUpperCase();
   if (query.status) filter.status = String(query.status).toUpperCase();
   if (query.source_id) filter.source_id = String(query.source_id).trim();

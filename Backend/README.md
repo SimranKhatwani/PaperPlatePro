@@ -69,7 +69,8 @@ npm start              # Production server
 - **Purchase → GRN → Inbound QC → Raw Material / Roll Stock:** Receiving via GRN creates rolls with `PENDING_QC` status and does **not** make stock available until inbound QC approves it and posts `IN` entries to `stock_ledgers`.
 - **Work Order → Material Issue → Production Entry → Outbound QC → Packaging → Finished Goods Stock:** Work orders snapshot `BOM_embedded` at creation time. Material issues deduct raw material/roll stock (`PRODUCTION_CONSUMPTION`). Production entries trigger outbound QC. Packaging posts only QC-passed finished goods into saleable inventory (`PRODUCTION_OUTPUT`).
 - **Sales Order → Sales Invoice (GST):** Automatically calculates CGST/SGST (intra-state) or IGST (inter-state) using GSTIN state codes or explicit `is_inter_state`.
-- **Payments, Returns & Financial Adjustments:** Enforce tenant/branch/party ownership, validate outstanding balances, prevent over-allocation/over-returning, and update calculated outstanding balances dynamically.
+- **Payments, Returns & Financial Adjustments:** Enforce tenant/branch/party ownership, validate outstanding balances (including posted invoice/GRN-linked `financial_adjustments`), prevent over-allocation/over-returning, block cancellation of invoices with active payments/returns, prevent duplicate return stock postings, and update roll balances on roll-based purchase returns.
+- **Record-Level Branch Isolation:** Centralized `src/utils/branchScope.js` (`applyBranchFilter`, `assertBranchAccess`) automatically restricts list APIs, reports, dashboard KPIs, and `/:id` read/update/approve/cancel operations to `req.auth.accessible_branch_ids` for branch-scoped users, even when `branch_id` is omitted.
 
 ## API Routes (`/api/v1`)
 

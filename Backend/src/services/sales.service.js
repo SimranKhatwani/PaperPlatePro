@@ -10,11 +10,13 @@ import { Branch } from '../models/Branch.model.js';
 import { Tenant } from '../models/Tenant.model.js';
 import { Payment } from '../models/Payment.model.js';
 import { ReturnDoc } from '../models/Return.model.js';
+import { FinancialAdjustment } from '../models/FinancialAdjustment.model.js';
 import { ApiError } from '../utils/ApiError.js';
 import { generateId } from '../utils/generateId.js';
 import { generateDocumentNumber } from '../utils/docNumber.js';
 import { sessionOpt, withTransaction } from '../utils/dbTransaction.js';
 import { buildPaginatedResult, parsePagination, round2, round3, toNumber } from '../utils/pagination.js';
+import { applyBranchFilter, assertBranchAccess } from '../utils/branchScope.js';
 import { logAudit } from './auditLog.service.js';
 
 const getStateCode = (gstin) => {
@@ -98,10 +100,14 @@ export const createSalesOrderService = async (tenantId, branchId, payload, actor
   });
 };
 
-export const listSalesOrdersService = async (tenantId, query = {}) => {
+export const listSalesOrdersService = async (tenantId, query = {}, authContext = null) => {
   const { page, limit, skip, sort } = parsePagination(query, '-order_date');
   const filter = { tenant_id: tenantId };
-  if (query.branch_id) filter.branch_id = String(query.branch_id).trim();
+  if (authContext) {
+    applyBranchFilter(filter, authContext, query.branch_id || null);
+  } else if (query.branch_id) {
+    filter.branch_id = String(query.branch_id).trim();
+  }
   if (query.customer_id) filter.customer_id = String(query.customer_id).trim();
   if (query.status) filter.status = String(query.status).toUpperCase();
 
@@ -112,15 +118,17 @@ export const listSalesOrdersService = async (tenantId, query = {}) => {
   return buildPaginatedResult(items.map((d) => d.toJSON()), total, { page, limit });
 };
 
-export const getSalesOrderByIdService = async (tenantId, salesOrderId) => {
+export const getSalesOrderByIdService = async (tenantId, salesOrderId, authContext = null) => {
   const so = await SalesOrder.findOne({ tenant_id: tenantId, sales_order_id: salesOrderId });
   if (!so) throw new ApiError(404, 'Sales order not found.');
+  if (authContext) assertBranchAccess(authContext, so.branch_id, 'sales order');
   return so.toJSON();
 };
 
-export const confirmSalesOrderService = async (tenantId, salesOrderId, actorUserId) => {
+export const confirmSalesOrderService = async (tenantId, salesOrderId, actorUserId, authContext = null) => {
   const so = await SalesOrder.findOne({ tenant_id: tenantId, sales_order_id: salesOrderId });
   if (!so) throw new ApiError(404, 'Sales order not found.');
+  if (authContext) assertBranchAccess(authContext, so.branch_id, 'sales order');
   if (so.status !== 'DRAFT') throw new ApiError(409, `Cannot confirm order in '${so.status}' status.`);
   so.status = 'CONFIRMED';
   await so.save();
@@ -128,9 +136,10 @@ export const confirmSalesOrderService = async (tenantId, salesOrderId, actorUser
   return so.toJSON();
 };
 
-export const cancelSalesOrderService = async (tenantId, salesOrderId, actorUserId) => {
+export const cancelSalesOrderService = async (tenantId, salesOrderId, actorUserId, authContext = null) => {
   const so = await SalesOrder.findOne({ tenant_id: tenantId, sales_order_id: salesOrderId });
   if (!so) throw new ApiError(404, 'Sales order not found.');
+  if (authContext) assertBranchAccess(authContext, so.branch_id, 'sales order');
   if (['DELIVERED', 'CANCELLED'].includes(so.status)) {
     throw new ApiError(409, `Cannot cancel order in '${so.status}' status.`);
   }
@@ -168,12 +177,31 @@ export const getInvoiceOutstanding = async (tenantId, invoiceId, session = null)
   const returns = await returnsQuery;
   const returned = returns.reduce((s, r) => s + toNumber(r.total_amount), 0);
 
+  // Include posted invoice-linked financial adjustments
+  const adjQuery = FinancialAdjustment.find({
+    tenant_id: tenantId,
+    reference_type: 'SALES_INVOICE',
+    reference_id: invoiceId,
+    adjustment_type: { $in: ['CUSTOMER_DEBIT', 'CUSTOMER_CREDIT'] },
+    status: 'POSTED',
+  }).lean();
+  if (session) adjQuery.session(session);
+  const adjustments = await adjQuery;
+  const debitAdj = adjustments
+    .filter((a) => a.adjustment_type === 'CUSTOMER_DEBIT')
+    .reduce((s, a) => s + toNumber(a.amount), 0);
+  const creditAdj = adjustments
+    .filter((a) => a.adjustment_type === 'CUSTOMER_CREDIT')
+    .reduce((s, a) => s + toNumber(a.amount), 0);
+
   const grandTotal = toNumber(invoice.grand_total);
   return {
     grand_total: round2(grandTotal),
     paid_amount: round2(paid),
     returned_amount: round2(returned),
-    outstanding_amount: round2(Math.max(0, grandTotal - paid - returned)),
+    debit_adjustments: round2(debitAdj),
+    credit_adjustments: round2(creditAdj),
+    outstanding_amount: round2(Math.max(0, grandTotal + debitAdj - paid - returned - creditAdj)),
   };
 };
 
@@ -289,9 +317,10 @@ export const createSalesInvoiceService = async (tenantId, branchId, payload, act
   });
 };
 
-export const postSalesInvoiceService = async (tenantId, invoiceId, actorUserId) => {
+export const postSalesInvoiceService = async (tenantId, invoiceId, actorUserId, authContext = null) => {
   const invoice = await SalesInvoice.findOne({ tenant_id: tenantId, invoice_id: invoiceId });
   if (!invoice) throw new ApiError(404, 'Sales invoice not found.');
+  if (authContext) assertBranchAccess(authContext, invoice.branch_id, 'sales invoice');
   if (invoice.status !== 'DRAFT') {
     throw new ApiError(409, `Cannot post invoice in '${invoice.status}' status.`);
   }
@@ -301,22 +330,52 @@ export const postSalesInvoiceService = async (tenantId, invoiceId, actorUserId) 
   return invoice.toJSON();
 };
 
-export const cancelSalesInvoiceService = async (tenantId, invoiceId, actorUserId) => {
-  const invoice = await SalesInvoice.findOne({ tenant_id: tenantId, invoice_id: invoiceId });
-  if (!invoice) throw new ApiError(404, 'Sales invoice not found.');
-  if (invoice.status === 'CANCELLED') {
-    throw new ApiError(409, 'Invoice is already cancelled.');
-  }
-  invoice.status = 'CANCELLED';
-  await invoice.save();
-  await logAudit({ tenantId, userId: actorUserId, action: 'CANCEL', module: 'SALES_INVOICE', recordId: invoiceId });
-  return invoice.toJSON();
+export const cancelSalesInvoiceService = async (tenantId, invoiceId, actorUserId, authContext = null) => {
+  return withTransaction(async (session) => {
+    const invoice = await SalesInvoice.findOne({ tenant_id: tenantId, invoice_id: invoiceId }).session(session);
+    if (!invoice) throw new ApiError(404, 'Sales invoice not found.');
+    if (authContext) assertBranchAccess(authContext, invoice.branch_id, 'sales invoice');
+    if (invoice.status === 'CANCELLED') {
+      throw new ApiError(409, 'Invoice is already cancelled.');
+    }
+
+    // Prevent cancelling invoices with active posted payments or approved returns
+    if (invoice.status === 'POSTED') {
+      const activePayment = await Payment.findOne({
+        tenant_id: tenantId,
+        status: 'POSTED',
+        allocations_embedded: { $elemMatch: { document_type: 'SALES_INVOICE', document_id: invoiceId } },
+      }).session(session).lean();
+      if (activePayment) {
+        throw new ApiError(409, 'Cannot cancel an invoice that has posted payment allocations. Cancel the payment first.');
+      }
+      const activeReturn = await ReturnDoc.findOne({
+        tenant_id: tenantId,
+        return_type: 'SALES_RETURN',
+        source_type: 'SALES_INVOICE',
+        source_id: invoiceId,
+        status: { $in: ['APPROVED', 'COMPLETED'] },
+      }).session(session).lean();
+      if (activeReturn) {
+        throw new ApiError(409, 'Cannot cancel an invoice that has approved sales returns.');
+      }
+    }
+
+    invoice.status = 'CANCELLED';
+    await invoice.save(sessionOpt(session));
+    await logAudit({ tenantId, userId: actorUserId, action: 'CANCEL', module: 'SALES_INVOICE', recordId: invoiceId, session });
+    return invoice.toJSON();
+  });
 };
 
-export const listSalesInvoicesService = async (tenantId, query = {}) => {
+export const listSalesInvoicesService = async (tenantId, query = {}, authContext = null) => {
   const { page, limit, skip, sort } = parsePagination(query, '-invoice_date');
   const filter = { tenant_id: tenantId };
-  if (query.branch_id) filter.branch_id = String(query.branch_id).trim();
+  if (authContext) {
+    applyBranchFilter(filter, authContext, query.branch_id || null);
+  } else if (query.branch_id) {
+    filter.branch_id = String(query.branch_id).trim();
+  }
   if (query.customer_id) filter.customer_id = String(query.customer_id).trim();
   if (query.status) filter.status = String(query.status).toUpperCase();
   if (query.from_date || query.to_date) {
@@ -332,9 +391,10 @@ export const listSalesInvoicesService = async (tenantId, query = {}) => {
   return buildPaginatedResult(items.map((d) => d.toJSON()), total, { page, limit });
 };
 
-export const getSalesInvoiceByIdService = async (tenantId, invoiceId) => {
+export const getSalesInvoiceByIdService = async (tenantId, invoiceId, authContext = null) => {
   const invoice = await SalesInvoice.findOne({ tenant_id: tenantId, invoice_id: invoiceId });
   if (!invoice) throw new ApiError(404, 'Sales invoice not found.');
+  if (authContext) assertBranchAccess(authContext, invoice.branch_id, 'sales invoice');
   const balance = await getInvoiceOutstanding(tenantId, invoiceId);
   return { invoice: invoice.toJSON(), balance };
 };

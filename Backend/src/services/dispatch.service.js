@@ -11,6 +11,7 @@ import { generateId } from '../utils/generateId.js';
 import { generateDocumentNumber } from '../utils/docNumber.js';
 import { sessionOpt, withTransaction } from '../utils/dbTransaction.js';
 import { buildPaginatedResult, parsePagination } from '../utils/pagination.js';
+import { applyBranchFilter, assertBranchAccess } from '../utils/branchScope.js';
 import { logAudit } from './auditLog.service.js';
 
 export const createDispatchService = async (tenantId, branchId, payload, actorUserId) => {
@@ -66,10 +67,14 @@ export const createDispatchService = async (tenantId, branchId, payload, actorUs
   });
 };
 
-export const listDispatchesService = async (tenantId, query = {}) => {
+export const listDispatchesService = async (tenantId, query = {}, authContext = null) => {
   const { page, limit, skip, sort } = parsePagination(query, '-dispatch_date');
   const filter = { tenant_id: tenantId };
-  if (query.branch_id) filter.branch_id = String(query.branch_id).trim();
+  if (authContext) {
+    applyBranchFilter(filter, authContext, query.branch_id || null);
+  } else if (query.branch_id) {
+    filter.branch_id = String(query.branch_id).trim();
+  }
   if (query.customer_id) filter.customer_id = String(query.customer_id).trim();
   if (query.status) filter.status = String(query.status).toUpperCase();
 
@@ -129,10 +134,11 @@ export const createDeliveryService = async (tenantId, branchId, payload, actorUs
   });
 };
 
-export const updateDeliveryStatusService = async (tenantId, deliveryId, payload, actorUserId) => {
+export const updateDeliveryStatusService = async (tenantId, deliveryId, payload, actorUserId, authContext = null) => {
   return withTransaction(async (session) => {
     const delivery = await DeliveryRegister.findOne({ tenant_id: tenantId, delivery_id: deliveryId }).session(session);
     if (!delivery) throw new ApiError(404, 'Delivery record not found.');
+    if (authContext) assertBranchAccess(authContext, delivery.branch_id, 'delivery record');
 
     delivery.delivery_status = payload.delivery_status;
     if (payload.remarks !== undefined) delivery.remarks = payload.remarks.trim();
@@ -151,10 +157,14 @@ export const updateDeliveryStatusService = async (tenantId, deliveryId, payload,
   });
 };
 
-export const listDeliveriesService = async (tenantId, query = {}) => {
+export const listDeliveriesService = async (tenantId, query = {}, authContext = null) => {
   const { page, limit, skip, sort } = parsePagination(query, '-delivery_date');
   const filter = { tenant_id: tenantId };
-  if (query.branch_id) filter.branch_id = String(query.branch_id).trim();
+  if (authContext) {
+    applyBranchFilter(filter, authContext, query.branch_id || null);
+  } else if (query.branch_id) {
+    filter.branch_id = String(query.branch_id).trim();
+  }
   if (query.dispatch_id) filter.dispatch_id = String(query.dispatch_id).trim();
   if (query.delivery_status) filter.delivery_status = String(query.delivery_status).toUpperCase();
 

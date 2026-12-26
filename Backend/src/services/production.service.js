@@ -16,6 +16,7 @@ import { generateId } from '../utils/generateId.js';
 import { generateDocumentNumber } from '../utils/docNumber.js';
 import { sessionOpt, withTransaction } from '../utils/dbTransaction.js';
 import { buildPaginatedResult, parsePagination, round3, toNumber } from '../utils/pagination.js';
+import { applyBranchFilter, assertBranchAccess } from '../utils/branchScope.js';
 import { postStockLedgerEntry } from './inventory.service.js';
 import { logAudit } from './auditLog.service.js';
 
@@ -101,10 +102,14 @@ export const createWorkOrderService = async (tenantId, branchId, payload, actorU
   });
 };
 
-export const listWorkOrdersService = async (tenantId, query = {}) => {
+export const listWorkOrdersService = async (tenantId, query = {}, authContext = null) => {
   const { page, limit, skip, sort } = parsePagination(query);
   const filter = { tenant_id: tenantId };
-  if (query.branch_id) filter.branch_id = String(query.branch_id).trim();
+  if (authContext) {
+    applyBranchFilter(filter, authContext, query.branch_id || null);
+  } else if (query.branch_id) {
+    filter.branch_id = String(query.branch_id).trim();
+  }
   if (query.status) filter.status = String(query.status).toUpperCase();
   if (query.sales_order_id) filter.sales_order_id = String(query.sales_order_id).trim();
 
@@ -115,9 +120,10 @@ export const listWorkOrdersService = async (tenantId, query = {}) => {
   return buildPaginatedResult(items.map((d) => d.toJSON()), total, { page, limit });
 };
 
-export const getWorkOrderByIdService = async (tenantId, workOrderId) => {
+export const getWorkOrderByIdService = async (tenantId, workOrderId, authContext = null) => {
   const wo = await WorkOrder.findOne({ tenant_id: tenantId, work_order_id: workOrderId });
   if (!wo) throw new ApiError(404, 'Work order not found.');
+  if (authContext) assertBranchAccess(authContext, wo.branch_id, 'work order');
 
   const [issues, productions] = await Promise.all([
     MaterialIssue.find({ tenant_id: tenantId, work_order_id: workOrderId }).sort({ issue_date: -1 }),
@@ -298,10 +304,14 @@ export const createProductionEntryService = async (tenantId, branchId, payload, 
   });
 };
 
-export const listProductionEntriesService = async (tenantId, query = {}) => {
+export const listProductionEntriesService = async (tenantId, query = {}, authContext = null) => {
   const { page, limit, skip, sort } = parsePagination(query, '-production_date');
   const filter = { tenant_id: tenantId };
-  if (query.branch_id) filter.branch_id = String(query.branch_id).trim();
+  if (authContext) {
+    applyBranchFilter(filter, authContext, query.branch_id || null);
+  } else if (query.branch_id) {
+    filter.branch_id = String(query.branch_id).trim();
+  }
   if (query.work_order_id) filter.work_order_id = String(query.work_order_id).trim();
   if (query.status) filter.status = String(query.status).toUpperCase();
 
@@ -409,10 +419,14 @@ export const createPackagingService = async (tenantId, branchId, payload, actorU
   });
 };
 
-export const listPackagingService = async (tenantId, query = {}) => {
+export const listPackagingService = async (tenantId, query = {}, authContext = null) => {
   const { page, limit, skip, sort } = parsePagination(query, '-packaging_date');
   const filter = { tenant_id: tenantId };
-  if (query.branch_id) filter.branch_id = String(query.branch_id).trim();
+  if (authContext) {
+    applyBranchFilter(filter, authContext, query.branch_id || null);
+  } else if (query.branch_id) {
+    filter.branch_id = String(query.branch_id).trim();
+  }
   if (query.production_id) filter.production_id = String(query.production_id).trim();
   if (query.status) filter.status = String(query.status).toUpperCase();
 

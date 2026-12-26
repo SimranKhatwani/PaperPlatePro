@@ -13,6 +13,7 @@ import { generateId } from '../utils/generateId.js';
 import { generateDocumentNumber } from '../utils/docNumber.js';
 import { sessionOpt, withTransaction } from '../utils/dbTransaction.js';
 import { buildPaginatedResult, parsePagination, round2, round3, toNumber } from '../utils/pagination.js';
+import { applyBranchFilter, assertBranchAccess } from '../utils/branchScope.js';
 import { logAudit } from './auditLog.service.js';
 
 const buildPoItems = async (tenantId, items, session = null) => {
@@ -95,10 +96,14 @@ export const createPurchaseOrderService = async (tenantId, branchId, payload, ac
   });
 };
 
-export const listPurchaseOrdersService = async (tenantId, query = {}) => {
+export const listPurchaseOrdersService = async (tenantId, query = {}, authContext = null) => {
   const { page, limit, skip, sort } = parsePagination(query, '-po_date');
   const filter = { tenant_id: tenantId };
-  if (query.branch_id) filter.branch_id = String(query.branch_id).trim();
+  if (authContext) {
+    applyBranchFilter(filter, authContext, query.branch_id || null);
+  } else if (query.branch_id) {
+    filter.branch_id = String(query.branch_id).trim();
+  }
   if (query.supplier_id) filter.supplier_id = String(query.supplier_id).trim();
   if (query.status) filter.status = String(query.status).toUpperCase();
   if (query.from_date || query.to_date) {
@@ -114,17 +119,19 @@ export const listPurchaseOrdersService = async (tenantId, query = {}) => {
   return buildPaginatedResult(items.map((d) => d.toJSON()), total, { page, limit });
 };
 
-export const getPurchaseOrderByIdService = async (tenantId, poId) => {
+export const getPurchaseOrderByIdService = async (tenantId, poId, authContext = null) => {
   const po = await PurchaseOrder.findOne({ tenant_id: tenantId, po_id: poId });
   if (!po) throw new ApiError(404, 'Purchase order not found.');
+  if (authContext) assertBranchAccess(authContext, po.branch_id, 'purchase order');
   const grns = await Grn.find({ tenant_id: tenantId, po_id: poId }).sort({ received_date: -1 });
   return { purchase_order: po.toJSON(), grns: grns.map((g) => g.toJSON()) };
 };
 
-export const updatePurchaseOrderService = async (tenantId, poId, payload, actorUserId) => {
+export const updatePurchaseOrderService = async (tenantId, poId, payload, actorUserId, authContext = null) => {
   return withTransaction(async (session) => {
     const po = await PurchaseOrder.findOne({ tenant_id: tenantId, po_id: poId }).session(session);
     if (!po) throw new ApiError(404, 'Purchase order not found.');
+    if (authContext) assertBranchAccess(authContext, po.branch_id, 'purchase order');
     if (po.status !== 'DRAFT') {
       throw new ApiError(409, 'Only DRAFT purchase orders can be edited.');
     }
@@ -142,10 +149,11 @@ export const updatePurchaseOrderService = async (tenantId, poId, payload, actorU
   });
 };
 
-export const approvePurchaseOrderService = async (tenantId, poId, actorUserId) => {
+export const approvePurchaseOrderService = async (tenantId, poId, actorUserId, authContext = null) => {
   return withTransaction(async (session) => {
     const po = await PurchaseOrder.findOne({ tenant_id: tenantId, po_id: poId }).session(session);
     if (!po) throw new ApiError(404, 'Purchase order not found.');
+    if (authContext) assertBranchAccess(authContext, po.branch_id, 'purchase order');
     if (po.status !== 'DRAFT') {
       throw new ApiError(409, `Cannot approve purchase order in '${po.status}' status.`);
     }
@@ -156,10 +164,11 @@ export const approvePurchaseOrderService = async (tenantId, poId, actorUserId) =
   });
 };
 
-export const cancelPurchaseOrderService = async (tenantId, poId, actorUserId) => {
+export const cancelPurchaseOrderService = async (tenantId, poId, actorUserId, authContext = null) => {
   return withTransaction(async (session) => {
     const po = await PurchaseOrder.findOne({ tenant_id: tenantId, po_id: poId }).session(session);
     if (!po) throw new ApiError(404, 'Purchase order not found.');
+    if (authContext) assertBranchAccess(authContext, po.branch_id, 'purchase order');
     if (['RECEIVED', 'CANCELLED'].includes(po.status)) {
       throw new ApiError(409, `Cannot cancel purchase order in '${po.status}' status.`);
     }
@@ -326,10 +335,14 @@ export const createGrnService = async (tenantId, branchId, payload, actorUserId)
   });
 };
 
-export const listGrnsService = async (tenantId, query = {}) => {
+export const listGrnsService = async (tenantId, query = {}, authContext = null) => {
   const { page, limit, skip, sort } = parsePagination(query, '-received_date');
   const filter = { tenant_id: tenantId };
-  if (query.branch_id) filter.branch_id = String(query.branch_id).trim();
+  if (authContext) {
+    applyBranchFilter(filter, authContext, query.branch_id || null);
+  } else if (query.branch_id) {
+    filter.branch_id = String(query.branch_id).trim();
+  }
   if (query.po_id) filter.po_id = String(query.po_id).trim();
   if (query.status) filter.status = String(query.status).toUpperCase();
 
@@ -340,9 +353,10 @@ export const listGrnsService = async (tenantId, query = {}) => {
   return buildPaginatedResult(items.map((d) => d.toJSON()), total, { page, limit });
 };
 
-export const getGrnByIdService = async (tenantId, grnId) => {
+export const getGrnByIdService = async (tenantId, grnId, authContext = null) => {
   const grn = await Grn.findOne({ tenant_id: tenantId, grn_id: grnId });
   if (!grn) throw new ApiError(404, 'GRN not found.');
+  if (authContext) assertBranchAccess(authContext, grn.branch_id, 'GRN');
   const rolls = await Roll.find({ tenant_id: tenantId, grn_id: grnId });
   return { grn: grn.toJSON(), rolls: rolls.map((r) => r.toJSON()) };
 };

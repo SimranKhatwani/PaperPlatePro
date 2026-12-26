@@ -9,10 +9,12 @@ import { SalesInvoice } from '../models/SalesInvoice.model.js';
 import { Grn } from '../models/Grn.model.js';
 import { PurchaseOrder } from '../models/PurchaseOrder.model.js';
 import { ReturnDoc } from '../models/Return.model.js';
+import { FinancialAdjustment } from '../models/FinancialAdjustment.model.js';
 import { ApiError } from '../utils/ApiError.js';
 import { generateId } from '../utils/generateId.js';
 import { sessionOpt, withTransaction } from '../utils/dbTransaction.js';
 import { buildPaginatedResult, parsePagination, round2, toNumber } from '../utils/pagination.js';
+import { applyBranchFilter, assertBranchAccess } from '../utils/branchScope.js';
 import { getInvoiceOutstanding } from './sales.service.js';
 import { logAudit } from './auditLog.service.js';
 
@@ -41,7 +43,24 @@ const getGrnOutstanding = async (tenantId, grnId, session) => {
     .lean();
   const returned = returns.reduce((s, r) => s + toNumber(r.total_amount), 0);
 
-  return round2(Math.max(0, toNumber(grn.bill_amount) - paid - returned));
+  // Include posted GRN-linked supplier financial adjustments
+  const adjustments = await FinancialAdjustment.find({
+    tenant_id: tenantId,
+    reference_type: 'GRN',
+    reference_id: grnId,
+    adjustment_type: { $in: ['SUPPLIER_DEBIT', 'SUPPLIER_CREDIT'] },
+    status: 'POSTED',
+  })
+    .session(session)
+    .lean();
+  const debitAdj = adjustments
+    .filter((a) => a.adjustment_type === 'SUPPLIER_DEBIT')
+    .reduce((s, a) => s + toNumber(a.amount), 0);
+  const creditAdj = adjustments
+    .filter((a) => a.adjustment_type === 'SUPPLIER_CREDIT')
+    .reduce((s, a) => s + toNumber(a.amount), 0);
+
+  return round2(Math.max(0, toNumber(grn.bill_amount) + creditAdj - paid - returned - debitAdj));
 };
 
 export const createPaymentService = async (tenantId, branchId, payload, actorUserId) => {
@@ -159,20 +178,27 @@ export const createPaymentService = async (tenantId, branchId, payload, actorUse
   });
 };
 
-export const cancelPaymentService = async (tenantId, paymentId, actorUserId) => {
-  const payment = await Payment.findOne({ tenant_id: tenantId, payment_id: paymentId });
-  if (!payment) throw new ApiError(404, 'Payment not found.');
-  if (payment.status === 'CANCELLED') throw new ApiError(409, 'Payment is already cancelled.');
-  payment.status = 'CANCELLED';
-  await payment.save();
-  await logAudit({ tenantId, userId: actorUserId, action: 'CANCEL', module: 'PAYMENT', recordId: paymentId });
-  return payment.toJSON();
+export const cancelPaymentService = async (tenantId, paymentId, actorUserId, authContext = null) => {
+  return withTransaction(async (session) => {
+    const payment = await Payment.findOne({ tenant_id: tenantId, payment_id: paymentId }).session(session);
+    if (!payment) throw new ApiError(404, 'Payment not found.');
+    if (authContext) assertBranchAccess(authContext, payment.branch_id, 'payment');
+    if (payment.status === 'CANCELLED') throw new ApiError(409, 'Payment is already cancelled.');
+    payment.status = 'CANCELLED';
+    await payment.save(sessionOpt(session));
+    await logAudit({ tenantId, userId: actorUserId, action: 'CANCEL', module: 'PAYMENT', recordId: paymentId, session });
+    return payment.toJSON();
+  });
 };
 
-export const listPaymentsService = async (tenantId, query = {}) => {
+export const listPaymentsService = async (tenantId, query = {}, authContext = null) => {
   const { page, limit, skip, sort } = parsePagination(query, '-payment_date');
   const filter = { tenant_id: tenantId };
-  if (query.branch_id) filter.branch_id = String(query.branch_id).trim();
+  if (authContext) {
+    applyBranchFilter(filter, authContext, query.branch_id || null);
+  } else if (query.branch_id) {
+    filter.branch_id = String(query.branch_id).trim();
+  }
   if (query.payment_type) filter.payment_type = String(query.payment_type).toUpperCase();
   if (query.customer_id) filter.customer_id = String(query.customer_id).trim();
   if (query.supplier_id) filter.supplier_id = String(query.supplier_id).trim();

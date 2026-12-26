@@ -10,6 +10,7 @@ import { generateId } from '../utils/generateId.js';
 import { generateDocumentNumber } from '../utils/docNumber.js';
 import { sessionOpt, withTransaction } from '../utils/dbTransaction.js';
 import { buildPaginatedResult, parsePagination, round2 } from '../utils/pagination.js';
+import { applyBranchFilter, assertBranchAccess } from '../utils/branchScope.js';
 import { logAudit } from './auditLog.service.js';
 
 export const createFinancialAdjustmentService = async (tenantId, branchId, payload, actorUserId) => {
@@ -78,9 +79,10 @@ export const createFinancialAdjustmentService = async (tenantId, branchId, paylo
   });
 };
 
-export const postFinancialAdjustmentService = async (tenantId, adjustmentId, actorUserId) => {
+export const postFinancialAdjustmentService = async (tenantId, adjustmentId, actorUserId, authContext = null) => {
   const doc = await FinancialAdjustment.findOne({ tenant_id: tenantId, adjustment_id: adjustmentId });
   if (!doc) throw new ApiError(404, 'Financial adjustment not found.');
+  if (authContext) assertBranchAccess(authContext, doc.branch_id, 'financial adjustment');
   if (doc.status !== 'DRAFT') throw new ApiError(409, `Cannot post adjustment in '${doc.status}' status.`);
   doc.status = 'POSTED';
   await doc.save();
@@ -88,9 +90,10 @@ export const postFinancialAdjustmentService = async (tenantId, adjustmentId, act
   return doc.toJSON();
 };
 
-export const cancelFinancialAdjustmentService = async (tenantId, adjustmentId, actorUserId) => {
+export const cancelFinancialAdjustmentService = async (tenantId, adjustmentId, actorUserId, authContext = null) => {
   const doc = await FinancialAdjustment.findOne({ tenant_id: tenantId, adjustment_id: adjustmentId });
   if (!doc) throw new ApiError(404, 'Financial adjustment not found.');
+  if (authContext) assertBranchAccess(authContext, doc.branch_id, 'financial adjustment');
   if (doc.status === 'CANCELLED') throw new ApiError(409, 'Adjustment is already cancelled.');
   doc.status = 'CANCELLED';
   await doc.save();
@@ -98,10 +101,14 @@ export const cancelFinancialAdjustmentService = async (tenantId, adjustmentId, a
   return doc.toJSON();
 };
 
-export const listFinancialAdjustmentsService = async (tenantId, query = {}) => {
+export const listFinancialAdjustmentsService = async (tenantId, query = {}, authContext = null) => {
   const { page, limit, skip, sort } = parsePagination(query, '-adjustment_date');
   const filter = { tenant_id: tenantId };
-  if (query.branch_id) filter.branch_id = String(query.branch_id).trim();
+  if (authContext) {
+    applyBranchFilter(filter, authContext, query.branch_id || null);
+  } else if (query.branch_id) {
+    filter.branch_id = String(query.branch_id).trim();
+  }
   if (query.adjustment_type) filter.adjustment_type = String(query.adjustment_type).toUpperCase();
   if (query.customer_id) filter.customer_id = String(query.customer_id).trim();
   if (query.supplier_id) filter.supplier_id = String(query.supplier_id).trim();

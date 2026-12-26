@@ -10,8 +10,8 @@ export const createQcInspection = asyncHandler(async (req, res) =>
   ApiResponse.created(res, 'QC inspection recorded.', await qc.createQcInspectionService(req.tenantId, req.branchId, req.body, req.auth.user_id))
 );
 export const approveQcInspection = asyncHandler(async (req, res) =>
-  ApiResponse.ok(res, 'QC inspection finalized.', await qc.approveQcInspectionService(req.tenantId, req.params.id, req.body, req.auth.user_id))
+  ApiResponse.ok(res, 'QC inspection finalized.', await qc.approveQcInspectionService(req.tenantId, req.params.id, req.body, req.auth.user_id, req.auth))
 );
 export const listQcInspections = asyncHandler(async (req, res) =>
-  ApiResponse.ok(res, 'QC inspections fetched.', await qc.listQcInspectionsService(req.tenantId, req.query))
+  ApiResponse.ok(res, 'QC inspections fetched.', await qc.listQcInspectionsService(req.tenantId, req.query, req.auth))
 );
