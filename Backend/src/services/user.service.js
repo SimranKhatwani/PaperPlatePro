@@ -146,6 +146,10 @@ export const updateUserService = async (tenantId, userId, payload) => {
     user.address = String(payload.address).trim();
   }
 
+  if (payload.password) {
+    user.password_hash = await bcrypt.hash(payload.password, 12);
+  }
+
   if (payload.email !== undefined) {
     const normalizedEmail = payload.email.trim().toLowerCase();
     if (normalizedEmail !== user.email) {

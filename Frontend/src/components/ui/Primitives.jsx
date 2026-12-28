@@ -272,7 +272,7 @@ export function PasswordInput({ className = '', ...props }) {
         title={visible ? 'Hide password' : 'Show password'}
         className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-400 hover:text-[#174236] hover:bg-[#EFF5F2] transition-colors cursor-pointer"
       >
-        {visible ? <EyeOff className="w-4.5 h-4.5" /> : <Eye className="w-4.5 h-4.5" />}
+        {visible ? <Eye className="w-4.5 h-4.5" /> : <EyeOff className="w-4.5 h-4.5" />}
       </button>
     </div>
   );
