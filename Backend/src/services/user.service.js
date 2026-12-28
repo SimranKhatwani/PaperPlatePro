@@ -214,6 +214,7 @@ export const assignRoleService = async (tenantId, userId, roleInput) => {
     user.role_assignments_embedded.push(normalized);
   }
 
+  user.markModified('role_assignments_embedded');
   await user.save();
   return user.toJSON();
 };

@@ -13,6 +13,13 @@ export function AuthProvider({ children }) {
   const [activeBranchId, setActiveBranchId] = useState('');
   const [toasts, setToasts] = useState([]);
   const [confirmState, setConfirmState] = useState(null);
+  // In-memory only: tracks passwords just created/reset during this session (cleared on logout/reload)
+  const [sessionPasswords, setSessionPasswords] = useState({});
+
+  const rememberSessionPassword = useCallback((userId, password) => {
+    if (!userId || !password) return;
+    setSessionPasswords((prev) => ({ ...prev, [userId]: password }));
+  }, []);
 
   const toast = useCallback((message, type = 'success') => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -93,6 +100,7 @@ export function AuthProvider({ children }) {
     setStoredToken('');
     setSession(null);
     setActiveBranchId('');
+    setSessionPasswords({});
     toast('Logged out.', 'info');
   }, [toast]);
 
@@ -139,8 +147,10 @@ export function AuthProvider({ children }) {
       dismissToast,
       confirmState,
       askConfirm,
+      sessionPasswords,
+      rememberSessionPassword,
     }),
-    [session, activeBranchId, loading, login, logout, hydrateSession, can, canAny, toasts, toast, dismissToast, confirmState, askConfirm]
+    [session, activeBranchId, loading, login, logout, hydrateSession, can, canAny, toasts, toast, dismissToast, confirmState, askConfirm, sessionPasswords, rememberSessionPassword]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

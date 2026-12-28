@@ -1,25 +1,54 @@
 /**
- * @file Platform Overview Dashboard — all metrics fetched live from GET /api/v1/platform/dashboard.
+ * @file Platform Overview Dashboard — redesigned to match PaperFlow ERP executive UI.
+ * All metrics fetched live from GET /api/v1/platform/dashboard.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import {
+  RefreshCw,
+  Building2,
+  CreditCard,
+  Layers,
+  Users,
+  ShieldCheck,
+  Calendar,
+  TrendingUp,
+  History,
+} from 'lucide-react';
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+} from 'recharts';
 import { platformApi } from '../superAdminApi.js';
+import { useSuperAdmin } from '../SuperAdminContext.jsx';
+import { KpiCard, StatusText, Button } from '../../components/ui/Primitives.jsx';
 import { formatDate } from '../../utils/calculations.js';
 
-function StatCard({ label, value, sub, accent = false }) {
+function GrowthTooltip({ active, payload, label }) {
+  if (!active || !payload || !payload.length) return null;
   return (
-    <div className={`bg-white rounded-xl border ${accent ? 'border-[#14B8A6]/40' : 'border-slate-200'} p-5 shadow-xs`}>
-      <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{label}</p>
-      <p className={`text-2xl font-bold mt-1.5 ${accent ? 'text-[#0D9488]' : 'text-[#0B172A]'}`}>{value}</p>
-      {sub && <p className="text-xs text-slate-500 mt-1">{sub}</p>}
+    <div className="bg-white border border-[#DCE5E1] rounded-xl shadow-lg px-3.5 py-2 text-[13px]">
+      <p className="font-bold text-[#0F1E36]">{label}</p>
+      <p className="text-[#17523F] font-semibold mt-0.5">{payload[0].value} tenant(s)</p>
     </div>
   );
 }
 
 export function PlatformDashboard() {
+  const { admin } = useSuperAdmin();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [clock, setClock] = useState(() => new Date());
+
+  useEffect(() => {
+    const t = setInterval(() => setClock(new Date()), 1000);
+    return () => clearInterval(t);
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -39,92 +68,194 @@ export function PlatformDashboard() {
   }, [load]);
 
   const k = data?.kpis || {};
+  const growthData = (data?.monthly_tenant_growth || []).map((g) => ({
+    period: g.period,
+    tenants: Number(g.count || 0),
+  }));
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-lg font-bold text-[#0B172A]">Platform Overview</h2>
-          <p className="text-xs text-slate-500">Live SaaS governance metrics from MongoDB.</p>
+    <div className="space-y-6 animate-pf-in">
+      {/* Compact Light Executive Control Center Header */}
+      <section className="rounded-xl bg-gradient-to-br from-[#FFFFFF] via-[#F9FCFB] to-[#EEF5F2] border border-[#DCE5E1] px-5 py-4 shadow-[0_1px_6px_-2px_rgba(15,30,54,0.05)]">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-lg bg-[#E8F4EE] border border-[#CBE2D7] text-[#1E5345] flex items-center justify-center shrink-0">
+              <ShieldCheck className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+                <h2 className="text-[19px] sm:text-[21px] font-extrabold text-[#0F1E36] tracking-tight truncate">
+                  Platform Overview
+                </h2>
+                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#E6F6EE] text-[#166534] border border-[#BCE3CE] text-[10.5px] font-bold tracking-wide">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#16A34A] animate-pulse" />
+                  LIVE
+                </span>
+                <span className="hidden sm:inline text-[12.5px] font-semibold text-slate-500 tabular-nums">
+                  {clock.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
+                </span>
+              </div>
+              <p className="text-[13px] text-slate-500 flex flex-wrap items-center gap-x-2">
+                <span>Signed in as <strong className="text-[#174236]">{admin?.name || 'Platform Super Admin'}</strong></span>
+                <span className="hidden sm:inline text-slate-300">·</span>
+                <span className="inline-flex items-center gap-1">
+                  <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                  {clock.toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' })}
+                </span>
+              </p>
+            </div>
+          </div>
+
+          <Button variant="secondary" size="sm" onClick={load} disabled={loading}>
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            Refresh
+          </Button>
         </div>
-        <button type="button" onClick={load} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-white border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer">
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh
-        </button>
-      </div>
+      </section>
 
-      {error && <div className="rounded-lg bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700">{error}</div>}
+      {error && (
+        <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-[14px] font-medium text-red-700">
+          {error}
+        </div>
+      )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard label="Total Tenants" value={k.total_tenants ?? '—'} sub={`Active: ${k.active_tenants ?? 0} · Inactive/Suspended: ${k.inactive_or_suspended_tenants ?? 0}`} accent />
-        <StatCard label="Active Subscriptions" value={k.active_subscriptions ?? '—'} sub={`Expired: ${k.expired_subscriptions ?? 0}`} />
-        <StatCard label="Available SaaS Plans" value={k.available_plans ?? '—'} />
-        <StatCard label="Total Platform Users" value={k.total_platform_users ?? '—'} />
-      </div>
+      {/* 4 Essential KPI Cards */}
+      <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <KpiCard
+          label="Total Tenants"
+          value={k.total_tenants ?? '—'}
+          subtext={`Active: ${k.active_tenants ?? 0} · Inactive/Suspended: ${k.inactive_or_suspended_tenants ?? 0}`}
+          tone="accent"
+          icon={Building2}
+        />
+        <KpiCard
+          label="Active Subscriptions"
+          value={k.active_subscriptions ?? '—'}
+          subtext={`Expired: ${k.expired_subscriptions ?? 0}`}
+          tone="info"
+          icon={CreditCard}
+        />
+        <KpiCard
+          label="Available SaaS Plans"
+          value={k.available_plans ?? '—'}
+          subtext="Configured pricing tiers"
+          icon={Layers}
+        />
+        <KpiCard
+          label="Total Platform Users"
+          value={k.total_platform_users ?? '—'}
+          subtext="Super Admin accounts"
+          icon={Users}
+        />
+      </section>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="bg-white rounded-xl border border-slate-200 p-5">
-          <h3 className="text-sm font-bold text-[#0B172A] mb-3">Monthly Tenant Growth</h3>
-          {(data?.monthly_tenant_growth || []).length === 0 ? (
-            <p className="text-xs text-slate-500">No registration history yet.</p>
+      {/* Growth Chart & Recent Registrations */}
+      <section className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div className="bg-white rounded-xl border border-[#DCE5E1] p-5 sm:p-6 shadow-[0_1px_3px_rgba(15,30,54,0.03)]">
+          <div className="mb-4">
+            <h3 className="text-[16.5px] font-bold text-[#0F1E36] flex items-center gap-2">
+              <TrendingUp className="w-4.5 h-4.5 text-[#2F6F5E]" />
+              Monthly Tenant Growth
+            </h3>
+            <p className="text-[13px] text-slate-500 mt-0.5">Live tenant registrations by month</p>
+          </div>
+          {growthData.length === 0 ? (
+            <p className="text-[13.5px] text-slate-500 py-10 text-center">No registration history yet.</p>
           ) : (
-            <div className="space-y-2">
-              {data.monthly_tenant_growth.map((g) => (
-                <div key={g.period} className="flex items-center justify-between text-xs border-b border-slate-100 pb-1.5">
-                  <span className="font-mono text-slate-600">{g.period}</span>
-                  <span className="font-bold text-[#0D9488]">{g.count} tenant(s)</span>
-                </div>
-              ))}
+            <div className="h-[220px] w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={growthData} margin={{ top: 8, right: 8, left: -18, bottom: 0 }} barSize={38}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E8EFEC" vertical={false} />
+                  <XAxis dataKey="period" tick={{ fontSize: 12.5, fill: '#64748B' }} axisLine={false} tickLine={false} />
+                  <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: '#64748B' }} axisLine={false} tickLine={false} />
+                  <Tooltip content={<GrowthTooltip />} cursor={{ fill: '#F3F7F5' }} />
+                  <Bar dataKey="tenants" fill="#2F6F5E" radius={[6, 6, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
             </div>
           )}
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200 p-5">
-          <h3 className="text-sm font-bold text-[#0B172A] mb-3">Recent Tenant Registrations</h3>
-          <div className="space-y-2">
-            {(data?.recent_tenants || []).map((t) => (
-              <div key={t.tenant_id} className="flex items-center justify-between text-xs border-b border-slate-100 pb-1.5">
-                <div>
-                  <p className="font-semibold text-[#0B172A]">{t.business_name}</p>
-                  <p className="text-slate-500">{t.tenant_id} · {t.email}</p>
+        <div className="bg-white rounded-xl border border-[#DCE5E1] shadow-[0_1px_3px_rgba(15,30,54,0.03)] overflow-hidden">
+          <div className="px-5 py-4 border-b border-[#E6ECE9] flex items-center justify-between">
+            <div>
+              <h3 className="text-[16.5px] font-bold text-[#0F1E36]">Recent Tenant Registrations</h3>
+              <p className="text-[12.5px] text-slate-500">Latest onboarded workspaces</p>
+            </div>
+            <Building2 className="w-4.5 h-4.5 text-[#2F6F5E]" />
+          </div>
+          <div className="divide-y divide-[#EDF2F0]">
+            {(data?.recent_tenants || []).length === 0 ? (
+              <p className="px-5 py-10 text-center text-[13.5px] text-slate-500">No tenants registered yet.</p>
+            ) : (
+              data.recent_tenants.map((t) => (
+                <div key={t.tenant_id} className="px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-[#F7FAF8] transition-colors">
+                  <div className="min-w-0">
+                    <p className="text-[14.5px] font-bold text-[#0F1E36] truncate">{t.business_name}</p>
+                    <p className="text-[12.5px] text-slate-500 truncate">{t.tenant_id} · {t.email}</p>
+                  </div>
+                  <StatusText status={t.status} />
                 </div>
-                <span className={`px-2 py-0.5 rounded font-semibold ${t.status === 'ACTIVE' ? 'bg-teal-50 text-teal-700' : 'bg-amber-50 text-amber-700'}`}>{t.status}</span>
-              </div>
-            ))}
+              ))
+            )}
           </div>
         </div>
-      </div>
+      </section>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="bg-white rounded-xl border border-slate-200 p-5">
-          <h3 className="text-sm font-bold text-[#0B172A] mb-3">Recent Subscription Activity</h3>
-          <div className="space-y-2">
-            {(data?.recent_subscriptions || []).map((s) => (
-              <div key={s.subscription_id} className="flex items-center justify-between text-xs border-b border-slate-100 pb-1.5">
-                <div>
-                  <p className="font-semibold text-[#0B172A]">{s.subscription_id}</p>
-                  <p className="text-slate-500">Tenant: {s.tenant_id} · Plan: {s.plan_id}</p>
+      {/* Subscriptions & Audit Logs */}
+      <section className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div className="bg-white rounded-xl border border-[#DCE5E1] shadow-[0_1px_3px_rgba(15,30,54,0.03)] overflow-hidden">
+          <div className="px-5 py-4 border-b border-[#E6ECE9] flex items-center justify-between">
+            <div>
+              <h3 className="text-[16.5px] font-bold text-[#0F1E36]">Recent Subscription Activity</h3>
+              <p className="text-[12.5px] text-slate-500">Plan assignments &amp; lifecycle updates</p>
+            </div>
+            <CreditCard className="w-4.5 h-4.5 text-sky-700" />
+          </div>
+          <div className="divide-y divide-[#EDF2F0]">
+            {(data?.recent_subscriptions || []).length === 0 ? (
+              <p className="px-5 py-10 text-center text-[13.5px] text-slate-500">No subscription activity yet.</p>
+            ) : (
+              data.recent_subscriptions.map((s) => (
+                <div key={s.subscription_id} className="px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-[#F7FAF8] transition-colors">
+                  <div className="min-w-0">
+                    <p className="text-[14px] font-bold text-[#0F1E36] font-mono">{s.subscription_id}</p>
+                    <p className="text-[12.5px] text-slate-500">Tenant: {s.tenant_id} · Plan: {s.plan_id}</p>
+                  </div>
+                  <StatusText status={s.status} />
                 </div>
-                <span className="font-semibold text-slate-700">{s.status}</span>
-              </div>
-            ))}
+              ))
+            )}
           </div>
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200 p-5">
-          <h3 className="text-sm font-bold text-[#0B172A] mb-3">Platform Audit Activity</h3>
-          <div className="space-y-2">
-            {(data?.recent_audit_logs || []).map((l) => (
-              <div key={l.log_id} className="flex items-center justify-between text-xs border-b border-slate-100 pb-1.5">
-                <div>
-                  <p className="font-semibold text-[#0B172A]">{l.action} · {l.target_type}</p>
-                  <p className="text-slate-500">{l.actor_email} — {l.details}</p>
+        <div className="bg-white rounded-xl border border-[#DCE5E1] shadow-[0_1px_3px_rgba(15,30,54,0.03)] overflow-hidden">
+          <div className="px-5 py-4 border-b border-[#E6ECE9] flex items-center justify-between">
+            <div>
+              <h3 className="text-[16.5px] font-bold text-[#0F1E36]">Platform Audit Activity</h3>
+              <p className="text-[12.5px] text-slate-500">Recent Super Admin events</p>
+            </div>
+            <History className="w-4.5 h-4.5 text-[#2F6F5E]" />
+          </div>
+          <div className="divide-y divide-[#EDF2F0]">
+            {(data?.recent_audit_logs || []).length === 0 ? (
+              <p className="px-5 py-10 text-center text-[13.5px] text-slate-500">No audit activity yet.</p>
+            ) : (
+              data.recent_audit_logs.map((l) => (
+                <div key={l.log_id} className="px-5 py-3.5 flex items-start justify-between gap-3 hover:bg-[#F7FAF8] transition-colors">
+                  <div className="min-w-0">
+                    <p className="text-[13.5px] font-bold text-[#0F1E36]">{l.action} · {l.target_type}</p>
+                    <p className="text-[12.5px] text-slate-500 mt-0.5 leading-snug">{l.actor_email} — {l.details}</p>
+                  </div>
+                  <span className="text-[12px] font-medium text-slate-400 shrink-0 whitespace-nowrap pt-0.5">
+                    {formatDate(l.created_at)}
+                  </span>
                 </div>
-                <span className="text-slate-400 shrink-0">{formatDate(l.created_at)}</span>
-              </div>
-            ))}
+              ))
+            )}
           </div>
         </div>
-      </div>
+      </section>
     </div>
   );
 }

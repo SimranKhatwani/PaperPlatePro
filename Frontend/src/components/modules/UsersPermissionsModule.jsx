@@ -187,7 +187,7 @@ function ToggleSwitch({ checked, disabled, onChange, label }) {
 }
 
 export function UsersPermissionsModule() {
-  const { user, branches, can, toast, askConfirm, refreshSession } = useAuth();
+  const { user, branches, can, toast, askConfirm, refreshSession, sessionPasswords, rememberSessionPassword } = useAuth();
   const [tab, setTab] = useState('users');
   const [rows, setRows] = useState([]);
   const [allUsers, setAllUsers] = useState([]);
@@ -209,8 +209,6 @@ export function UsersPermissionsModule() {
 
   const [viewUser, setViewUser] = useState(null);
   const [showViewPassword, setShowViewPassword] = useState(false);
-  // In-memory only (cleared on reload): holds passwords just created/reset in this session
-  const [sessionPasswords, setSessionPasswords] = useState({});
   const [editUser, setEditUser] = useState(null);
   const [editForm, setEditForm] = useState({ name: '', email: '', phone: '', address: '', password: '' });
 
@@ -330,7 +328,7 @@ export function UsersPermissionsModule() {
       if (res?.data) {
         setAllUsers((prev) => prev.map((u) => (u.user_id === res.data.user_id ? res.data : u)));
       }
-      toast(`Permissions saved for ${selectedPermUser.name}.`);
+      toast(`Saved ${draftPerms.length} permission codes (${MODULE_PERMISSION_MATRIX.filter((m) => hasRead(m) || hasEdit(m)).length} modules) for ${selectedPermUser.name}.`);
       if (selectedPermUser.user_id === user?.user_id) {
         refreshSession();
       }
@@ -369,7 +367,7 @@ export function UsersPermissionsModule() {
       });
       const createdId = res?.data?.user_id;
       if (createdId && userForm.password) {
-        setSessionPasswords((prev) => ({ ...prev, [createdId]: userForm.password }));
+        rememberSessionPassword(createdId, userForm.password);
       }
       toast('User created.');
       setUserOpen(false);
@@ -427,7 +425,7 @@ export function UsersPermissionsModule() {
     try {
       await api.put(`/users/${editUser.user_id}`, payload);
       if (editForm.password) {
-        setSessionPasswords((prev) => ({ ...prev, [editUser.user_id]: editForm.password }));
+        rememberSessionPassword(editUser.user_id, editForm.password);
       }
       toast(editForm.password ? 'User details and password updated.' : 'User updated.');
       setEditUser(null);
@@ -731,7 +729,7 @@ export function UsersPermissionsModule() {
                     )}
                   </h3>
                   <p className="text-[13px] text-slate-500 mt-0.5 truncate">
-                    {selectedPermUser.email} · Toggle Read or Edit access for each module below.
+                    {selectedPermUser.email} · {MODULE_PERMISSION_MATRIX.filter((m) => hasRead(m) || hasEdit(m)).length} of {MODULE_PERMISSION_MATRIX.length} modules enabled ({draftPerms.length} backend action permissions)
                   </p>
                 </div>
 
@@ -789,7 +787,7 @@ export function UsersPermissionsModule() {
                                 label={`Toggle read permission for ${mod.label}`}
                               />
                               <span className={`text-[11px] font-bold uppercase tracking-wide ${readOn ? 'text-[#1E5345]' : 'text-slate-400'}`}>
-                                {readOn ? 'ON' : 'OFF'}
+                                {readOn ? `ON (${mod.read.length})` : 'OFF'}
                               </span>
                             </div>
                           </td>
@@ -805,7 +803,7 @@ export function UsersPermissionsModule() {
                                   label={`Toggle edit permission for ${mod.label}`}
                                 />
                                 <span className={`text-[11px] font-bold uppercase tracking-wide ${editOn ? 'text-[#1E5345]' : 'text-slate-400'}`}>
-                                  {editOn ? 'ON' : 'OFF'}
+                                  {editOn ? `ON (${mod.edit.length})` : 'OFF'}
                                 </span>
                               </div>
                             )}
