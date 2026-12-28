@@ -22,6 +22,8 @@ import {
   LogOut,
   PanelLeftClose,
   PanelLeftOpen,
+  Building2,
+  ChevronRight,
 } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext.jsx';
 import { LoginPage } from './components/auth/LoginPage.jsx';
@@ -41,25 +43,55 @@ import { FinancialAdjustmentsModule } from './components/modules/FinancialAdjust
 import { ReportsAdminModule } from './components/modules/ReportsAdminModule.jsx';
 import { UsersPermissionsModule } from './components/modules/UsersPermissionsModule.jsx';
 
-const NAV_ITEMS = [
-  { id: 'dashboard', path: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, perms: ['dashboard:view'] },
-  { id: 'master-data', path: '/master-data', label: 'Master Data', icon: Database, perms: ['customers:read', 'suppliers:read', 'raw_materials:read', 'finished_goods:read'] },
-  { id: 'purchase', path: '/purchase', label: 'Purchase', icon: ShoppingCart, perms: ['purchase_orders:read', 'grn:read'] },
-  { id: 'qc', path: '/qc', label: 'Quality Control (QC)', icon: ShieldCheck, perms: ['qc:read', 'qc:inspect'] },
-  { id: 'inventory', path: '/inventory', label: 'Inventory & Stock', icon: Boxes, perms: ['inventory:view', 'roll_traceability:view'] },
-  { id: 'sales', path: '/sales', label: 'Sales & Billing', icon: FileSpreadsheet, perms: ['sales_orders:read', 'invoices:read'] },
-  { id: 'production', path: '/production', label: 'Production', icon: Factory, perms: ['work_orders:read', 'production:read', 'packaging:read'] },
-  { id: 'dispatch', path: '/dispatch', label: 'Delivery & Dispatch', icon: Truck, perms: ['dispatch:read', 'delivery:read'] },
-  { id: 'returns', path: '/returns', label: 'Returns', icon: Undo2, perms: ['returns:read'] },
-  { id: 'financial-adjustments', path: '/financial-adjustments', label: 'Financial Adjustments', icon: Scale, perms: ['financial_adjustments:read'] },
-  { id: 'reports', path: '/reports', label: 'Reports & Administration', icon: BarChart3, perms: ['reports:view', 'audit_logs:view', 'settings:manage'] },
-  { id: 'users', path: '/users', label: 'User & Permissions', icon: Users, perms: ['users:read', 'branches:manage'] },
+const NAV_GROUPS = [
+  {
+    label: 'Overview',
+    items: [
+      { id: 'dashboard', path: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, perms: ['dashboard:view'] },
+      { id: 'master-data', path: '/master-data', label: 'Master Data', icon: Database, perms: ['customers:read', 'suppliers:read', 'raw_materials:read', 'finished_goods:read'] },
+    ],
+  },
+  {
+    label: 'Operations',
+    items: [
+      { id: 'purchase', path: '/purchase', label: 'Purchase', icon: ShoppingCart, perms: ['purchase_orders:read', 'grn:read'] },
+      { id: 'qc', path: '/qc', label: 'Quality Control (QC)', icon: ShieldCheck, perms: ['qc:read', 'qc:inspect'] },
+      { id: 'inventory', path: '/inventory', label: 'Inventory & Stock', icon: Boxes, perms: ['inventory:view', 'roll_traceability:view'] },
+      { id: 'production', path: '/production', label: 'Production', icon: Factory, perms: ['work_orders:read', 'production:read', 'packaging:read'] },
+    ],
+  },
+  {
+    label: 'Sales & Finance',
+    items: [
+      { id: 'sales', path: '/sales', label: 'Sales & Billing', icon: FileSpreadsheet, perms: ['sales_orders:read', 'invoices:read'] },
+      { id: 'dispatch', path: '/dispatch', label: 'Delivery & Dispatch', icon: Truck, perms: ['dispatch:read', 'delivery:read'] },
+      { id: 'returns', path: '/returns', label: 'Returns', icon: Undo2, perms: ['returns:read'] },
+      { id: 'financial-adjustments', path: '/financial-adjustments', label: 'Financial Adjustments', icon: Scale, perms: ['financial_adjustments:read'] },
+    ],
+  },
+  {
+    label: 'Administration',
+    items: [
+      { id: 'reports', path: '/reports', label: 'Reports & Administration', icon: BarChart3, perms: ['reports:view', 'audit_logs:view', 'settings:manage'] },
+      { id: 'users', path: '/users', label: 'User & Permissions', icon: Users, perms: ['users:read', 'branches:manage'] },
+    ],
+  },
 ];
+
+const NAV_ITEMS = NAV_GROUPS.flatMap((g) => g.items);
 
 const resolvePageFromUrl = () => {
   const clean = window.location.pathname.replace(/\/+$/, '') || '/dashboard';
   const found = NAV_ITEMS.find((n) => n.path === clean);
   return found ? found.id : 'dashboard';
+};
+
+const getInitials = (name) => {
+  if (!name) return 'U';
+  const parts = String(name).trim().split(/\s+/);
+  return parts.length >= 2
+    ? (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
+    : parts[0].slice(0, 2).toUpperCase();
 };
 
 function ErpShell() {
@@ -106,7 +138,14 @@ function ErpShell() {
     window.scrollTo({ top: 0 });
   };
 
-  const visibleNav = useMemo(() => NAV_ITEMS.filter((item) => canAny(item.perms)), [canAny]);
+  const visibleGroups = useMemo(
+    () =>
+      NAV_GROUPS.map((group) => ({
+        ...group,
+        items: group.items.filter((item) => canAny(item.perms)),
+      })).filter((group) => group.items.length > 0),
+    [canAny]
+  );
 
   const navigate = (id) => {
     const target = NAV_ITEMS.find((n) => n.id === id) || NAV_ITEMS[0];
@@ -117,7 +156,12 @@ function ErpShell() {
   };
 
   if (loading) {
-    return <div className="min-h-screen flex items-center justify-center bg-[#F4F6F8] text-sm text-slate-600">Loading PaperFlow ERP...</div>;
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-[#F3F6F5] text-slate-600">
+        <BrandMark size={40} />
+        <p className="text-[15px] font-semibold text-[#174236]">Loading PaperFlow ERP...</p>
+      </div>
+    );
   }
 
   if (!user) {
@@ -138,6 +182,7 @@ function ErpShell() {
   }
 
   const currentNav = NAV_ITEMS.find((n) => n.id === activePage) || NAV_ITEMS[0];
+  const currentGroup = NAV_GROUPS.find((g) => g.items.some((i) => i.id === currentNav.id));
 
   const renderPage = () => {
     switch (activePage) {
@@ -157,100 +202,212 @@ function ErpShell() {
     }
   };
 
+  const expanded = !collapsed || mobileOpen;
+
   return (
-    <div className="min-h-screen flex bg-[#F4F6F8] text-[#0F1E36]">
+    <div className="min-h-screen w-full flex bg-[#F3F6F5] text-[#0F1E36] overflow-x-clip">
       {mobileOpen && (
-        <div className="fixed inset-0 z-30 bg-[#0F1E36]/40 lg:hidden" onClick={() => setMobileOpen(false)} />
+        <div className="fixed inset-0 z-30 bg-[#0F1E36]/45 backdrop-blur-[1px] lg:hidden" onClick={() => setMobileOpen(false)} />
       )}
 
+      {/* Sidebar */}
       <aside
-        className={`fixed lg:sticky top-0 left-0 z-40 h-screen bg-white border-r border-[#E2E7EE] flex flex-col transition-all duration-200 ${
-          collapsed ? 'lg:w-[74px]' : 'lg:w-[264px]'
-        } ${mobileOpen ? 'translate-x-0 w-[268px]' : '-translate-x-full lg:translate-x-0'}`}
+        className={`fixed lg:sticky top-0 left-0 z-40 h-screen bg-white border-r border-[#DCE5E1] flex flex-col shrink-0 transition-all duration-200 shadow-[1px_0_12px_rgba(15,30,54,0.03)] ${
+          collapsed ? 'lg:w-[80px]' : 'lg:w-[278px]'
+        } ${mobileOpen ? 'translate-x-0 w-[280px]' : '-translate-x-full lg:translate-x-0'}`}
       >
-        <div className="h-[64px] border-b border-[#E2E7EE] flex items-center justify-between px-4 shrink-0">
-          <button type="button" onClick={() => navigate('dashboard')} className={`flex items-center gap-2.5 cursor-pointer ${collapsed && !mobileOpen ? 'mx-auto' : ''}`}>
-            <BrandMark size={30} />
-            {(!collapsed || mobileOpen) && <span className="text-[16px] font-bold text-[#0F1E36] truncate">PaperFlow ERP</span>}
+        {/* Brand */}
+        <div className="h-[72px] border-b border-[#E6ECE9] flex items-center justify-between px-4 shrink-0">
+          <button
+            type="button"
+            onClick={() => navigate('dashboard')}
+            className={`flex items-center gap-3 cursor-pointer min-w-0 ${!expanded ? 'mx-auto' : ''}`}
+          >
+            <BrandMark size={36} />
+            {expanded && (
+              <div className="text-left min-w-0">
+                <p className="text-[18px] font-extrabold text-[#0F1E36] leading-tight tracking-tight truncate">
+                  PaperFlow ERP
+                </p>
+                <p className="text-[10.5px] font-bold tracking-[0.12em] text-[#2F6F5E] uppercase leading-tight mt-0.5">
+                  Manufacturing
+                </p>
+              </div>
+            )}
           </button>
-          <button type="button" onClick={() => setMobileOpen(false)} className="lg:hidden p-1.5 rounded text-slate-500 hover:bg-slate-100 cursor-pointer">
+          <button
+            type="button"
+            onClick={() => setMobileOpen(false)}
+            className="lg:hidden p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
+            aria-label="Close navigation"
+          >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <nav className="flex-1 overflow-y-auto px-2.5 py-3 space-y-1" aria-label="Main navigation">
-          {visibleNav.map((item) => {
-            const Icon = item.icon;
-            const isActive = activePage === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => navigate(item.id)}
-                title={collapsed ? item.label : undefined}
-                className={`w-full flex items-center rounded-lg transition-colors cursor-pointer ${
-                  collapsed && !mobileOpen ? 'justify-center p-2.5' : 'gap-3 px-3 py-2 text-left'
-                } ${
-                  isActive
-                    ? 'bg-[#EEF5F2] text-[#174236] border border-[#CFE2DA]'
-                    : 'text-slate-700 hover:bg-[#F5F7FA] hover:text-[#0F1E36] border border-transparent'
-                }`}
-              >
-                <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-[#2F6F5E]' : 'text-slate-400'}`} />
-                {(!collapsed || mobileOpen) && <span className="text-[13.5px] font-medium truncate">{item.label}</span>}
-              </button>
-            );
-          })}
+        {/* Grouped Navigation */}
+        <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5" aria-label="Main navigation">
+          {visibleGroups.map((group) => (
+            <div key={group.label}>
+              {expanded && (
+                <p className="px-3 mb-2 text-[11px] font-bold uppercase tracking-[0.1em] text-slate-400">
+                  {group.label}
+                </p>
+              )}
+              <div className="space-y-1">
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = activePage === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => navigate(item.id)}
+                      title={!expanded ? item.label : undefined}
+                      className={`group w-full flex items-center rounded-xl transition-all duration-150 cursor-pointer ${
+                        !expanded ? 'justify-center p-3' : 'gap-3 px-3.5 py-2.5 text-left'
+                      } ${
+                        isActive
+                          ? 'bg-gradient-to-r from-[#174236] via-[#21594A] to-[#2F6F5E] text-white shadow-[0_6px_16px_-6px_rgba(23,66,54,0.55)]'
+                          : 'text-[#334155] hover:bg-[#EFF5F2] hover:text-[#174236]'
+                      }`}
+                    >
+                      <Icon
+                        className={`w-[19px] h-[19px] shrink-0 transition-colors ${
+                          isActive ? 'text-[#AEE6D2]' : 'text-slate-400 group-hover:text-[#2F6F5E]'
+                        }`}
+                      />
+                      {expanded && (
+                        <span className={`text-[14.5px] truncate ${isActive ? 'font-bold' : 'font-medium'}`}>
+                          {item.label}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
         </nav>
 
-        <div className="border-t border-[#E2E7EE] p-3 hidden lg:flex items-center justify-between gap-2 shrink-0">
-          {!collapsed && <p className="text-xs font-medium text-slate-600 truncate pl-1">{tenant?.business_name}</p>}
-          <button
-            type="button"
-            onClick={() => setCollapsed((c) => !c)}
-            className="p-1.5 rounded text-slate-500 hover:bg-slate-100 cursor-pointer mx-auto lg:mx-0"
-            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          >
-            {collapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
-          </button>
+        {/* Tenant & Collapse Footer */}
+        <div className="border-t border-[#E6ECE9] p-3 bg-[#F9FBFA] shrink-0">
+          <div className={`flex items-center gap-2.5 ${!expanded ? 'justify-center' : 'justify-between'}`}>
+            {expanded && (
+              <div className="flex items-center gap-2.5 min-w-0 pl-1">
+                <div className="w-8 h-8 rounded-lg bg-[#E6F1EC] text-[#1E5345] border border-[#CFE2DA] flex items-center justify-center shrink-0">
+                  <Building2 className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[13.5px] font-bold text-[#0F1E36] truncate leading-tight">
+                    {tenant?.business_name || 'Workspace'}
+                  </p>
+                  <p className="text-[11.5px] text-slate-500 truncate leading-tight mt-0.5">
+                    {tenant?.tenant_id || 'Active Tenant'}
+                  </p>
+                </div>
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => setCollapsed((c) => !c)}
+              className="hidden lg:inline-flex p-2 rounded-lg text-slate-500 hover:text-[#174236] hover:bg-[#E8F1ED] cursor-pointer shrink-0 transition-colors"
+              aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            >
+              {collapsed ? <PanelLeftOpen className="w-[18px] h-[18px]" /> : <PanelLeftClose className="w-[18px] h-[18px]" />}
+            </button>
+          </div>
         </div>
       </aside>
 
-      <div className="flex-1 flex flex-col min-w-0">
-        <header className="sticky top-0 z-20 h-[64px] bg-white/95 backdrop-blur-xs border-b border-[#E2E7EE] px-4 sm:px-6 flex items-center justify-between gap-4">
+      {/* Content Area */}
+      <div className="flex-1 flex flex-col min-w-0 w-full">
+        {/* Topbar */}
+        <header className="sticky top-0 z-20 h-[72px] w-full bg-white/95 backdrop-blur-md border-b border-[#DCE5E1] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <button type="button" onClick={() => setMobileOpen(true)} className="lg:hidden p-2 -ml-2 rounded text-slate-600 hover:bg-slate-100 cursor-pointer">
+            <button
+              type="button"
+              onClick={() => setMobileOpen(true)}
+              className="lg:hidden p-2 -ml-1 rounded-lg text-slate-600 hover:bg-[#EFF5F2] cursor-pointer shrink-0"
+              aria-label="Open navigation"
+            >
               <Menu className="w-5 h-5" />
             </button>
-            <span className="font-semibold text-[#0F1E36] truncate">{currentNav.label}</span>
+            <div className="min-w-0 flex items-center gap-2">
+              {currentGroup && (
+                <span className="hidden md:inline-flex items-center gap-1.5 text-[13.5px] font-medium text-slate-400 shrink-0">
+                  {currentGroup.label}
+                  <ChevronRight className="w-4 h-4 text-slate-300" />
+                </span>
+              )}
+              <span className="text-[17px] sm:text-[18.5px] font-extrabold text-[#0F1E36] truncate tracking-tight">
+                {currentNav.label}
+              </span>
+            </div>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
             {branches.length > 0 && (
-              <select
-                value={activeBranchId}
-                onChange={(e) => setActiveBranchId(e.target.value)}
-                className="text-xs bg-[#F4F6F8] border border-[#E2E7EE] rounded-md px-2.5 py-1.5 text-[#0F1E36]"
-              >
-                {branches.map((b) => (
-                  <option key={b.branch_id} value={b.branch_id}>{b.branch_name}</option>
-                ))}
-              </select>
+              <div className="hidden sm:flex items-center gap-2 bg-[#F4F8F6] border border-[#D4E0DA] rounded-lg px-3 py-1.5">
+                <Building2 className="w-4 h-4 text-[#2F6F5E] shrink-0" />
+                <select
+                  value={activeBranchId}
+                  onChange={(e) => setActiveBranchId(e.target.value)}
+                  className="text-[13.5px] font-semibold bg-transparent text-[#0F1E36] focus:outline-none cursor-pointer max-w-[200px]"
+                  aria-label="Active Branch"
+                >
+                  {branches.map((b) => (
+                    <option key={b.branch_id} value={b.branch_id}>{b.branch_name}</option>
+                  ))}
+                </select>
+              </div>
             )}
-            <span className="hidden sm:inline text-xs text-slate-600">{user.name}</span>
+
+            <div className="hidden md:flex items-center gap-2.5 pl-1 pr-2 py-1 rounded-lg">
+              <div className="w-9 h-9 rounded-full bg-gradient-to-br from-[#174236] to-[#2F6F5E] text-white text-[13px] font-bold flex items-center justify-center shrink-0 shadow-xs">
+                {getInitials(user.name)}
+              </div>
+              <div className="hidden xl:block text-left leading-tight">
+                <p className="text-[13.5px] font-bold text-[#0F1E36] max-w-[160px] truncate">{user.name}</p>
+                <p className="text-[11.5px] text-slate-500 max-w-[160px] truncate">{user.email}</p>
+              </div>
+            </div>
+
             <button
               type="button"
               onClick={logout}
-              className="flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-red-600 px-2.5 py-1.5 rounded hover:bg-red-50 cursor-pointer"
+              className="inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-slate-600 hover:text-red-700 bg-white hover:bg-red-50 border border-[#DCE5E1] hover:border-red-200 px-3.5 py-2 rounded-lg transition-colors cursor-pointer shrink-0"
             >
-              <LogOut className="w-3.5 h-3.5" /> Logout
+              <LogOut className="w-4 h-4 shrink-0" />
+              <span className="hidden sm:inline">Logout</span>
             </button>
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 max-w-[1400px] w-full mx-auto">
+        {/* Main Viewport */}
+        <main className="flex-1 w-full min-w-0 p-4 sm:p-6 lg:p-7 max-w-[1480px] mx-auto">
           {renderPage()}
         </main>
+
+        {/* Constant Application Footer */}
+        <footer className="w-full border-t border-[#E3EBE7] bg-white/80 px-4 sm:px-6 lg:px-8 py-4 mt-auto print-hide">
+          <div className="max-w-[1480px] mx-auto flex flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-2.5 text-[13px] text-slate-500 text-center">
+            <span>© 2026 PaperFlow ERP. All Rights Reserved.</span>
+            <span className="hidden sm:inline text-slate-300">•</span>
+            <span>
+              Designed &amp; Developed by{' '}
+              <a
+                href={import.meta.env.VITE_COMPANY_WEBSITE_URL || 'https://requinsolutions.com/'}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold text-[#174236] hover:text-[#2F6F5E] underline decoration-[#9EC4B4] underline-offset-2 transition-colors"
+              >
+                Requin Solutions Pvt. Ltd.
+              </a>
+            </span>
+          </div>
+        </footer>
       </div>
 
       <ToastStack toasts={toasts} onDismiss={dismissToast} />

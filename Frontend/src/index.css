@@ -10,25 +10,29 @@
   --color-navy-700: #233B5E;
   --color-navy-600: #334E73;
 
+  --color-sage-800: #174236;
   --color-sage-700: #1E4E41;
   --color-sage-600: #2F6F5E;
   --color-sage-500: #3D8370;
   --color-sage-100: #E6F0EC;
   --color-sage-50: #F2F7F5;
 
-  --color-canvas: #F4F6F8;
+  --color-canvas: #F3F6F5;
   --color-surface: #FFFFFF;
-  --color-border-subtle: #E2E7EE;
+  --color-border-subtle: #DCE5E1;
 }
 
 @layer base {
   html, body {
     font-family: var(--font-sans);
-    font-size: 15px;
+    font-size: 15.5px;
     line-height: 1.5;
-    background-color: #F4F6F8;
+    background-color: #F3F6F5;
     color: #0F1E36;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-x: hidden;
   }
 
   .tabular-nums {
@@ -44,21 +48,21 @@
     background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    background: #CBD5E1;
-    border-radius: 4px;
+    background: #C4D0CB;
+    border-radius: 9999px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: #94A3B8;
+    background: #94A8A0;
   }
 }
 
 /* Smooth fade-in for modals and panels */
 @keyframes pfFadeIn {
-  from { opacity: 0; transform: translateY(4px); }
+  from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: translateY(0); }
 }
 .animate-pf-in {
-  animation: pfFadeIn 160ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: pfFadeIn 200ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 /* Dedicated A4 Print Styling for GST Tax Invoice */
