@@ -5,6 +5,7 @@ import { z } from 'zod';
 
 const posNum = z.coerce.number().positive('Must be greater than 0');
 const nonNegNum = z.coerce.number().min(0, 'Must be 0 or greater');
+const tenDigitPhone = z.string().trim().regex(/^\d{10}$/, 'Phone number must be exactly 10 digits.');
 
 // Customers
 export const createCustomerSchema = {
@@ -13,7 +14,7 @@ export const createCustomerSchema = {
     customer_type: z.enum(['WHOLESALER', 'RETAILER', 'DISTRIBUTOR', 'CORPORATE', 'WALK_IN']).optional(),
     GSTIN: z.string().trim().max(20).optional(),
     PAN: z.string().trim().max(15).optional(),
-    phone: z.string().trim().min(7).max(20),
+    phone: tenDigitPhone,
     email: z.string().trim().email().or(z.literal('')).optional(),
     address: z.string().trim().max(300).optional(),
   }),
@@ -34,7 +35,7 @@ export const createSupplierSchema = {
     supplier_type: z.enum(['MANUFACTURER', 'DISTRIBUTOR', 'TRADER', 'MILL', 'OTHER']).optional(),
     GSTIN: z.string().trim().max(20).optional(),
     PAN: z.string().trim().max(15).optional(),
-    phone: z.string().trim().min(7).max(20),
+    phone: tenDigitPhone,
     email: z.string().trim().email().or(z.literal('')).optional(),
     address: z.string().trim().max(300).optional(),
   }),
@@ -375,7 +376,7 @@ export const createDispatchSchema = {
     customer_id: z.string().trim().min(1),
     vehicle_number: z.string().trim().min(2).max(30),
     driver_name: z.string().trim().min(2).max(120),
-    driver_phone: z.string().trim().min(7).max(20),
+    driver_phone: tenDigitPhone,
     dispatch_date: z.string().optional(),
     status: z.enum(['SCHEDULED', 'DISPATCHED']).optional(),
     invoice_references_embedded: z
@@ -391,7 +392,7 @@ export const createDeliverySchema = {
     delivery_date: z.string().optional(),
     delivery_address: z.string().trim().min(3).max(300),
     receiver_name: z.string().trim().min(2).max(120),
-    receiver_phone: z.string().trim().min(7).max(20),
+    receiver_phone: tenDigitPhone,
     delivery_status: z.enum(['PENDING', 'IN_TRANSIT', 'PARTIALLY_DELIVERED', 'DELIVERED', 'FAILED']).optional(),
     remarks: z.string().trim().max(500).optional(),
   }),

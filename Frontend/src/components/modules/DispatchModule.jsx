@@ -5,7 +5,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Plus, RefreshCw } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { Button, Field, inputClass, Modal, PageHeader, SectionTabs, selectClass, StatusText } from '../ui/Primitives.jsx';
+import { Button, Field, inputClass, Modal, PageHeader, sanitizePhone, SectionTabs, selectClass, StatusText } from '../ui/Primitives.jsx';
 import { extractItems, LiveTable } from '../ui/LiveTable.jsx';
 import { formatDate } from '../../utils/calculations.js';
 
@@ -144,7 +144,7 @@ export function DispatchModule() {
           <Field label="Customer" required><select className={selectClass} required value={dspForm.customer_id} onChange={(e) => setDspForm({ ...dspForm, customer_id: e.target.value })}>{customers.map((c) => <option key={c.customer_id} value={c.customer_id}>{c.customer_name}</option>)}</select></Field>
           <Field label="Vehicle Number" required><input className={inputClass} required value={dspForm.vehicle_number} onChange={(e) => setDspForm({ ...dspForm, vehicle_number: e.target.value })} /></Field>
           <Field label="Driver Name" required><input className={inputClass} required value={dspForm.driver_name} onChange={(e) => setDspForm({ ...dspForm, driver_name: e.target.value })} /></Field>
-          <Field label="Driver Phone" required><input className={inputClass} required value={dspForm.driver_phone} onChange={(e) => setDspForm({ ...dspForm, driver_phone: e.target.value })} /></Field>
+          <Field label="Driver Phone" required hint="10 digits only"><input type="tel" inputMode="numeric" maxLength={10} pattern="[0-9]{10}" title="Enter a valid 10-digit phone number" placeholder="9876543210" className={inputClass} required value={dspForm.driver_phone} onChange={(e) => setDspForm({ ...dspForm, driver_phone: sanitizePhone(e.target.value) })} /></Field>
           <Field label="Invoice (optional)"><select className={selectClass} value={dspForm.invoice_id} onChange={(e) => setDspForm({ ...dspForm, invoice_id: e.target.value })}><option value="">None</option>{invoices.map((i) => <option key={i.invoice_id} value={i.invoice_id}>{i.invoice_number}</option>)}</select></Field>
           <div className="flex justify-end gap-2 pt-2"><Button variant="secondary" type="button" onClick={() => setDspOpen(false)}>Cancel</Button><Button variant="primary" type="submit">Create Dispatch</Button></div>
         </form>
@@ -154,7 +154,7 @@ export function DispatchModule() {
         <form onSubmit={createDelivery} className="space-y-3">
           <Field label="Dispatch" required><select className={selectClass} required value={delForm.dispatch_id} onChange={(e) => setDelForm({ ...delForm, dispatch_id: e.target.value })}>{dispatches.map((d) => <option key={d.dispatch_id} value={d.dispatch_id}>{d.dispatch_number} ({d.vehicle_number})</option>)}</select></Field>
           <Field label="Receiver Name" required><input className={inputClass} required value={delForm.receiver_name} onChange={(e) => setDelForm({ ...delForm, receiver_name: e.target.value })} /></Field>
-          <Field label="Receiver Phone" required><input className={inputClass} required value={delForm.receiver_phone} onChange={(e) => setDelForm({ ...delForm, receiver_phone: e.target.value })} /></Field>
+          <Field label="Receiver Phone" required hint="10 digits only"><input type="tel" inputMode="numeric" maxLength={10} pattern="[0-9]{10}" title="Enter a valid 10-digit phone number" placeholder="9876543210" className={inputClass} required value={delForm.receiver_phone} onChange={(e) => setDelForm({ ...delForm, receiver_phone: sanitizePhone(e.target.value) })} /></Field>
           <Field label="Delivery Address" required><input className={inputClass} required value={delForm.delivery_address} onChange={(e) => setDelForm({ ...delForm, delivery_address: e.target.value })} /></Field>
           <Field label="Status"><select className={selectClass} value={delForm.delivery_status} onChange={(e) => setDelForm({ ...delForm, delivery_status: e.target.value })}><option>PENDING</option><option>IN_TRANSIT</option><option>PARTIALLY_DELIVERED</option><option>DELIVERED</option><option>FAILED</option></select></Field>
           <div className="flex justify-end gap-2 pt-2"><Button variant="secondary" type="button" onClick={() => setDelOpen(false)}>Cancel</Button><Button variant="primary" type="submit">Save Delivery</Button></div>

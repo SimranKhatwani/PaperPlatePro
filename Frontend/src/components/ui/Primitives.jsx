@@ -1,5 +1,5 @@
-import React from 'react';
-import { X, AlertTriangle, CheckCircle2, Info, XCircle } from 'lucide-react';
+import React, { useState } from 'react';
+import { X, AlertTriangle, CheckCircle2, Info, XCircle, Eye, EyeOff } from 'lucide-react';
 
 // Primary Brand Emblem SVG (used in sidebar, login, landing & invoice preview)
 export function BrandMark({ size = 32 }) {
@@ -251,6 +251,32 @@ export const inputClass =
   'w-full px-3.5 py-2.5 text-[14.5px] bg-white border border-[#CED9D4] rounded-lg text-[#0F1E36] placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2F6F5E]/25 focus:border-[#2F6F5E] transition-colors disabled:bg-slate-50 disabled:text-slate-500';
 
 export const selectClass = `${inputClass} cursor-pointer`;
+
+// Shared 10-digit phone sanitizer helper for all forms across the app
+export const sanitizePhone = (value) => String(value || '').replace(/\D/g, '').slice(0, 10);
+
+// Reusable Password input with show/hide eye toggle
+export function PasswordInput({ className = '', ...props }) {
+  const [visible, setVisible] = useState(false);
+  return (
+    <div className="relative">
+      <input
+        {...props}
+        type={visible ? 'text' : 'password'}
+        className={`${inputClass} pr-11 ${className}`}
+      />
+      <button
+        type="button"
+        onClick={() => setVisible((v) => !v)}
+        aria-label={visible ? 'Hide password' : 'Show password'}
+        title={visible ? 'Hide password' : 'Show password'}
+        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-400 hover:text-[#174236] hover:bg-[#EFF5F2] transition-colors cursor-pointer"
+      >
+        {visible ? <EyeOff className="w-4.5 h-4.5" /> : <Eye className="w-4.5 h-4.5" />}
+      </button>
+    </div>
+  );
+}
 
 // Global Confirm Dialog
 export function ConfirmDialog({ state }) {

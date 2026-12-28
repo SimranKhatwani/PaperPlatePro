@@ -13,7 +13,6 @@ const roleAssignmentSchema = new mongoose.Schema(
     role_name: {
       type: String,
       required: true,
-      enum: SYSTEM_ROLE_NAMES,
       uppercase: true,
       trim: true,
     },
@@ -62,6 +61,16 @@ const userSchema = new mongoose.Schema(
       required: true,
       trim: true,
       lowercase: true,
+    },
+    phone: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    address: {
+      type: String,
+      trim: true,
+      default: '',
     },
     password_hash: {
       type: String,

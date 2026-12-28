@@ -10,22 +10,32 @@ import { ApiError } from '../utils/ApiError.js';
 import { generateId } from '../utils/generateId.js';
 
 const normalizeRoleAssignment = async (tenantId, input) => {
-  const roleDef = ROLE_DEFINITIONS[input.role_name];
-  if (!roleDef) {
-    throw new ApiError(400, `Unsupported role: ${input.role_name}`);
+  const normalizedRoleName = String(input.role_name || '')
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, '_');
+
+  if (!normalizedRoleName || normalizedRoleName.length < 2) {
+    throw new ApiError(400, 'Role name must be at least 2 characters.');
   }
+
+  const roleDef = ROLE_DEFINITIONS[normalizedRoleName] || {
+    role_id: `ROLE_CUSTOM_${normalizedRoleName.replace(/[^A-Z0-9_]/g, '')}`,
+    role_name: normalizedRoleName,
+    default_branch_scope: 'ASSIGNED',
+  };
 
   let branchScope = input.branch_scope || roleDef.default_branch_scope;
   let branchId = input.branch_id ?? null;
 
-  if (input.role_name === ROLES.TENANT_ADMIN) {
+  if (roleDef.role_name === ROLES.TENANT_ADMIN) {
     branchScope = 'ALL';
     branchId = null;
   } else if (branchScope === 'ASSIGNED') {
     if (!branchId) {
       throw new ApiError(
         400,
-        `branch_id is required when assigning role ${input.role_name} with ASSIGNED branch scope.`
+        `branch_id is required when assigning role ${roleDef.role_name} with ASSIGNED branch scope.`
       );
     }
 
@@ -76,6 +86,8 @@ export const createUserService = async (tenantId, payload) => {
     tenant_id: tenantId,
     name: payload.name.trim(),
     email: normalizedEmail,
+    phone: (payload.phone || '').trim(),
+    address: (payload.address || '').trim(),
     password_hash: passwordHash,
     status: payload.status || 'ACTIVE',
     role_assignments_embedded: normalizedAssignments,
@@ -124,6 +136,14 @@ export const updateUserService = async (tenantId, userId, payload) => {
 
   if (payload.name !== undefined) {
     user.name = payload.name.trim();
+  }
+
+  if (payload.phone !== undefined) {
+    user.phone = String(payload.phone).trim();
+  }
+
+  if (payload.address !== undefined) {
+    user.address = String(payload.address).trim();
   }
 
   if (payload.email !== undefined) {

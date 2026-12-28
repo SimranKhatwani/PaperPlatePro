@@ -5,7 +5,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { RefreshCw, Save } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { Button, Field, inputClass, PageHeader, SectionTabs, selectClass } from '../ui/Primitives.jsx';
+import { Button, Field, inputClass, PageHeader, sanitizePhone, SectionTabs, selectClass } from '../ui/Primitives.jsx';
 import { extractItems, LiveTable } from '../ui/LiveTable.jsx';
 import { formatDate } from '../../utils/calculations.js';
 
@@ -108,7 +108,7 @@ export function ReportsAdminModule() {
       {tab === 'settings' && (
         <form onSubmit={saveSettings} className="bg-white border border-[#E2E7EE] rounded-lg p-5 max-w-xl space-y-4">
           <Field label="Business Name" required><input className={inputClass} required value={tenantForm.business_name} onChange={(e) => setTenantForm({ ...tenantForm, business_name: e.target.value })} /></Field>
-          <Field label="Phone" required><input className={inputClass} required value={tenantForm.phone} onChange={(e) => setTenantForm({ ...tenantForm, phone: e.target.value })} /></Field>
+          <Field label="Phone" required hint="10 digits only"><input type="tel" inputMode="numeric" maxLength={10} pattern="[0-9]{10}" title="Enter a valid 10-digit phone number" placeholder="9876543210" className={inputClass} required value={tenantForm.phone} onChange={(e) => setTenantForm({ ...tenantForm, phone: sanitizePhone(e.target.value) })} /></Field>
           <Field label="GSTIN"><input className={inputClass} value={tenantForm.GSTIN} onChange={(e) => setTenantForm({ ...tenantForm, GSTIN: e.target.value })} /></Field>
           <Field label="PAN"><input className={inputClass} value={tenantForm.PAN} onChange={(e) => setTenantForm({ ...tenantForm, PAN: e.target.value })} /></Field>
           {can('settings:manage') && (

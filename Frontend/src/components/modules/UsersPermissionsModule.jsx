@@ -6,7 +6,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Plus, RefreshCw } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { Button, Field, inputClass, Modal, PageHeader, SectionTabs, selectClass, StatusText } from '../ui/Primitives.jsx';
+import { Button, Field, inputClass, Modal, PageHeader, PasswordInput, sanitizePhone, SectionTabs, selectClass, StatusText } from '../ui/Primitives.jsx';
 import { extractItems, LiveTable } from '../ui/LiveTable.jsx';
 
 const SYSTEM_ROLES = [
@@ -22,7 +22,7 @@ export function UsersPermissionsModule() {
   const [error, setError] = useState('');
 
   const [userOpen, setUserOpen] = useState(false);
-  const [userForm, setUserForm] = useState({ name: '', email: '', password: '', role_name: 'STAFF', branch_id: '' });
+  const [userForm, setUserForm] = useState({ name: '', email: '', phone: '', address: '', password: '', role_name: 'STAFF', branch_id: '' });
 
   const [branchOpen, setBranchOpen] = useState(false);
   const [branchForm, setBranchForm] = useState({ branch_name: '', address: '', GSTIN: '' });
@@ -50,15 +50,27 @@ export function UsersPermissionsModule() {
 
   const createUser = async (e) => {
     e.preventDefault();
+    const cleanPhone = sanitizePhone(userForm.phone);
+    if (cleanPhone && cleanPhone.length !== 10) {
+      toast('Phone number must be exactly 10 digits.', 'error');
+      return;
+    }
+    const cleanRole = String(userForm.role_name || '').trim().toUpperCase().replace(/\s+/g, '_');
+    if (cleanRole.length < 2) {
+      toast('Please select or enter a valid role name.', 'error');
+      return;
+    }
     try {
       await api.post('/users', {
-        name: userForm.name,
-        email: userForm.email,
+        name: userForm.name.trim(),
+        email: userForm.email.trim(),
+        phone: cleanPhone,
+        address: userForm.address.trim(),
         password: userForm.password,
         role_assignments_embedded: [{
-          role_name: userForm.role_name,
-          branch_scope: userForm.role_name === 'TENANT_ADMIN' ? 'ALL' : 'ASSIGNED',
-          branch_id: userForm.role_name === 'TENANT_ADMIN' ? null : userForm.branch_id,
+          role_name: cleanRole,
+          branch_scope: cleanRole === 'TENANT_ADMIN' ? 'ALL' : 'ASSIGNED',
+          branch_id: cleanRole === 'TENANT_ADMIN' ? null : userForm.branch_id,
           assigned_permissions: [],
         }],
       });
@@ -85,11 +97,16 @@ export function UsersPermissionsModule() {
 
   const assignRole = async (e) => {
     e.preventDefault();
+    const cleanRole = String(roleForm.role_name || '').trim().toUpperCase().replace(/\s+/g, '_');
+    if (cleanRole.length < 2) {
+      toast('Please select or enter a valid role name.', 'error');
+      return;
+    }
     try {
       await api.post(`/users/${roleModal.user_id}/assign-role`, {
-        role_name: roleForm.role_name,
-        branch_scope: roleForm.role_name === 'TENANT_ADMIN' ? 'ALL' : roleForm.branch_scope,
-        branch_id: roleForm.role_name === 'TENANT_ADMIN' || roleForm.branch_scope === 'ALL' ? null : roleForm.branch_id,
+        role_name: cleanRole,
+        branch_scope: cleanRole === 'TENANT_ADMIN' ? 'ALL' : roleForm.branch_scope,
+        branch_id: cleanRole === 'TENANT_ADMIN' || roleForm.branch_scope === 'ALL' ? null : roleForm.branch_id,
       });
       toast('Role assigned.');
       setRoleModal(null);
@@ -130,8 +147,9 @@ export function UsersPermissionsModule() {
     { key: 'user_id', label: 'User ID' },
     { key: 'name', label: 'Name' },
     { key: 'email', label: 'Email' },
+    { key: 'phone', label: 'Phone', render: (r) => r.phone || '—' },
     { key: 'roles', label: 'Embedded Roles', render: (r) => (r.role_assignments_embedded || []).map((x) => x.role_name).join(', ') || '—' },
-    { key: 'status', label: 'Status', render: (r) => <StatusText value={r.status} /> },
+    { key: 'status', label: 'Status', render: (r) => <StatusText status={r.status} /> },
     {
       key: 'actions',
       label: 'Actions',
@@ -161,7 +179,7 @@ export function UsersPermissionsModule() {
         actions={
           <div className="flex gap-2">
             {tab !== 'roles' && <Button variant="secondary" size="sm" onClick={load}><RefreshCw className="w-3.5 h-3.5" /> Refresh</Button>}
-            {tab === 'users' && can('users:create') && <Button variant="primary" size="sm" onClick={() => { setUserForm({ name: '', email: '', password: '', role_name: 'STAFF', branch_id: branches[0]?.branch_id || '' }); setUserOpen(true); }}><Plus className="w-3.5 h-3.5" /> Add User</Button>}
+            {tab === 'users' && can('users:create') && <Button variant="primary" size="sm" onClick={() => { setUserForm({ name: '', email: '', phone: '', address: '', password: '', role_name: 'STAFF', branch_id: branches[0]?.branch_id || '' }); setUserOpen(true); }}><Plus className="w-3.5 h-3.5" /> Add User</Button>}
             {tab === 'branches' && can('branches:manage') && <Button variant="primary" size="sm" onClick={() => { setBranchForm({ branch_name: '', address: '', GSTIN: '' }); setBranchOpen(true); }}><Plus className="w-3.5 h-3.5" /> Add Branch</Button>}
           </div>
         }
@@ -193,23 +211,85 @@ export function UsersPermissionsModule() {
         </div>
       )}
 
-      <Modal open={userOpen} onClose={() => setUserOpen(false)} title="Create User">
-        <form onSubmit={createUser} className="space-y-3">
-          <Field label="Name" required><input className={inputClass} required value={userForm.name} onChange={(e) => setUserForm({ ...userForm, name: e.target.value })} /></Field>
-          <Field label="Email" required><input type="email" className={inputClass} required value={userForm.email} onChange={(e) => setUserForm({ ...userForm, email: e.target.value })} /></Field>
-          <Field label="Password (min 8 chars)" required><input type="password" className={inputClass} required minLength={8} value={userForm.password} onChange={(e) => setUserForm({ ...userForm, password: e.target.value })} /></Field>
-          <Field label="Role"><select className={selectClass} value={userForm.role_name} onChange={(e) => setUserForm({ ...userForm, role_name: e.target.value })}>{SYSTEM_ROLES.map((r) => <option key={r}>{r}</option>)}</select></Field>
-          {userForm.role_name !== 'TENANT_ADMIN' && (
-            <Field label="Branch" required><select className={selectClass} required value={userForm.branch_id} onChange={(e) => setUserForm({ ...userForm, branch_id: e.target.value })}>{branches.map((b) => <option key={b.branch_id} value={b.branch_id}>{b.branch_name}</option>)}</select></Field>
+      <Modal open={userOpen} onClose={() => setUserOpen(false)} title="Create User" subtitle="Add a team member with contact details, role, and branch access.">
+        <form onSubmit={createUser} className="space-y-3.5" autoComplete="off">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <Field label="Name" required>
+              <input className={inputClass} required placeholder="Full name" value={userForm.name} onChange={(e) => setUserForm({ ...userForm, name: e.target.value })} />
+            </Field>
+            <Field label="Phone Number" hint="10 digits only">
+              <input
+                type="tel"
+                inputMode="numeric"
+                maxLength={10}
+                pattern="[0-9]{10}"
+                title="Enter a valid 10-digit phone number"
+                placeholder="9876543210"
+                className={inputClass}
+                value={userForm.phone}
+                onChange={(e) => setUserForm({ ...userForm, phone: sanitizePhone(e.target.value) })}
+              />
+            </Field>
+          </div>
+          <Field label="Email" required>
+            <input type="email" autoComplete="off" placeholder="user@company.com" className={inputClass} required value={userForm.email} onChange={(e) => setUserForm({ ...userForm, email: e.target.value })} />
+          </Field>
+          <Field label="Address">
+            <textarea rows={2} placeholder="Street, city, state, PIN" className={inputClass} value={userForm.address} onChange={(e) => setUserForm({ ...userForm, address: e.target.value })} />
+          </Field>
+          <Field label="Password (min 8 chars)" required>
+            <PasswordInput
+              autoComplete="new-password"
+              required
+              minLength={8}
+              placeholder="Enter password"
+              value={userForm.password}
+              onChange={(e) => setUserForm({ ...userForm, password: e.target.value })}
+            />
+          </Field>
+          <Field label="Role" required hint="Choose from dropdown or type a custom role name">
+            <input
+              list="pf-system-roles"
+              required
+              placeholder="Select or type role (e.g. STAFF)"
+              className={inputClass}
+              value={userForm.role_name}
+              onChange={(e) => setUserForm({ ...userForm, role_name: e.target.value.toUpperCase() })}
+            />
+            <datalist id="pf-system-roles">
+              {SYSTEM_ROLES.map((r) => <option key={r} value={r} />)}
+            </datalist>
+          </Field>
+          {String(userForm.role_name || '').trim().toUpperCase().replace(/\s+/g, '_') !== 'TENANT_ADMIN' && (
+            <Field label="Branch" required>
+              <select className={selectClass} required value={userForm.branch_id} onChange={(e) => setUserForm({ ...userForm, branch_id: e.target.value })}>
+                {branches.map((b) => <option key={b.branch_id} value={b.branch_id}>{b.branch_name}</option>)}
+              </select>
+            </Field>
           )}
-          <div className="flex justify-end gap-2 pt-2"><Button variant="secondary" type="button" onClick={() => setUserOpen(false)}>Cancel</Button><Button variant="primary" type="submit">Create User</Button></div>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="secondary" type="button" onClick={() => setUserOpen(false)}>Cancel</Button>
+            <Button variant="primary" type="submit">Create User</Button>
+          </div>
         </form>
       </Modal>
 
       <Modal open={Boolean(roleModal)} onClose={() => setRoleModal(null)} title={`Assign Role — ${roleModal?.name || ''}`}>
-        <form onSubmit={assignRole} className="space-y-3">
-          <Field label="Role"><select className={selectClass} value={roleForm.role_name} onChange={(e) => setRoleForm({ ...roleForm, role_name: e.target.value })}>{SYSTEM_ROLES.map((r) => <option key={r}>{r}</option>)}</select></Field>
-          {roleForm.role_name !== 'TENANT_ADMIN' && (
+        <form onSubmit={assignRole} className="space-y-3.5">
+          <Field label="Role" required hint="Choose from dropdown or type a custom role name">
+            <input
+              list="pf-system-roles-assign"
+              required
+              placeholder="Select or type role"
+              className={inputClass}
+              value={roleForm.role_name}
+              onChange={(e) => setRoleForm({ ...roleForm, role_name: e.target.value.toUpperCase() })}
+            />
+            <datalist id="pf-system-roles-assign">
+              {SYSTEM_ROLES.map((r) => <option key={r} value={r} />)}
+            </datalist>
+          </Field>
+          {String(roleForm.role_name || '').trim().toUpperCase().replace(/\s+/g, '_') !== 'TENANT_ADMIN' && (
             <>
               <Field label="Branch Scope"><select className={selectClass} value={roleForm.branch_scope} onChange={(e) => setRoleForm({ ...roleForm, branch_scope: e.target.value })}><option>ASSIGNED</option><option>ALL</option></select></Field>
               {roleForm.branch_scope === 'ASSIGNED' && <Field label="Branch" required><select className={selectClass} required value={roleForm.branch_id} onChange={(e) => setRoleForm({ ...roleForm, branch_id: e.target.value })}>{branches.map((b) => <option key={b.branch_id} value={b.branch_id}>{b.branch_name}</option>)}</select></Field>}

@@ -2,7 +2,7 @@
  * @file Super Admin Platform Users (/sd/users). Never exposes passwords or hashes.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { Plus, RefreshCw } from 'lucide-react';
+import { Plus, RefreshCw, Eye, EyeOff } from 'lucide-react';
 import { platformApi } from '../superAdminApi.js';
 import { useSuperAdmin } from '../SuperAdminContext.jsx';
 import { formatDate } from '../../utils/calculations.js';
@@ -11,6 +11,7 @@ export function PlatformUsers() {
   const { admin, toast } = useSuperAdmin();
   const [users, setUsers] = useState([]);
   const [showCreate, setShowCreate] = useState(false);
+  const [showPass, setShowPass] = useState(false);
   const [form, setForm] = useState({ name: '', email: '', password: '' });
 
   const load = useCallback(async () => {
@@ -61,7 +62,15 @@ export function PlatformUsers() {
         <form onSubmit={handleCreate} className="bg-white border border-slate-200 rounded-xl p-4 grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
           <div><label className="block text-xs font-semibold mb-1">Name</label><input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-lg" /></div>
           <div><label className="block text-xs font-semibold mb-1">Email</label><input type="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-lg" /></div>
-          <div><label className="block text-xs font-semibold mb-1">Password (min 10)</label><input type="password" minLength={10} required value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-lg" /></div>
+          <div>
+            <label className="block text-xs font-semibold mb-1">Password (min 10)</label>
+            <div className="relative">
+              <input type={showPass ? 'text' : 'password'} minLength={10} required value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} className="w-full px-3 py-1.5 pr-9 text-sm border border-slate-300 rounded-lg" />
+              <button type="button" onClick={() => setShowPass((v) => !v)} aria-label={showPass ? 'Hide password' : 'Show password'} className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer">
+                {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+          </div>
           <button type="submit" className="px-4 py-2 text-xs font-semibold bg-[#14B8A6] text-white rounded-lg cursor-pointer">Create</button>
         </form>
       )}

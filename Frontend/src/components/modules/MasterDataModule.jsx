@@ -5,7 +5,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Plus, RefreshCw } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { Button, Field, inputClass, Modal, PageHeader, SectionTabs, selectClass, StatusText } from '../ui/Primitives.jsx';
+import { Button, Field, inputClass, Modal, PageHeader, sanitizePhone, SectionTabs, selectClass, StatusText } from '../ui/Primitives.jsx';
 import { extractItems, LiveTable } from '../ui/LiveTable.jsx';
 
 export function MasterDataModule() {
@@ -171,7 +171,7 @@ export function MasterDataModule() {
             <>
               <Field label="Customer Name" required><input className={inputClass} required value={form.customer_name || ''} onChange={(e) => setForm({ ...form, customer_name: e.target.value })} /></Field>
               <Field label="Type"><select className={selectClass} value={form.customer_type || 'WHOLESALER'} onChange={(e) => setForm({ ...form, customer_type: e.target.value })}><option>WHOLESALER</option><option>RETAILER</option><option>DISTRIBUTOR</option><option>CORPORATE</option><option>WALK_IN</option></select></Field>
-              <Field label="Phone" required><input className={inputClass} required value={form.phone || ''} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></Field>
+              <Field label="Phone" required hint="10 digits only"><input type="tel" inputMode="numeric" maxLength={10} pattern="[0-9]{10}" title="Enter a valid 10-digit phone number" placeholder="9876543210" className={inputClass} required value={form.phone || ''} onChange={(e) => setForm({ ...form, phone: sanitizePhone(e.target.value) })} /></Field>
               <Field label="GSTIN"><input className={inputClass} value={form.GSTIN || ''} onChange={(e) => setForm({ ...form, GSTIN: e.target.value })} /></Field>
               <Field label="Address"><input className={inputClass} value={form.address || ''} onChange={(e) => setForm({ ...form, address: e.target.value })} /></Field>
             </>
@@ -180,7 +180,7 @@ export function MasterDataModule() {
             <>
               <Field label="Supplier Name" required><input className={inputClass} required value={form.supplier_name || ''} onChange={(e) => setForm({ ...form, supplier_name: e.target.value })} /></Field>
               <Field label="Type"><select className={selectClass} value={form.supplier_type || 'DISTRIBUTOR'} onChange={(e) => setForm({ ...form, supplier_type: e.target.value })}><option>MANUFACTURER</option><option>DISTRIBUTOR</option><option>TRADER</option><option>MILL</option><option>OTHER</option></select></Field>
-              <Field label="Phone" required><input className={inputClass} required value={form.phone || ''} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></Field>
+              <Field label="Phone" required hint="10 digits only"><input type="tel" inputMode="numeric" maxLength={10} pattern="[0-9]{10}" title="Enter a valid 10-digit phone number" placeholder="9876543210" className={inputClass} required value={form.phone || ''} onChange={(e) => setForm({ ...form, phone: sanitizePhone(e.target.value) })} /></Field>
               <Field label="GSTIN"><input className={inputClass} value={form.GSTIN || ''} onChange={(e) => setForm({ ...form, GSTIN: e.target.value })} /></Field>
               <Field label="Address"><input className={inputClass} value={form.address || ''} onChange={(e) => setForm({ ...form, address: e.target.value })} /></Field>
             </>
