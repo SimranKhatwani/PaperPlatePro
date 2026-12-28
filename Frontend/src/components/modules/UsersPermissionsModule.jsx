@@ -9,6 +9,7 @@ import {
   Eye,
   EyeOff,
   Pencil,
+  Trash2,
   Power,
   ShieldPlus,
   Lock,
@@ -200,7 +201,11 @@ export function UsersPermissionsModule() {
   const [userForm, setUserForm] = useState({ name: '', email: '', phone: '', address: '', password: '', role_name: 'STAFF', branch_id: '' });
 
   const [branchOpen, setBranchOpen] = useState(false);
-  const [branchForm, setBranchForm] = useState({ branch_name: '', address: '', GSTIN: '' });
+  const [branchForm, setBranchForm] = useState({ branch_name: '', address: '', GSTIN: '', is_active: true });
+
+  const [viewBranch, setViewBranch] = useState(null);
+  const [editBranch, setEditBranch] = useState(null);
+  const [editBranchForm, setEditBranchForm] = useState({ branch_name: '', address: '', GSTIN: '', is_active: true });
 
   const [viewUser, setViewUser] = useState(null);
   const [showViewPassword, setShowViewPassword] = useState(false);
@@ -481,6 +486,62 @@ export function UsersPermissionsModule() {
     }
   };
 
+  const openViewBranch = async (b) => {
+    setViewBranch(b);
+    try {
+      const res = await api.get(`/branches/${b.branch_id}`);
+      if (res?.data) setViewBranch(res.data);
+    } catch {
+      // keep existing row snapshot
+    }
+  };
+
+  const openEditBranch = (b) => {
+    setEditBranch(b);
+    setEditBranchForm({
+      branch_name: b.branch_name || '',
+      address: b.address || '',
+      GSTIN: b.GSTIN || '',
+      is_active: b.is_active !== undefined ? Boolean(b.is_active) : true,
+    });
+  };
+
+  const saveEditBranch = async (e) => {
+    e.preventDefault();
+    try {
+      await api.put(`/branches/${editBranch.branch_id}`, {
+        branch_name: editBranchForm.branch_name.trim(),
+        address: editBranchForm.address.trim(),
+        GSTIN: editBranchForm.GSTIN.trim().toUpperCase(),
+        is_active: Boolean(editBranchForm.is_active),
+      });
+      toast('Branch updated.');
+      setEditBranch(null);
+      load();
+      refreshSession();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  };
+
+  const deleteBranch = async (b) => {
+    const ok = await askConfirm({
+      title: 'Delete Branch?',
+      message: `Permanently delete "${b.branch_name}"? This cannot be undone.`,
+      confirmLabel: 'Delete',
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await api.delete(`/branches/${b.branch_id}`);
+      toast('Branch deleted.');
+      load();
+      refreshSession();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  };
+
   const toggleBranchStatus = async (b) => {
     const next = !b.is_active;
     const ok = await askConfirm({ title: `${next ? 'Activate' : 'Deactivate'} Branch?`, message: `Update status for ${b.branch_name}?`, confirmLabel: 'Update', danger: !next });
@@ -544,12 +605,46 @@ export function UsersPermissionsModule() {
   ];
 
   const branchCols = [
-    { key: 'branch_id', label: 'Branch ID' },
-    { key: 'branch_name', label: 'Branch Name' },
+    { key: 'branch_name', label: 'Branch Name', cellClassName: 'whitespace-nowrap font-semibold text-[#0F1E36]' },
     { key: 'address', label: 'Address' },
-    { key: 'GSTIN', label: 'GSTIN' },
-    { key: 'is_active', label: 'Status', render: (r) => <StatusText value={r.is_active ? 'ACTIVE' : 'INACTIVE'} /> },
-    { key: 'actions', label: 'Actions', render: (r) => can('branches:manage') ? <Button size="sm" variant="secondary" onClick={() => toggleBranchStatus(r)}>{r.is_active ? 'Deactivate' : 'Activate'}</Button> : null },
+    { key: 'GSTIN', label: 'GSTIN', cellClassName: 'whitespace-nowrap' },
+    { key: 'is_active', label: 'Status', render: (r) => <StatusText status={r.is_active ? 'ACTIVE' : 'INACTIVE'} /> },
+    {
+      key: 'actions',
+      label: 'Actions',
+      render: (r) => (
+        <div className="flex flex-nowrap items-center gap-1">
+          <button
+            type="button"
+            onClick={() => openViewBranch(r)}
+            title="View branch"
+            className="inline-flex items-center gap-1 px-2.5 py-1 text-[12px] font-semibold rounded-md bg-white text-[#0F1E36] hover:bg-[#F4F8F6] border border-[#D4DFDA] transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <Eye className="w-3 h-3" /> View
+          </button>
+          {can('branches:manage') && (
+            <>
+              <button
+                type="button"
+                onClick={() => openEditBranch(r)}
+                title="Edit branch"
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-[12px] font-semibold rounded-md bg-white text-[#0F1E36] hover:bg-[#F4F8F6] border border-[#D4DFDA] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Pencil className="w-3 h-3" /> Edit
+              </button>
+              <button
+                type="button"
+                onClick={() => deleteBranch(r)}
+                title="Delete branch"
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-[12px] font-semibold rounded-md bg-white text-red-700 hover:bg-red-50 border border-red-200 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Trash2 className="w-3 h-3" /> Delete
+              </button>
+            </>
+          )}
+        </div>
+      ),
+    },
   ];
 
   return (
@@ -561,7 +656,7 @@ export function UsersPermissionsModule() {
           <div className="flex gap-2">
             <Button variant="secondary" size="sm" onClick={load}><RefreshCw className="w-3.5 h-3.5" /> Refresh</Button>
             {tab === 'users' && can('users:create') && <Button variant="primary" size="sm" onClick={() => { setUserForm({ name: '', email: '', phone: '', address: '', password: '', role_name: 'STAFF', branch_id: branches[0]?.branch_id || '' }); setUserOpen(true); }}><Plus className="w-3.5 h-3.5" /> Add User</Button>}
-            {tab === 'branches' && can('branches:manage') && <Button variant="primary" size="sm" onClick={() => { setBranchForm({ branch_name: '', address: '', GSTIN: '' }); setBranchOpen(true); }}><Plus className="w-3.5 h-3.5" /> Add Branch</Button>}
+            {tab === 'branches' && can('branches:manage') && <Button variant="primary" size="sm" onClick={() => { setBranchForm({ branch_name: '', address: '', GSTIN: '', is_active: true }); setBranchOpen(true); }}><Plus className="w-3.5 h-3.5" /> Add Branch</Button>}
           </div>
         }
       />
@@ -983,11 +1078,88 @@ export function UsersPermissionsModule() {
       </Modal>
 
       <Modal open={branchOpen} onClose={() => setBranchOpen(false)} title="Create Branch">
-        <form onSubmit={createBranch} className="space-y-3">
+        <form onSubmit={createBranch} className="space-y-3.5">
           <Field label="Branch Name" required><input className={inputClass} required value={branchForm.branch_name} onChange={(e) => setBranchForm({ ...branchForm, branch_name: e.target.value })} /></Field>
-          <Field label="Address" required><input className={inputClass} required value={branchForm.address} onChange={(e) => setBranchForm({ ...branchForm, address: e.target.value })} /></Field>
-          <Field label="GSTIN"><input className={inputClass} value={branchForm.GSTIN} onChange={(e) => setBranchForm({ ...branchForm, GSTIN: e.target.value })} /></Field>
+          <Field label="Address" required><textarea rows={2} className={inputClass} required value={branchForm.address} onChange={(e) => setBranchForm({ ...branchForm, address: e.target.value })} /></Field>
+          <Field label="GSTIN"><input className={inputClass} value={branchForm.GSTIN} onChange={(e) => setBranchForm({ ...branchForm, GSTIN: e.target.value.toUpperCase() })} /></Field>
+          <Field label="Status">
+            <select
+              className={selectClass}
+              value={branchForm.is_active ? 'ACTIVE' : 'INACTIVE'}
+              onChange={(e) => setBranchForm({ ...branchForm, is_active: e.target.value === 'ACTIVE' })}
+            >
+              <option value="ACTIVE">ACTIVE</option>
+              <option value="INACTIVE">INACTIVE</option>
+            </select>
+          </Field>
           <div className="flex justify-end gap-2 pt-2"><Button variant="secondary" type="button" onClick={() => setBranchOpen(false)}>Cancel</Button><Button variant="primary" type="submit">Create Branch</Button></div>
+        </form>
+      </Modal>
+
+      <Modal open={Boolean(viewBranch)} onClose={() => setViewBranch(null)} title="Branch Details" subtitle={viewBranch?.branch_id || ''}>
+        {viewBranch && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 bg-[#F7FAF9] border border-[#DCE5E1] rounded-xl p-4">
+              <div>
+                <p className="text-[11.5px] font-bold uppercase tracking-wider text-slate-400">Branch Name</p>
+                <p className="mt-0.5 text-[14.5px] font-bold text-[#0F1E36]">{viewBranch.branch_name || '—'}</p>
+              </div>
+              <div>
+                <p className="text-[11.5px] font-bold uppercase tracking-wider text-slate-400">Status</p>
+                <div className="mt-1"><StatusText status={viewBranch.is_active ? 'ACTIVE' : 'INACTIVE'} /></div>
+              </div>
+              <div className="sm:col-span-2">
+                <p className="text-[11.5px] font-bold uppercase tracking-wider text-slate-400">Address</p>
+                <p className="mt-0.5 text-[14px] text-slate-700">{viewBranch.address || '—'}</p>
+              </div>
+              <div className="sm:col-span-2">
+                <p className="text-[11.5px] font-bold uppercase tracking-wider text-slate-400">GSTIN</p>
+                <p className="mt-0.5 text-[14px] font-mono text-slate-700">{viewBranch.GSTIN || '—'}</p>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              {can('branches:manage') && (
+                <>
+                  <Button variant="secondary" type="button" onClick={() => { const b = viewBranch; setViewBranch(null); toggleBranchStatus(b); }}>
+                    <Power className="w-3.5 h-3.5" /> {viewBranch.is_active ? 'Deactivate' : 'Activate'}
+                  </Button>
+                  <Button variant="secondary" type="button" onClick={() => { const b = viewBranch; setViewBranch(null); openEditBranch(b); }}>
+                    <Pencil className="w-3.5 h-3.5" /> Edit Branch
+                  </Button>
+                </>
+              )}
+              <Button variant="primary" type="button" onClick={() => setViewBranch(null)}>Close</Button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      <Modal open={Boolean(editBranch)} onClose={() => setEditBranch(null)} title={`Edit Branch — ${editBranch?.branch_name || ''}`}>
+        <form onSubmit={saveEditBranch} className="space-y-3.5">
+          <Field label="Branch Name" required>
+            <input className={inputClass} required value={editBranchForm.branch_name} onChange={(e) => setEditBranchForm({ ...editBranchForm, branch_name: e.target.value })} />
+          </Field>
+          <Field label="Address" required>
+            <textarea rows={2} className={inputClass} required value={editBranchForm.address} onChange={(e) => setEditBranchForm({ ...editBranchForm, address: e.target.value })} />
+          </Field>
+          <Field label="GSTIN">
+            <input className={inputClass} value={editBranchForm.GSTIN} onChange={(e) => setEditBranchForm({ ...editBranchForm, GSTIN: e.target.value.toUpperCase() })} />
+          </Field>
+          <Field label="Status">
+            <select
+              className={selectClass}
+              value={editBranchForm.is_active ? 'ACTIVE' : 'INACTIVE'}
+              onChange={(e) => setEditBranchForm({ ...editBranchForm, is_active: e.target.value === 'ACTIVE' })}
+            >
+              <option value="ACTIVE">ACTIVE</option>
+              <option value="INACTIVE">INACTIVE</option>
+            </select>
+          </Field>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="secondary" type="button" onClick={() => setEditBranch(null)}>Cancel</Button>
+            <Button variant="primary" type="submit">Save Changes</Button>
+          </div>
         </form>
       </Modal>
     </div>

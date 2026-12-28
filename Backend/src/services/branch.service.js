@@ -153,6 +153,14 @@ export const updateBranchService = async (tenantId, branchId, payload) => {
     branch.GSTIN = payload.GSTIN.trim().toUpperCase();
   }
 
+  if (payload.is_active !== undefined) {
+    const nextActive = Boolean(payload.is_active);
+    if (nextActive && !branch.is_active) {
+      await checkBranchSubscriptionLimit(tenantId);
+    }
+    branch.is_active = nextActive;
+  }
+
   await branch.save();
   return branch.toJSON();
 };
@@ -174,4 +182,26 @@ export const updateBranchStatusService = async (tenantId, branchId, isActive) =>
   branch.is_active = Boolean(isActive);
   await branch.save();
   return branch.toJSON();
+};
+
+export const deleteBranchService = async (tenantId, branchId) => {
+  const branch = await Branch.findOne({
+    tenant_id: tenantId,
+    branch_id: branchId,
+  });
+
+  if (!branch) {
+    throw new ApiError(404, 'Branch not found.');
+  }
+
+  const totalBranches = await Branch.countDocuments({ tenant_id: tenantId });
+  if (totalBranches <= 1) {
+    throw new ApiError(
+      400,
+      'Cannot delete the only remaining branch in your tenant.'
+    );
+  }
+
+  await Branch.deleteOne({ tenant_id: tenantId, branch_id: branchId });
+  return { branch_id: branchId, deleted: true };
 };

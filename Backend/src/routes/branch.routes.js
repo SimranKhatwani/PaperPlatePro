@@ -12,6 +12,7 @@ import { validateRequest } from '../middleware/validateRequest.js';
 import { PERMISSIONS } from '../rbac/permissions.js';
 import {
   createBranch,
+  deleteBranch,
   getBranchById,
   listBranches,
   updateBranch,
@@ -36,6 +37,7 @@ const updateBranchSchema = {
       branch_name: z.string().trim().min(2).max(120).optional(),
       address: z.string().trim().min(3).max(300).optional(),
       GSTIN: z.string().trim().max(20).optional(),
+      is_active: z.boolean().optional(),
     })
     .refine((data) => Object.keys(data).length > 0, {
       message: 'At least one field must be provided for update.',
@@ -91,6 +93,14 @@ router.patch(
   validateRequest(updateBranchStatusSchema),
   branchAccess({ required: true, paramName: 'id' }),
   updateBranchStatus
+);
+
+router.delete(
+  '/:id',
+  authorizePermission(PERMISSIONS.BRANCHES_MANAGE),
+  validateRequest(branchIdParamSchema),
+  branchAccess({ required: true, paramName: 'id' }),
+  deleteBranch
 );
 
 export default router;

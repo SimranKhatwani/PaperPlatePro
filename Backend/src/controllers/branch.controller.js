@@ -6,6 +6,7 @@ import { ApiResponse } from '../utils/ApiResponse.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import {
   createBranchService,
+  deleteBranchService,
   getBranchByIdService,
   listBranchesService,
   updateBranchService,
@@ -39,4 +40,9 @@ export const updateBranchStatus = asyncHandler(async (req, res) => {
     req.body.is_active
   );
   return ApiResponse.ok(res, 'Branch status updated successfully.', branch);
+});
+
+export const deleteBranch = asyncHandler(async (req, res) => {
+  const result = await deleteBranchService(req.tenantId, req.params.id);
+  return ApiResponse.ok(res, 'Branch deleted successfully.', result);
 });
