@@ -217,19 +217,19 @@ function ErpShell() {
         } ${mobileOpen ? 'translate-x-0 w-[280px]' : '-translate-x-full lg:translate-x-0'}`}
       >
         {/* Brand */}
-        <div className="h-[72px] border-b border-[#E6ECE9] flex items-center justify-between px-4 shrink-0">
+        <div className="h-[64px] border-b border-[#E6ECE9] flex items-center justify-between px-4 shrink-0">
           <button
             type="button"
             onClick={() => navigate('dashboard')}
             className={`flex items-center gap-3 cursor-pointer min-w-0 ${!expanded ? 'mx-auto' : ''}`}
           >
-            <BrandMark size={36} />
+            <BrandMark size={34} />
             {expanded && (
               <div className="text-left min-w-0">
-                <p className="text-[18px] font-extrabold text-[#0F1E36] leading-tight tracking-tight truncate">
+                <p className="text-[17.5px] font-extrabold text-[#0F1E36] leading-tight tracking-tight truncate">
                   PaperFlow ERP
                 </p>
-                <p className="text-[10.5px] font-bold tracking-[0.12em] text-[#2F6F5E] uppercase leading-tight mt-0.5">
+                <p className="text-[10px] font-bold tracking-[0.12em] text-[#2F6F5E] uppercase leading-tight mt-0.5">
                   Manufacturing
                 </p>
               </div>
@@ -245,12 +245,12 @@ function ErpShell() {
           </button>
         </div>
 
-        {/* Grouped Navigation */}
-        <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5" aria-label="Main navigation">
+        {/* Grouped Navigation (fills available height with larger module text, no visible scrollbar) */}
+        <nav className="flex-1 overflow-y-auto no-scrollbar px-3 py-3 flex flex-col justify-between gap-2" aria-label="Main navigation">
           {visibleGroups.map((group) => (
-            <div key={group.label}>
+            <div key={group.label} className="space-y-1">
               {expanded && (
-                <p className="px-3 mb-2 text-[11px] font-bold uppercase tracking-[0.1em] text-slate-400">
+                <p className="px-3 mb-1.5 text-[11.5px] font-bold uppercase tracking-[0.1em] text-slate-400">
                   {group.label}
                 </p>
               )}
@@ -265,20 +265,20 @@ function ErpShell() {
                       onClick={() => navigate(item.id)}
                       title={!expanded ? item.label : undefined}
                       className={`group w-full flex items-center rounded-xl transition-all duration-150 cursor-pointer ${
-                        !expanded ? 'justify-center p-3' : 'gap-3 px-3.5 py-2.5 text-left'
+                        !expanded ? 'justify-center p-2.5' : 'gap-3 px-3.5 py-2 text-left'
                       } ${
                         isActive
-                          ? 'bg-gradient-to-r from-[#174236] via-[#21594A] to-[#2F6F5E] text-white shadow-[0_6px_16px_-6px_rgba(23,66,54,0.55)]'
+                          ? 'bg-gradient-to-r from-[#174236] via-[#21594A] to-[#2F6F5E] text-white shadow-[0_6px_14px_-6px_rgba(23,66,54,0.5)]'
                           : 'text-[#334155] hover:bg-[#EFF5F2] hover:text-[#174236]'
                       }`}
                     >
                       <Icon
-                        className={`w-[19px] h-[19px] shrink-0 transition-colors ${
+                        className={`w-[20px] h-[20px] shrink-0 transition-colors ${
                           isActive ? 'text-[#AEE6D2]' : 'text-slate-400 group-hover:text-[#2F6F5E]'
                         }`}
                       />
                       {expanded && (
-                        <span className={`text-[14.5px] truncate ${isActive ? 'font-bold' : 'font-medium'}`}>
+                        <span className={`text-[15.5px] leading-snug truncate ${isActive ? 'font-bold' : 'font-medium'}`}>
                           {item.label}
                         </span>
                       )}
@@ -290,24 +290,20 @@ function ErpShell() {
           ))}
         </nav>
 
-        {/* Tenant & Collapse Footer */}
+        {/* Logout & Collapse Footer */}
         <div className="border-t border-[#E6ECE9] p-3 bg-[#F9FBFA] shrink-0">
-          <div className={`flex items-center gap-2.5 ${!expanded ? 'justify-center' : 'justify-between'}`}>
-            {expanded && (
-              <div className="flex items-center gap-2.5 min-w-0 pl-1">
-                <div className="w-8 h-8 rounded-lg bg-[#E6F1EC] text-[#1E5345] border border-[#CFE2DA] flex items-center justify-center shrink-0">
-                  <Building2 className="w-4 h-4" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-[13.5px] font-bold text-[#0F1E36] truncate leading-tight">
-                    {tenant?.business_name || 'Workspace'}
-                  </p>
-                  <p className="text-[11.5px] text-slate-500 truncate leading-tight mt-0.5">
-                    {tenant?.tenant_id || 'Active Tenant'}
-                  </p>
-                </div>
-              </div>
-            )}
+          <div className={`flex items-center gap-2 ${!expanded ? 'flex-col justify-center' : 'justify-between'}`}>
+            <button
+              type="button"
+              onClick={logout}
+              title={!expanded ? 'Logout' : undefined}
+              className={`inline-flex items-center justify-center gap-2 rounded-lg text-[13.5px] font-semibold text-red-600 hover:text-red-700 bg-white hover:bg-red-50 border border-red-200/80 hover:border-red-300 transition-colors cursor-pointer ${
+                !expanded ? 'p-2.5 w-full' : 'px-3.5 py-2 flex-1'
+              }`}
+            >
+              <LogOut className="w-4 h-4 shrink-0" />
+              {expanded && <span>Logout</span>}
+            </button>
             <button
               type="button"
               onClick={() => setCollapsed((c) => !c)}
