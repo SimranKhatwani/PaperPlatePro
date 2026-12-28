@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext.jsx';
 import { LoginPage } from './components/auth/LoginPage.jsx';
+import { LandingPage } from './components/landing/LandingPage.jsx';
 import { SuperAdminRoutes } from './superadmin/SuperAdminRoutes.jsx';
 import { BrandMark, ConfirmDialog, ToastStack } from './components/ui/Primitives.jsx';
 import { DashboardModule } from './components/modules/DashboardModule.jsx';
@@ -64,21 +65,46 @@ const resolvePageFromUrl = () => {
 function ErpShell() {
   const { user, tenant, branches, activeBranchId, setActiveBranchId, loading, logout, canAny, toasts, dismissToast, confirmState } = useAuth();
   const [activePage, setActivePage] = useState(resolvePageFromUrl);
+  const [authView, setAuthView] = useState(() =>
+    window.location.pathname.replace(/\/+$/, '') === '/login' ? 'login' : 'landing'
+  );
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
 
-  // Enforce clean URLs — redirect unknown/removed prototype routes to /dashboard
+  // Enforce clean URLs while keeping `/` (landing), `/login` (tenant login), and `/dashboard`+ intact
   useEffect(() => {
-    const clean = window.location.pathname.replace(/\/+$/, '') || '/';
-    const matched = NAV_ITEMS.find((n) => n.path === clean);
-    if (!matched) {
-      window.history.replaceState(null, '', '/dashboard');
-      setActivePage('dashboard');
-    }
-    const onPopState = () => setActivePage(resolvePageFromUrl());
-    window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
-  }, []);
+    const syncFromUrl = () => {
+      const clean = window.location.pathname.replace(/\/+$/, '') || '/';
+      if (clean === '/login') {
+        setAuthView('login');
+        return;
+      }
+      if (clean === '/') {
+        setAuthView('landing');
+        return;
+      }
+      const matched = NAV_ITEMS.find((n) => n.path === clean);
+      if (matched) {
+        setActivePage(matched.id);
+      } else if (user) {
+        window.history.replaceState(null, '', '/dashboard');
+        setActivePage('dashboard');
+      } else {
+        window.history.replaceState(null, '', '/');
+        setAuthView('landing');
+      }
+    };
+
+    if (!loading) syncFromUrl();
+    window.addEventListener('popstate', syncFromUrl);
+    return () => window.removeEventListener('popstate', syncFromUrl);
+  }, [user, loading]);
+
+  const goToLogin = () => {
+    window.history.pushState(null, '', '/login');
+    setAuthView('login');
+    window.scrollTo({ top: 0 });
+  };
 
   const visibleNav = useMemo(() => NAV_ITEMS.filter((item) => canAny(item.perms)), [canAny]);
 
@@ -95,9 +121,17 @@ function ErpShell() {
   }
 
   if (!user) {
+    if (authView === 'login') {
+      return (
+        <>
+          <LoginPage />
+          <ToastStack toasts={toasts} onDismiss={dismissToast} />
+        </>
+      );
+    }
     return (
       <>
-        <LoginPage />
+        <LandingPage onSignIn={goToLogin} />
         <ToastStack toasts={toasts} onDismiss={dismissToast} />
       </>
     );
