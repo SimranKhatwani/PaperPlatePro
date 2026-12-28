@@ -65,11 +65,11 @@ export function SuperAdminLogin({ onSuccess }) {
   };
 
   const inputBase =
-    'w-full h-11 rounded-lg border border-[#D4DCE6] bg-[#F8FAFC] text-sm text-[#0F1E36] placeholder:text-slate-400 transition-colors focus:bg-white focus:border-[#2F6F5E] focus:outline-none focus:ring-2 focus:ring-[#2F6F5E]/20';
+    'w-full h-12 rounded-lg border border-[#D4DCE6] bg-[#F8FAFC] text-[15px] text-[#0F1E36] placeholder:text-slate-400 transition-colors focus:bg-white focus:border-[#2F6F5E] focus:outline-none focus:ring-2 focus:ring-[#2F6F5E]/20';
 
   return (
     <AuthSplitLayout
-      brandIcon={<ShieldCheck className="w-5 h-5" />}
+      brandIcon={<ShieldCheck className="w-6 h-6" />}
       brandName="PaperFlow ERP"
       brandLabel="Platform Control Center"
       panelBadge="Restricted SaaS Governance Console"
@@ -85,8 +85,8 @@ export function SuperAdminLogin({ onSuccess }) {
           SECURE PLATFORM ACCESS
         </span>
 
-        <h2 className="text-2xl font-bold tracking-tight text-[#0F1E36]">Platform Admin Sign In</h2>
-        <p className="text-sm text-slate-500 mt-1.5 leading-relaxed">
+        <h2 className="text-[26px] font-bold tracking-tight text-[#0F1E36]">Platform Admin Sign In</h2>
+        <p className="text-[15px] text-slate-500 mt-1.5 leading-relaxed">
           Authenticate using your authorized platform administrator credentials.
         </p>
 
@@ -101,7 +101,7 @@ export function SuperAdminLogin({ onSuccess }) {
 
         <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-4">
           <div>
-            <label htmlFor="sa-email" className="block text-xs font-semibold text-slate-700 mb-1.5">
+            <label htmlFor="sa-email" className="block text-[13px] font-semibold text-slate-700 mb-1.5">
               Super Admin Email <span className="text-rose-500">*</span>
             </label>
             <div className="relative">
@@ -120,7 +120,7 @@ export function SuperAdminLogin({ onSuccess }) {
           </div>
 
           <div>
-            <label htmlFor="sa-password" className="block text-xs font-semibold text-slate-700 mb-1.5">
+            <label htmlFor="sa-password" className="block text-[13px] font-semibold text-slate-700 mb-1.5">
               Password <span className="text-rose-500">*</span>
             </label>
             <div className="relative">
@@ -149,7 +149,7 @@ export function SuperAdminLogin({ onSuccess }) {
           <button
             type="submit"
             disabled={submitting}
-            className="w-full h-11 mt-2 inline-flex items-center justify-center gap-2 rounded-lg bg-[#174236] hover:bg-[#1E5143] active:bg-[#102D25] text-white text-sm font-semibold shadow-sm transition-colors focus:outline-none focus:ring-2 focus:ring-[#2F6F5E]/35 focus:ring-offset-2 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
+            className="w-full h-12 mt-2 inline-flex items-center justify-center gap-2 rounded-lg bg-[#174236] hover:bg-[#1E5143] active:bg-[#102D25] text-white text-[15px] font-semibold shadow-sm transition-colors focus:outline-none focus:ring-2 focus:ring-[#2F6F5E]/35 focus:ring-offset-2 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
           >
             {submitting ? (
               <>

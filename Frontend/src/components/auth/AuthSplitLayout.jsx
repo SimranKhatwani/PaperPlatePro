@@ -17,7 +17,9 @@ export function AuthSplitLayout({
   footerRight,
   children,
 }) {
-  const companyUrl = (import.meta.env.VITE_COMPANY_WEBSITE_URL || '').trim();
+  const companyUrl = (
+    import.meta.env.VITE_COMPANY_WEBSITE_URL || 'https://www.requingroup.com'
+  ).trim();
 
   return (
     <div className="min-h-screen w-full grid grid-cols-1 lg:grid-cols-2 bg-white overflow-x-hidden">
@@ -38,14 +40,14 @@ export function AuthSplitLayout({
         />
 
         {/* Brand mark */}
-        <div className="relative z-10 flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center text-white shrink-0 backdrop-blur-xs">
+        <div className="relative z-10 flex items-center gap-3.5">
+          <div className="w-12 h-12 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center text-white shrink-0 backdrop-blur-xs">
             {brandIcon}
           </div>
           <div>
-            <p className="text-base font-bold tracking-tight text-white leading-tight">{brandName}</p>
+            <p className="text-[22px] font-bold tracking-tight text-white leading-tight">{brandName}</p>
             {brandLabel && (
-              <p className="text-[11px] font-semibold tracking-[0.12em] uppercase text-[#CFEAE2] mt-0.5">
+              <p className="text-[12.5px] font-semibold tracking-[0.12em] uppercase text-[#CFEAE2] mt-0.5">
                 {brandLabel}
               </p>
             )}
@@ -97,30 +99,25 @@ export function AuthSplitLayout({
       </section>
 
       {/* Right Login Panel */}
-      <section className="flex flex-col justify-between bg-[#F4F6F8] px-6 py-8 sm:px-10 sm:py-12 lg:px-14 xl:px-20">
-        <div className="hidden lg:block" aria-hidden="true" />
-
-        <div className="w-full max-w-[420px] mx-auto my-auto bg-white border border-[#E2E7EE] rounded-2xl shadow-sm p-6 sm:p-8">
+      <section className="flex flex-col items-center justify-center bg-[#F4F6F8] px-6 py-8 sm:px-10 sm:py-12 lg:px-14 xl:px-20">
+        <div className="w-full max-w-[440px] mx-auto bg-white border border-[#E2E7EE] rounded-2xl shadow-sm p-7 sm:p-9">
           {children}
-        </div>
 
-        {/* Footer — ONLY "Requin Solutions Pvt. Ltd." is clickable */}
-        <footer className="pt-6 mt-6 text-center text-xs text-slate-500">
-          Designed &amp; Developed by{' '}
-          <span className="text-rose-500" aria-label="love">♥</span>{' '}
-          <a
-            href={companyUrl || '#'}
-            target={companyUrl ? '_blank' : undefined}
-            rel={companyUrl ? 'noopener noreferrer' : undefined}
-            onClick={(e) => {
-              if (!companyUrl) e.preventDefault();
-            }}
-            className="font-semibold text-[#0F1E36] underline decoration-slate-300 underline-offset-2 hover:text-[#2F6F5E] hover:decoration-[#2F6F5E] transition-colors"
-            title={companyUrl ? 'Visit Requin Solutions Pvt. Ltd.' : 'Configure VITE_COMPANY_WEBSITE_URL in Frontend/.env'}
-          >
-            Requin Solutions Pvt. Ltd.
-          </a>
-        </footer>
+          {/* Footer placed directly under the Sign In button — ONLY "Requin Solutions Pvt. Ltd." is clickable */}
+          <footer className="pt-5 mt-5 border-t border-slate-100 text-center text-[13px] text-slate-600">
+            Designed &amp; Developed by{' '}
+            <span className="text-rose-500" aria-label="love">♥</span>{' '}
+            <a
+              href={companyUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-[#0F1E36] underline decoration-slate-300 underline-offset-2 hover:text-[#2F6F5E] hover:decoration-[#2F6F5E] transition-colors cursor-pointer"
+              title="Visit Requin Solutions Pvt. Ltd."
+            >
+              Requin Solutions Pvt. Ltd.
+            </a>
+          </footer>
+        </div>
       </section>
     </div>
   );

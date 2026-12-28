@@ -66,11 +66,11 @@ export function LoginPage() {
   };
 
   const inputBase =
-    'w-full h-11 rounded-lg border border-[#D4DCE6] bg-[#F8FAFC] text-sm text-[#0F1E36] placeholder:text-slate-400 transition-colors focus:bg-white focus:border-[#2F6F5E] focus:outline-none focus:ring-2 focus:ring-[#2F6F5E]/20';
+    'w-full h-12 rounded-lg border border-[#D4DCE6] bg-[#F8FAFC] text-[15px] text-[#0F1E36] placeholder:text-slate-400 transition-colors focus:bg-white focus:border-[#2F6F5E] focus:outline-none focus:ring-2 focus:ring-[#2F6F5E]/20';
 
   return (
     <AuthSplitLayout
-      brandIcon={<BrandMark size={26} />}
+      brandIcon={<BrandMark size={34} />}
       brandName="PaperFlow ERP"
       brandLabel="Manufacturing Workspace"
       panelBadge="Paper Plate Manufacturing ERP"
@@ -78,11 +78,11 @@ export function LoginPage() {
       description="Manage your complete paper plate manufacturing business through one connected platform — from raw material procurement and quality control to production, inventory, sales and dispatch."
       features={TENANT_FEATURES}
       footerLeft="Connected Manufacturing · Multi-Branch ERP"
-      footerRight="TENANT_WORKSPACE"
+      footerRight=""
     >
       <div>
-        <h2 className="text-2xl font-bold tracking-tight text-[#0F1E36]">Welcome Back</h2>
-        <p className="text-sm text-slate-500 mt-1.5">Sign in to your manufacturing workspace.</p>
+        <h2 className="text-[26px] font-bold tracking-tight text-[#0F1E36]">Welcome Back</h2>
+        <p className="text-[15px] text-slate-500 mt-1.5">Sign in to your manufacturing workspace.</p>
 
         {error && (
           <div
@@ -95,7 +95,7 @@ export function LoginPage() {
 
         <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-4">
           <div>
-            <label htmlFor="tenant-code" className="block text-xs font-semibold text-slate-700 mb-1.5">
+            <label htmlFor="tenant-code" className="block text-[13px] font-semibold text-slate-700 mb-1.5">
               Tenant Code <span className="text-rose-500">*</span>
             </label>
             <div className="relative">
@@ -114,7 +114,7 @@ export function LoginPage() {
           </div>
 
           <div>
-            <label htmlFor="tenant-email" className="block text-xs font-semibold text-slate-700 mb-1.5">
+            <label htmlFor="tenant-email" className="block text-[13px] font-semibold text-slate-700 mb-1.5">
               Email Address <span className="text-rose-500">*</span>
             </label>
             <div className="relative">
@@ -133,7 +133,7 @@ export function LoginPage() {
           </div>
 
           <div>
-            <label htmlFor="tenant-password" className="block text-xs font-semibold text-slate-700 mb-1.5">
+            <label htmlFor="tenant-password" className="block text-[13px] font-semibold text-slate-700 mb-1.5">
               Password <span className="text-rose-500">*</span>
             </label>
             <div className="relative">
@@ -162,7 +162,7 @@ export function LoginPage() {
           <button
             type="submit"
             disabled={submitting}
-            className="w-full h-11 mt-2 inline-flex items-center justify-center gap-2 rounded-lg bg-[#2F6F5E] hover:bg-[#255A4C] active:bg-[#1E4B3F] text-white text-sm font-semibold shadow-sm transition-colors focus:outline-none focus:ring-2 focus:ring-[#2F6F5E]/35 focus:ring-offset-2 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
+            className="w-full h-12 mt-2 inline-flex items-center justify-center gap-2 rounded-lg bg-[#2F6F5E] hover:bg-[#255A4C] active:bg-[#1E4B3F] text-white text-[15px] font-semibold shadow-sm transition-colors focus:outline-none focus:ring-2 focus:ring-[#2F6F5E]/35 focus:ring-offset-2 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
           >
             {submitting ? (
               <>
