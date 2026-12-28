@@ -3,7 +3,29 @@
  * backend RBAC permissions view, and Branch CRUD/status.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { Plus, RefreshCw, Eye, EyeOff, Pencil, Power, ShieldPlus, Lock } from 'lucide-react';
+import {
+  Plus,
+  RefreshCw,
+  Eye,
+  EyeOff,
+  Pencil,
+  Power,
+  ShieldPlus,
+  Lock,
+  Save,
+  LayoutDashboard,
+  Database,
+  ShoppingCart,
+  ShieldCheck,
+  Boxes,
+  FileSpreadsheet,
+  Factory,
+  Truck,
+  Undo2,
+  Scale,
+  BarChart3,
+  Users as UsersIcon,
+} from 'lucide-react';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { Button, Field, inputClass, Modal, PageHeader, PasswordInput, sanitizePhone, SectionTabs, selectClass, StatusText } from '../ui/Primitives.jsx';
@@ -14,10 +36,163 @@ const SYSTEM_ROLES = [
   'PRODUCTION_MANAGER', 'QC_MANAGER', 'SALES_MANAGER', 'ACCOUNTANT', 'DISPATCH_MANAGER', 'STAFF',
 ];
 
+const MODULE_PERMISSION_MATRIX = [
+  {
+    id: 'dashboard',
+    label: 'Dashboard',
+    desc: 'Operational KPIs, graphs & recent activity',
+    icon: LayoutDashboard,
+    read: ['dashboard:view'],
+    edit: [],
+  },
+  {
+    id: 'master-data',
+    label: 'Master Data',
+    desc: 'Customers, suppliers, raw materials & finished goods',
+    icon: Database,
+    read: ['customers:read', 'suppliers:read', 'raw_materials:read', 'finished_goods:read'],
+    edit: [
+      'customers:create', 'customers:update', 'customers:delete',
+      'suppliers:create', 'suppliers:update', 'suppliers:delete',
+      'raw_materials:create', 'raw_materials:update', 'raw_materials:delete',
+      'finished_goods:create', 'finished_goods:update', 'finished_goods:delete',
+    ],
+  },
+  {
+    id: 'purchase',
+    label: 'Purchase',
+    desc: 'Purchase orders & goods receipt notes (GRN)',
+    icon: ShoppingCart,
+    read: ['purchase_orders:read', 'grn:read'],
+    edit: [
+      'purchase_orders:create', 'purchase_orders:update', 'purchase_orders:approve', 'purchase_orders:cancel',
+      'grn:create', 'grn:update', 'grn:cancel',
+    ],
+  },
+  {
+    id: 'qc',
+    label: 'Quality Control (QC)',
+    desc: 'Inbound & outbound inspections and approvals',
+    icon: ShieldCheck,
+    read: ['qc:read'],
+    edit: ['qc:inspect', 'qc:approve'],
+  },
+  {
+    id: 'inventory',
+    label: 'Inventory & Stock',
+    desc: 'Stock ledger, transfers, locations & rolls',
+    icon: Boxes,
+    read: ['inventory:view', 'roll_traceability:view'],
+    edit: ['inventory:transfer', 'inventory:adjust', 'inventory:locations_manage'],
+  },
+  {
+    id: 'sales',
+    label: 'Sales & Billing',
+    desc: 'Sales orders, GST invoices & payments',
+    icon: FileSpreadsheet,
+    read: ['sales_orders:read', 'invoices:read', 'payments:read'],
+    edit: [
+      'sales_orders:create', 'sales_orders:update', 'sales_orders:approve', 'sales_orders:cancel',
+      'invoices:create', 'invoices:update', 'invoices:post', 'invoices:cancel',
+      'payments:create', 'payments:update', 'payments:cancel',
+    ],
+  },
+  {
+    id: 'production',
+    label: 'Production',
+    desc: 'Work orders, material issues, entries & packaging',
+    icon: Factory,
+    read: ['work_orders:read', 'material_issues:read', 'production:read', 'packaging:read'],
+    edit: [
+      'work_orders:create', 'work_orders:update', 'work_orders:cancel',
+      'material_issues:create', 'material_issues:cancel',
+      'production:create', 'production:update',
+      'packaging:create', 'packaging:cancel',
+    ],
+  },
+  {
+    id: 'dispatch',
+    label: 'Delivery & Dispatch',
+    desc: 'Vehicle dispatches & delivery register',
+    icon: Truck,
+    read: ['dispatch:read', 'delivery:read'],
+    edit: ['dispatch:create', 'dispatch:update', 'dispatch:cancel', 'delivery:create', 'delivery:update'],
+  },
+  {
+    id: 'returns',
+    label: 'Returns',
+    desc: 'Sales & purchase returns with approvals',
+    icon: Undo2,
+    read: ['returns:read'],
+    edit: ['returns:create', 'returns:update', 'returns:approve', 'returns:cancel'],
+  },
+  {
+    id: 'financial-adjustments',
+    label: 'Financial Adjustments',
+    desc: 'Debit & credit adjustments for parties',
+    icon: Scale,
+    read: ['financial_adjustments:read'],
+    edit: [
+      'financial_adjustments:create', 'financial_adjustments:update',
+      'financial_adjustments:approve', 'financial_adjustments:cancel',
+    ],
+  },
+  {
+    id: 'reports',
+    label: 'Reports & Administration',
+    desc: 'Reports, audit logs & business settings',
+    icon: BarChart3,
+    read: ['reports:view', 'audit_logs:view'],
+    edit: ['settings:manage'],
+  },
+  {
+    id: 'users',
+    label: 'User & Permissions',
+    desc: 'Team accounts, roles & branch management',
+    icon: UsersIcon,
+    read: ['users:read'],
+    edit: ['users:create', 'users:update', 'users:assign_role', 'branches:manage'],
+  },
+];
+
+const getInitials = (name) => {
+  if (!name) return 'U';
+  const parts = String(name).trim().split(/\s+/);
+  return parts.length >= 2
+    ? (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
+    : parts[0].slice(0, 2).toUpperCase();
+};
+
+function ToggleSwitch({ checked, disabled, onChange, label }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      onClick={onChange}
+      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2F6F5E]/40 ${
+        disabled ? 'cursor-not-allowed opacity-70' : 'cursor-pointer'
+      } ${checked ? 'bg-[#1E5345]' : 'bg-slate-200 hover:bg-slate-300'}`}
+    >
+      <span
+        className={`inline-block h-4.5 w-4.5 transform rounded-full bg-white shadow-xs transition-transform duration-150 ${
+          checked ? 'translate-x-[22px]' : 'translate-x-[3px]'
+        }`}
+      />
+    </button>
+  );
+}
+
 export function UsersPermissionsModule() {
-  const { user, permissions, branches, can, toast, askConfirm, refreshSession } = useAuth();
+  const { user, branches, can, toast, askConfirm, refreshSession } = useAuth();
   const [tab, setTab] = useState('users');
   const [rows, setRows] = useState([]);
+  const [allUsers, setAllUsers] = useState([]);
+  const [selectedUserId, setSelectedUserId] = useState('');
+  const [draftPerms, setDraftPerms] = useState([]);
+  const [savingPerms, setSavingPerms] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -38,8 +213,17 @@ export function UsersPermissionsModule() {
     setLoading(true);
     setError('');
     try {
-      if (tab === 'users') setRows(extractItems(await api.get('/users')));
-      if (tab === 'branches') setRows(extractItems(await api.get('/branches')));
+      if (tab === 'users') {
+        const list = extractItems(await api.get('/users'));
+        setRows(list);
+        setAllUsers(list);
+      } else if (tab === 'branches') {
+        setRows(extractItems(await api.get('/branches')));
+      } else if (tab === 'roles') {
+        const list = extractItems(await api.get('/users'));
+        setAllUsers(list);
+        setSelectedUserId((prev) => (prev && list.some((u) => u.user_id === prev) ? prev : list[0]?.user_id || ''));
+      }
     } catch (err) {
       setError(err.message);
       setRows([]);
@@ -49,8 +233,108 @@ export function UsersPermissionsModule() {
   }, [tab]);
 
   useEffect(() => {
-    if (tab !== 'roles') load();
+    load();
   }, [tab, load]);
+
+  const selectedPermUser = allUsers.find((u) => u.user_id === selectedUserId) || null;
+  const selectedAssignment = selectedPermUser?.role_assignments_embedded?.[0] || null;
+  const isSelectedTenantAdmin = (selectedPermUser?.role_assignments_embedded || []).some(
+    (r) => r.role_name === 'TENANT_ADMIN'
+  );
+
+  useEffect(() => {
+    if (!selectedPermUser) {
+      setDraftPerms([]);
+      return;
+    }
+    const existing = new Set();
+    for (const ra of selectedPermUser.role_assignments_embedded || []) {
+      for (const p of ra.assigned_permissions || []) existing.add(p);
+    }
+    setDraftPerms(Array.from(existing));
+  }, [selectedPermUser]);
+
+  const hasRead = (mod) =>
+    isSelectedTenantAdmin || (mod.read.length > 0 && mod.read.every((p) => draftPerms.includes(p)));
+
+  const hasEdit = (mod) =>
+    isSelectedTenantAdmin || (mod.edit.length > 0 && mod.edit.every((p) => draftPerms.includes(p)));
+
+  const toggleRead = (mod) => {
+    if (isSelectedTenantAdmin) return;
+    setDraftPerms((prev) => {
+      const set = new Set(prev);
+      const currentlyOn = mod.read.every((p) => set.has(p));
+      if (currentlyOn) {
+        mod.read.forEach((p) => set.delete(p));
+        mod.edit.forEach((p) => set.delete(p));
+      } else {
+        mod.read.forEach((p) => set.add(p));
+      }
+      return Array.from(set);
+    });
+  };
+
+  const toggleEdit = (mod) => {
+    if (isSelectedTenantAdmin || mod.edit.length === 0) return;
+    setDraftPerms((prev) => {
+      const set = new Set(prev);
+      const currentlyOn = mod.edit.every((p) => set.has(p));
+      if (currentlyOn) {
+        mod.edit.forEach((p) => set.delete(p));
+      } else {
+        mod.read.forEach((p) => set.add(p));
+        mod.edit.forEach((p) => set.add(p));
+      }
+      return Array.from(set);
+    });
+  };
+
+  const setAllPermissions = (enable) => {
+    if (isSelectedTenantAdmin) return;
+    if (!enable) {
+      setDraftPerms([]);
+      return;
+    }
+    const all = new Set();
+    MODULE_PERMISSION_MATRIX.forEach((mod) => {
+      mod.read.forEach((p) => all.add(p));
+      mod.edit.forEach((p) => all.add(p));
+    });
+    setDraftPerms(Array.from(all));
+  };
+
+  const savePermissions = async () => {
+    if (!selectedPermUser) return;
+    if (isSelectedTenantAdmin) {
+      toast('Tenant Admin always has full permissions.', 'info');
+      return;
+    }
+    const targetRole = selectedAssignment?.role_name || 'STAFF';
+    const targetScope = selectedAssignment?.branch_scope || 'ASSIGNED';
+    const targetBranch = targetScope === 'ALL' ? null : (selectedAssignment?.branch_id || branches[0]?.branch_id || null);
+
+    setSavingPerms(true);
+    try {
+      const res = await api.post(`/users/${selectedPermUser.user_id}/assign-role`, {
+        role_name: targetRole,
+        branch_scope: targetScope,
+        branch_id: targetBranch,
+        assigned_permissions: draftPerms,
+      });
+      if (res?.data) {
+        setAllUsers((prev) => prev.map((u) => (u.user_id === res.data.user_id ? res.data : u)));
+      }
+      toast(`Permissions saved for ${selectedPermUser.name}.`);
+      if (selectedPermUser.user_id === user?.user_id) {
+        refreshSession();
+      }
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      setSavingPerms(false);
+    }
+  };
 
   const createUser = async (e) => {
     e.preventDefault();
@@ -275,7 +559,7 @@ export function UsersPermissionsModule() {
         subtitle="Tenant users, backend-enforced embedded roles & permissions, and branch access."
         actions={
           <div className="flex gap-2">
-            {tab !== 'roles' && <Button variant="secondary" size="sm" onClick={load}><RefreshCw className="w-3.5 h-3.5" /> Refresh</Button>}
+            <Button variant="secondary" size="sm" onClick={load}><RefreshCw className="w-3.5 h-3.5" /> Refresh</Button>
             {tab === 'users' && can('users:create') && <Button variant="primary" size="sm" onClick={() => { setUserForm({ name: '', email: '', phone: '', address: '', password: '', role_name: 'STAFF', branch_id: branches[0]?.branch_id || '' }); setUserOpen(true); }}><Plus className="w-3.5 h-3.5" /> Add User</Button>}
             {tab === 'branches' && can('branches:manage') && <Button variant="primary" size="sm" onClick={() => { setBranchForm({ branch_name: '', address: '', GSTIN: '' }); setBranchOpen(true); }}><Plus className="w-3.5 h-3.5" /> Add Branch</Button>}
           </div>
@@ -287,24 +571,158 @@ export function UsersPermissionsModule() {
       {tab === 'branches' && <LiveTable columns={branchCols} rows={rows} loading={loading} error={error} onRefresh={load} />}
 
       {tab === 'roles' && (
-        <div className="bg-white border border-[#E2E7EE] rounded-lg p-5 space-y-4">
-          <div>
-            <h3 className="text-sm font-semibold text-[#0F1E36]">Your Assigned Roles</h3>
-            <p className="text-xs text-slate-500 mt-0.5">Stored as embedded assignments inside USER and verified server-side on every API call.</p>
-            <div className="mt-2 flex flex-wrap gap-2">
-              {(user?.role_assignments_embedded || []).map((r, idx) => (
-                <span key={idx} className="px-2.5 py-1 rounded bg-[#EEF5F2] text-[#174236] border border-[#CFE2DA] text-xs font-medium">{r.role_name} · {r.branch_scope}{r.branch_id ? ` (${r.branch_id})` : ''}</span>
-              ))}
+        <div className="space-y-5">
+          {/* Users Strip on Top */}
+          <div className="bg-white border border-[#DCE5E1] rounded-xl p-4 sm:p-5 shadow-[0_1px_3px_rgba(15,30,54,0.03)]">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3.5">
+              <div>
+                <h3 className="text-[16px] font-bold text-[#0F1E36]">Select User</h3>
+                <p className="text-[13px] text-slate-500">Pick a user below to manage their module Read &amp; Edit access.</p>
+              </div>
+              <span className="text-[12.5px] font-semibold text-[#1E5345] bg-[#EAF4EF] border border-[#CFE2DA] px-2.5 py-1 rounded-full self-start sm:self-auto">
+                {allUsers.length} {allUsers.length === 1 ? 'User' : 'Users'}
+              </span>
             </div>
+
+            {allUsers.length === 0 ? (
+              <p className="text-[13.5px] text-slate-500 py-4">{loading ? 'Loading users...' : 'No users found.'}</p>
+            ) : (
+              <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
+                {allUsers.map((u) => {
+                  const selected = u.user_id === selectedUserId;
+                  const roleLabel = (u.role_assignments_embedded || []).map((r) => r.role_name).join(', ') || 'STAFF';
+                  return (
+                    <button
+                      key={u.user_id}
+                      type="button"
+                      onClick={() => setSelectedUserId(u.user_id)}
+                      className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl border text-left transition-all cursor-pointer shrink-0 min-w-[215px] ${
+                        selected
+                          ? 'bg-gradient-to-r from-[#174236] to-[#2F6F5E] text-white border-transparent shadow-[0_6px_16px_-8px_rgba(23,66,54,0.55)]'
+                          : 'bg-[#F8FBFA] text-[#0F1E36] border-[#DCE5E1] hover:border-[#8DBAA8] hover:bg-white'
+                      }`}
+                    >
+                      <div
+                        className={`w-9 h-9 rounded-full flex items-center justify-center text-[12.5px] font-bold shrink-0 ${
+                          selected ? 'bg-white/20 text-white' : 'bg-[#E6F1EC] text-[#174236]'
+                        }`}
+                      >
+                        {getInitials(u.name)}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-[14px] font-bold truncate leading-tight">{u.name}</p>
+                        <p className={`text-[11.5px] truncate mt-0.5 ${selected ? 'text-[#CCF2E4]' : 'text-slate-500'}`}>
+                          {roleLabel}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
-          <div>
-            <h3 className="text-sm font-semibold text-[#0F1E36]">Accessible Branches ({branches.length})</h3>
-            <div className="mt-2 flex flex-wrap gap-2">{branches.map((b) => <span key={b.branch_id} className="px-2.5 py-1 rounded bg-slate-100 text-slate-700 text-xs">{b.branch_name} ({b.branch_id})</span>)}</div>
-          </div>
-          <div>
-            <h3 className="text-sm font-semibold text-[#0F1E36]">Effective Permissions ({permissions.length})</h3>
-            <div className="mt-2 flex flex-wrap gap-1.5 max-h-60 overflow-y-auto">{permissions.map((p) => <span key={p} className="px-2 py-0.5 rounded bg-slate-50 border border-slate-200 text-[11px] font-mono text-slate-700">{p}</span>)}</div>
-          </div>
+
+          {/* Modules Permission Matrix Below */}
+          {selectedPermUser && (
+            <div className="bg-white border border-[#DCE5E1] rounded-xl shadow-[0_1px_3px_rgba(15,30,54,0.03)] overflow-hidden">
+              <div className="px-5 py-4 border-b border-[#E6ECE9] flex flex-col md:flex-row md:items-center justify-between gap-3 bg-[#FAFDFB]">
+                <div className="min-w-0">
+                  <h3 className="text-[16.5px] font-bold text-[#0F1E36] flex flex-wrap items-center gap-2">
+                    <span>Module Permissions — {selectedPermUser.name}</span>
+                    {isSelectedTenantAdmin && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#EAF5F0] text-[#17523F] border border-[#C6E2D6] text-[11.5px] font-bold">
+                        <Lock className="w-3 h-3" /> Full Admin Access
+                      </span>
+                    )}
+                  </h3>
+                  <p className="text-[13px] text-slate-500 mt-0.5 truncate">
+                    {selectedPermUser.email} · Toggle Read or Edit access for each module below.
+                  </p>
+                </div>
+
+                {can('users:assign_role') && !isSelectedTenantAdmin && (
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <Button variant="secondary" size="sm" onClick={() => setAllPermissions(true)}>
+                      Turn All On
+                    </Button>
+                    <Button variant="secondary" size="sm" onClick={() => setAllPermissions(false)}>
+                      Turn All Off
+                    </Button>
+                    <Button variant="accent" size="sm" onClick={savePermissions} disabled={savingPerms}>
+                      <Save className="w-3.5 h-3.5" />
+                      {savingPerms ? 'Saving...' : 'Save Permissions'}
+                    </Button>
+                  </div>
+                )}
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="bg-[#F5F9F7] border-b border-[#DCE5E1]">
+                      <th className="px-5 py-3 text-[12px] font-bold uppercase tracking-wider text-slate-500">Module</th>
+                      <th className="px-5 py-3 text-[12px] font-bold uppercase tracking-wider text-slate-500 text-center w-[150px]">Read</th>
+                      <th className="px-5 py-3 text-[12px] font-bold uppercase tracking-wider text-slate-500 text-center w-[150px]">Edit</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#EDF2F0]">
+                    {MODULE_PERMISSION_MATRIX.map((mod) => {
+                      const ModIcon = mod.icon;
+                      const readOn = hasRead(mod);
+                      const editOn = hasEdit(mod);
+                      const readDisabled = isSelectedTenantAdmin || !can('users:assign_role');
+                      const editDisabled = isSelectedTenantAdmin || !can('users:assign_role') || mod.edit.length === 0;
+                      return (
+                        <tr key={mod.id} className="hover:bg-[#F8FBFA] transition-colors">
+                          <td className="px-5 py-3.5">
+                            <div className="flex items-center gap-3">
+                              <div className="w-9 h-9 rounded-lg bg-[#EFF6F3] text-[#1E5345] border border-[#DCE8E2] flex items-center justify-center shrink-0">
+                                <ModIcon className="w-4.5 h-4.5" />
+                              </div>
+                              <div className="min-w-0">
+                                <p className="text-[14.5px] font-bold text-[#0F1E36]">{mod.label}</p>
+                                <p className="text-[12.5px] text-slate-500">{mod.desc}</p>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-5 py-3.5">
+                            <div className="flex flex-col items-center gap-1">
+                              <ToggleSwitch
+                                checked={readOn}
+                                disabled={readDisabled}
+                                onChange={() => toggleRead(mod)}
+                                label={`Toggle read permission for ${mod.label}`}
+                              />
+                              <span className={`text-[11px] font-bold uppercase tracking-wide ${readOn ? 'text-[#1E5345]' : 'text-slate-400'}`}>
+                                {readOn ? 'ON' : 'OFF'}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="px-5 py-3.5">
+                            {mod.edit.length === 0 ? (
+                              <span className="block text-center text-[12px] text-slate-400 font-medium">View only</span>
+                            ) : (
+                              <div className="flex flex-col items-center gap-1">
+                                <ToggleSwitch
+                                  checked={editOn}
+                                  disabled={editDisabled}
+                                  onChange={() => toggleEdit(mod)}
+                                  label={`Toggle edit permission for ${mod.label}`}
+                                />
+                                <span className={`text-[11px] font-bold uppercase tracking-wide ${editOn ? 'text-[#1E5345]' : 'text-slate-400'}`}>
+                                  {editOn ? 'ON' : 'OFF'}
+                                </span>
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
         </div>
       )}
 

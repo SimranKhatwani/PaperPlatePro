@@ -210,9 +210,9 @@ function ErpShell() {
         <div className="fixed inset-0 z-30 bg-[#0F1E36]/45 backdrop-blur-[1px] lg:hidden" onClick={() => setMobileOpen(false)} />
       )}
 
-      {/* Sidebar */}
+      {/* Sidebar — fixed to full viewport height on desktop so it never leaves blank space when scrolling */}
       <aside
-        className={`fixed lg:sticky top-0 left-0 z-40 h-screen bg-white border-r border-[#DCE5E1] flex flex-col shrink-0 transition-all duration-200 shadow-[1px_0_12px_rgba(15,30,54,0.03)] ${
+        className={`fixed top-0 left-0 z-40 h-screen bg-white border-r border-[#DCE5E1] flex flex-col shrink-0 transition-all duration-200 shadow-[1px_0_12px_rgba(15,30,54,0.03)] ${
           collapsed ? 'lg:w-[80px]' : 'lg:w-[278px]'
         } ${mobileOpen ? 'translate-x-0 w-[280px]' : '-translate-x-full lg:translate-x-0'}`}
       >
@@ -318,7 +318,7 @@ function ErpShell() {
       </aside>
 
       {/* Content Area */}
-      <div className="flex-1 flex flex-col min-w-0 w-full">
+      <div className={`flex-1 flex flex-col min-w-0 w-full transition-all duration-200 ${collapsed ? 'lg:pl-[80px]' : 'lg:pl-[278px]'}`}>
         {/* Topbar */}
         <header className="sticky top-0 z-20 h-[72px] w-full bg-white/95 backdrop-blur-md border-b border-[#DCE5E1] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
