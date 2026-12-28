@@ -1,25 +1,36 @@
 /**
- * @file Module 10: Financial Adjustments — Customer/Supplier Credit & Debit notes.
+ * @file Module 10: Financial Adjustments — Create, post & cancel credit/debit adjustments.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { Plus, RefreshCw } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { Button, PageHeader, StatusText } from '../ui/Primitives.jsx';
+import { Button, Field, inputClass, Modal, PageHeader, selectClass, StatusText } from '../ui/Primitives.jsx';
 import { extractItems, LiveTable } from '../ui/LiveTable.jsx';
 import { formatDate, formatINR } from '../../utils/calculations.js';
 
 export function FinancialAdjustmentsModule() {
-  const { activeBranchId, can, toast } = useAuth();
+  const { activeBranchId, can, toast, askConfirm } = useAuth();
   const [rows, setRows] = useState([]);
+  const [customers, setCustomers] = useState([]);
+  const [suppliers, setSuppliers] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [createOpen, setCreateOpen] = useState(false);
+  const [form, setForm] = useState({ adjustment_type: 'CUSTOMER_CREDIT', customer_id: '', supplier_id: '', reference_type: 'SALES_INVOICE', reference_id: '', taxable_amount: '', CGST: 0, SGST: 0, IGST: 0, reason: '' });
 
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      setRows(extractItems(await api.get('/financial-adjustments', { params: { branch_id: activeBranchId || undefined, limit: 100 } })));
+      const [aRes, cRes, sRes] = await Promise.all([
+        api.get('/financial-adjustments', { params: { branch_id: activeBranchId || undefined, limit: 100 } }),
+        api.get('/customers', { params: { limit: 100 } }),
+        api.get('/suppliers', { params: { limit: 100 } }),
+      ]);
+      setRows(extractItems(aRes));
+      setCustomers(extractItems(cRes));
+      setSuppliers(extractItems(sRes));
     } catch (err) {
       setError(err.message);
       setRows([]);
@@ -32,10 +43,50 @@ export function FinancialAdjustmentsModule() {
     load();
   }, [load]);
 
+  const isCustomer = form.adjustment_type.startsWith('CUSTOMER_');
+
+  const handleCreate = async (e) => {
+    e.preventDefault();
+    try {
+      await api.post('/financial-adjustments', {
+        branch_id: activeBranchId,
+        adjustment_type: form.adjustment_type,
+        customer_id: isCustomer ? form.customer_id : null,
+        supplier_id: !isCustomer ? form.supplier_id : null,
+        reference_type: form.reference_type,
+        reference_id: form.reference_id,
+        taxable_amount: Number(form.taxable_amount),
+        CGST: Number(form.CGST || 0),
+        SGST: Number(form.SGST || 0),
+        IGST: Number(form.IGST || 0),
+        reason: form.reason,
+      });
+      toast('Financial adjustment created.');
+      setCreateOpen(false);
+      load();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  };
+
   const postAdjustment = async (id) => {
+    const ok = await askConfirm({ title: 'Post Adjustment?', message: 'Posted adjustments update party outstanding balances.', confirmLabel: 'Post' });
+    if (!ok) return;
     try {
       await api.post(`/financial-adjustments/${id}/post`);
       toast('Adjustment posted.');
+      load();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  };
+
+  const cancelAdjustment = async (id) => {
+    const ok = await askConfirm({ title: 'Cancel Adjustment?', message: 'Cancelled adjustments are excluded from outstanding balances.', confirmLabel: 'Cancel', danger: true });
+    if (!ok) return;
+    try {
+      await api.post(`/financial-adjustments/${id}/cancel`);
+      toast('Adjustment cancelled.', 'info');
       load();
     } catch (err) {
       toast(err.message, 'error');
@@ -54,10 +105,12 @@ export function FinancialAdjustmentsModule() {
     {
       key: 'actions',
       label: 'Actions',
-      render: (r) =>
-        r.status === 'DRAFT' && can('financial_adjustments:approve') ? (
-          <Button size="sm" variant="primary" onClick={() => postAdjustment(r.adjustment_id)}>Post</Button>
-        ) : null,
+      render: (r) => (
+        <div className="flex gap-1.5">
+          {r.status === 'DRAFT' && can('financial_adjustments:approve') && <Button size="sm" variant="primary" onClick={() => postAdjustment(r.adjustment_id)}>Post</Button>}
+          {r.status !== 'CANCELLED' && can('financial_adjustments:cancel') && <Button size="sm" variant="dangerOutline" onClick={() => cancelAdjustment(r.adjustment_id)}>Cancel</Button>}
+        </div>
+      ),
     },
   ];
 
@@ -66,9 +119,30 @@ export function FinancialAdjustmentsModule() {
       <PageHeader
         title="Financial Adjustments"
         subtitle="Customer and supplier credit/debit adjustments with GST breakdown."
-        actions={<Button variant="secondary" size="sm" onClick={load}><RefreshCw className="w-3.5 h-3.5" /> Refresh</Button>}
+        actions={
+          <div className="flex gap-2">
+            <Button variant="secondary" size="sm" onClick={load}><RefreshCw className="w-3.5 h-3.5" /> Refresh</Button>
+            {can('financial_adjustments:create') && <Button variant="primary" size="sm" onClick={() => { setForm({ adjustment_type: 'CUSTOMER_CREDIT', customer_id: customers[0]?.customer_id || '', supplier_id: suppliers[0]?.supplier_id || '', reference_type: 'SALES_INVOICE', reference_id: '', taxable_amount: '', CGST: 0, SGST: 0, IGST: 0, reason: '' }); setCreateOpen(true); }}><Plus className="w-3.5 h-3.5" /> New Adjustment</Button>}
+          </div>
+        }
       />
       <LiveTable columns={columns} rows={rows} loading={loading} error={error} onRefresh={load} />
+
+      <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Create Financial Adjustment">
+        <form onSubmit={handleCreate} className="space-y-3">
+          <Field label="Type"><select className={selectClass} value={form.adjustment_type} onChange={(e) => setForm({ ...form, adjustment_type: e.target.value })}><option>CUSTOMER_CREDIT</option><option>CUSTOMER_DEBIT</option><option>SUPPLIER_CREDIT</option><option>SUPPLIER_DEBIT</option></select></Field>
+          {isCustomer ? (
+            <Field label="Customer" required><select className={selectClass} required value={form.customer_id} onChange={(e) => setForm({ ...form, customer_id: e.target.value })}>{customers.map((c) => <option key={c.customer_id} value={c.customer_id}>{c.customer_name}</option>)}</select></Field>
+          ) : (
+            <Field label="Supplier" required><select className={selectClass} required value={form.supplier_id} onChange={(e) => setForm({ ...form, supplier_id: e.target.value })}>{suppliers.map((s) => <option key={s.supplier_id} value={s.supplier_id}>{s.supplier_name}</option>)}</select></Field>
+          )}
+          <Field label="Reference Type"><select className={selectClass} value={form.reference_type} onChange={(e) => setForm({ ...form, reference_type: e.target.value })}><option>SALES_INVOICE</option><option>GRN</option><option>RETURN</option><option>PAYMENT</option><option>GENERAL</option></select></Field>
+          <Field label="Reference ID" required><input className={inputClass} required value={form.reference_id} onChange={(e) => setForm({ ...form, reference_id: e.target.value })} /></Field>
+          <Field label="Taxable Amount" required><input type="number" step="0.01" required className={inputClass} value={form.taxable_amount} onChange={(e) => setForm({ ...form, taxable_amount: e.target.value })} /></Field>
+          <Field label="Reason" required><input className={inputClass} required value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} /></Field>
+          <div className="flex justify-end gap-2 pt-2"><Button variant="secondary" type="button" onClick={() => setCreateOpen(false)}>Cancel</Button><Button variant="primary" type="submit">Create</Button></div>
+        </form>
+      </Modal>
     </div>
   );
 }

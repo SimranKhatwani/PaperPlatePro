@@ -1,11 +1,11 @@
 /**
- * @file Module 8: Delivery & Dispatch — Vehicle Dispatches and Delivery Register.
+ * @file Module 8: Delivery & Dispatch — Create vehicle dispatches, delivery records, and status updates.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { Plus, RefreshCw } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { Button, PageHeader, SectionTabs, StatusText } from '../ui/Primitives.jsx';
+import { Button, Field, inputClass, Modal, PageHeader, SectionTabs, selectClass, StatusText } from '../ui/Primitives.jsx';
 import { extractItems, LiveTable } from '../ui/LiveTable.jsx';
 import { formatDate } from '../../utils/calculations.js';
 
@@ -13,8 +13,32 @@ export function DispatchModule() {
   const { activeBranchId, can, toast } = useAuth();
   const [tab, setTab] = useState('dispatches');
   const [rows, setRows] = useState([]);
+  const [customers, setCustomers] = useState([]);
+  const [dispatches, setDispatches] = useState([]);
+  const [invoices, setInvoices] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+
+  const [dspOpen, setDspOpen] = useState(false);
+  const [dspForm, setDspForm] = useState({ customer_id: '', vehicle_number: '', driver_name: '', driver_phone: '', invoice_id: '' });
+
+  const [delOpen, setDelOpen] = useState(false);
+  const [delForm, setDelForm] = useState({ dispatch_id: '', delivery_address: '', receiver_name: '', receiver_phone: '', delivery_status: 'PENDING' });
+
+  const loadRefs = useCallback(async () => {
+    try {
+      const [cRes, iRes, dRes] = await Promise.all([
+        api.get('/customers', { params: { limit: 100 } }),
+        api.get('/sales-invoices', { params: { branch_id: activeBranchId || undefined, limit: 100 } }),
+        api.get('/dispatches', { params: { branch_id: activeBranchId || undefined, limit: 100 } }),
+      ]);
+      setCustomers(extractItems(cRes));
+      setInvoices(extractItems(iRes));
+      setDispatches(extractItems(dRes));
+    } catch {
+      // handled per tab
+    }
+  }, [activeBranchId]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -33,7 +57,40 @@ export function DispatchModule() {
 
   useEffect(() => {
     load();
-  }, [load]);
+    loadRefs();
+  }, [load, loadRefs]);
+
+  const createDispatch = async (e) => {
+    e.preventDefault();
+    try {
+      await api.post('/dispatches', {
+        branch_id: activeBranchId,
+        customer_id: dspForm.customer_id,
+        vehicle_number: dspForm.vehicle_number,
+        driver_name: dspForm.driver_name,
+        driver_phone: dspForm.driver_phone,
+        invoice_references_embedded: dspForm.invoice_id ? [{ invoice_id: dspForm.invoice_id }] : [],
+      });
+      toast('Vehicle dispatch created.');
+      setDspOpen(false);
+      load();
+      loadRefs();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  };
+
+  const createDelivery = async (e) => {
+    e.preventDefault();
+    try {
+      await api.post('/deliveries', { branch_id: activeBranchId, ...delForm });
+      toast('Delivery record created.');
+      setDelOpen(false);
+      load();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  };
 
   const markDelivered = async (deliveryId) => {
     try {
@@ -62,14 +119,7 @@ export function DispatchModule() {
       { key: 'receiver_name', label: 'Receiver' },
       { key: 'delivery_address', label: 'Address' },
       { key: 'delivery_status', label: 'Status', render: (r) => <StatusText value={r.delivery_status} /> },
-      {
-        key: 'actions',
-        label: 'Actions',
-        render: (r) =>
-          r.delivery_status !== 'DELIVERED' && can('delivery:update') ? (
-            <Button size="sm" variant="primary" onClick={() => markDelivered(r.delivery_id)}>Mark Delivered</Button>
-          ) : null,
-      },
+      { key: 'actions', label: 'Actions', render: (r) => r.delivery_status !== 'DELIVERED' && can('delivery:update') ? <Button size="sm" variant="primary" onClick={() => markDelivered(r.delivery_id)}>Mark Delivered</Button> : null },
     ],
   };
 
@@ -78,17 +128,38 @@ export function DispatchModule() {
       <PageHeader
         title="Delivery & Dispatch"
         subtitle="Vehicle dispatches and delivery tracking register."
-        actions={<Button variant="secondary" size="sm" onClick={load}><RefreshCw className="w-3.5 h-3.5" /> Refresh</Button>}
+        actions={
+          <div className="flex gap-2">
+            <Button variant="secondary" size="sm" onClick={() => { load(); loadRefs(); }}><RefreshCw className="w-3.5 h-3.5" /> Refresh</Button>
+            {tab === 'dispatches' && can('dispatch:create') && <Button variant="primary" size="sm" onClick={() => { setDspForm({ customer_id: customers[0]?.customer_id || '', vehicle_number: '', driver_name: '', driver_phone: '', invoice_id: '' }); setDspOpen(true); }}><Plus className="w-3.5 h-3.5" /> New Dispatch</Button>}
+            {tab === 'deliveries' && can('delivery:create') && <Button variant="primary" size="sm" onClick={() => { setDelForm({ dispatch_id: dispatches[0]?.dispatch_id || '', delivery_address: '', receiver_name: '', receiver_phone: '', delivery_status: 'PENDING' }); setDelOpen(true); }}><Plus className="w-3.5 h-3.5" /> New Delivery</Button>}
+          </div>
+        }
       />
-      <SectionTabs
-        active={tab}
-        onChange={setTab}
-        tabs={[
-          { id: 'dispatches', label: 'Vehicle Dispatches' },
-          { id: 'deliveries', label: 'Delivery Register' },
-        ]}
-      />
+      <SectionTabs active={tab} onChange={setTab} tabs={[{ id: 'dispatches', label: 'Vehicle Dispatches' }, { id: 'deliveries', label: 'Delivery Register' }]} />
       <LiveTable columns={columnsMap[tab]} rows={rows} loading={loading} error={error} onRefresh={load} />
+
+      <Modal open={dspOpen} onClose={() => setDspOpen(false)} title="Create Vehicle Dispatch">
+        <form onSubmit={createDispatch} className="space-y-3">
+          <Field label="Customer" required><select className={selectClass} required value={dspForm.customer_id} onChange={(e) => setDspForm({ ...dspForm, customer_id: e.target.value })}>{customers.map((c) => <option key={c.customer_id} value={c.customer_id}>{c.customer_name}</option>)}</select></Field>
+          <Field label="Vehicle Number" required><input className={inputClass} required value={dspForm.vehicle_number} onChange={(e) => setDspForm({ ...dspForm, vehicle_number: e.target.value })} /></Field>
+          <Field label="Driver Name" required><input className={inputClass} required value={dspForm.driver_name} onChange={(e) => setDspForm({ ...dspForm, driver_name: e.target.value })} /></Field>
+          <Field label="Driver Phone" required><input className={inputClass} required value={dspForm.driver_phone} onChange={(e) => setDspForm({ ...dspForm, driver_phone: e.target.value })} /></Field>
+          <Field label="Invoice (optional)"><select className={selectClass} value={dspForm.invoice_id} onChange={(e) => setDspForm({ ...dspForm, invoice_id: e.target.value })}><option value="">None</option>{invoices.map((i) => <option key={i.invoice_id} value={i.invoice_id}>{i.invoice_number}</option>)}</select></Field>
+          <div className="flex justify-end gap-2 pt-2"><Button variant="secondary" type="button" onClick={() => setDspOpen(false)}>Cancel</Button><Button variant="primary" type="submit">Create Dispatch</Button></div>
+        </form>
+      </Modal>
+
+      <Modal open={delOpen} onClose={() => setDelOpen(false)} title="Create Delivery Record">
+        <form onSubmit={createDelivery} className="space-y-3">
+          <Field label="Dispatch" required><select className={selectClass} required value={delForm.dispatch_id} onChange={(e) => setDelForm({ ...delForm, dispatch_id: e.target.value })}>{dispatches.map((d) => <option key={d.dispatch_id} value={d.dispatch_id}>{d.dispatch_number} ({d.vehicle_number})</option>)}</select></Field>
+          <Field label="Receiver Name" required><input className={inputClass} required value={delForm.receiver_name} onChange={(e) => setDelForm({ ...delForm, receiver_name: e.target.value })} /></Field>
+          <Field label="Receiver Phone" required><input className={inputClass} required value={delForm.receiver_phone} onChange={(e) => setDelForm({ ...delForm, receiver_phone: e.target.value })} /></Field>
+          <Field label="Delivery Address" required><input className={inputClass} required value={delForm.delivery_address} onChange={(e) => setDelForm({ ...delForm, delivery_address: e.target.value })} /></Field>
+          <Field label="Status"><select className={selectClass} value={delForm.delivery_status} onChange={(e) => setDelForm({ ...delForm, delivery_status: e.target.value })}><option>PENDING</option><option>IN_TRANSIT</option><option>PARTIALLY_DELIVERED</option><option>DELIVERED</option><option>FAILED</option></select></Field>
+          <div className="flex justify-end gap-2 pt-2"><Button variant="secondary" type="button" onClick={() => setDelOpen(false)}>Cancel</Button><Button variant="primary" type="submit">Save Delivery</Button></div>
+        </form>
+      </Modal>
     </div>
   );
 }

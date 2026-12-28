@@ -1,19 +1,23 @@
 /**
- * @file Module 4: Quality Control (QC) — Inbound QC, Outbound QC, Passed Stock, Rejected Stock.
+ * @file Module 4: Quality Control (QC) — Inbound/Outbound QC creation, approval & rejection.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { Plus, RefreshCw } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { Button, PageHeader, SectionTabs, StatusText } from '../ui/Primitives.jsx';
+import { Button, Field, inputClass, Modal, PageHeader, SectionTabs, selectClass, StatusText } from '../ui/Primitives.jsx';
 import { extractItems, LiveTable } from '../ui/LiveTable.jsx';
 
 export function QualityControlModule() {
-  const { activeBranchId, can, toast } = useAuth();
+  const { activeBranchId, can, toast, askConfirm } = useAuth();
   const [tab, setTab] = useState('inbound');
   const [rows, setRows] = useState([]);
+  const [grns, setGrns] = useState([]);
+  const [productions, setProductions] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [createOpen, setCreateOpen] = useState(false);
+  const [form, setForm] = useState({ qc_type: 'INBOUND', grn_id: '', production_id: '', inspected_qty: '', passed_qty: '', rejected_qty: 0, remarks: '' });
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -22,10 +26,17 @@ export function QualityControlModule() {
       const params = { branch_id: activeBranchId || undefined, limit: 100 };
       if (tab === 'inbound') params.qc_type = 'INBOUND';
       if (tab === 'outbound') params.qc_type = 'OUTBOUND';
-      const items = extractItems(await api.get('/qc-inspections', { params }));
+      const [qcRes, grnRes, prodRes] = await Promise.all([
+        api.get('/qc-inspections', { params }),
+        api.get('/grns', { params: { branch_id: activeBranchId || undefined, limit: 100 } }),
+        api.get('/production-entries', { params: { branch_id: activeBranchId || undefined, limit: 100 } }),
+      ]);
+      const items = extractItems(qcRes);
       if (tab === 'passed') setRows(items.filter((i) => Number(i.passed_qty) > 0));
       else if (tab === 'rejected') setRows(items.filter((i) => Number(i.rejected_qty) > 0));
       else setRows(items);
+      setGrns(extractItems(grnRes));
+      setProductions(extractItems(prodRes));
     } catch (err) {
       setError(err.message);
       setRows([]);
@@ -38,7 +49,30 @@ export function QualityControlModule() {
     load();
   }, [load]);
 
+  const handleCreate = async (e) => {
+    e.preventDefault();
+    try {
+      await api.post('/qc-inspections', {
+        branch_id: activeBranchId,
+        qc_type: form.qc_type,
+        grn_id: form.qc_type === 'INBOUND' ? form.grn_id : null,
+        production_id: form.qc_type === 'OUTBOUND' ? form.production_id : null,
+        inspected_qty: Number(form.inspected_qty),
+        passed_qty: Number(form.passed_qty),
+        rejected_qty: Number(form.rejected_qty || 0),
+        remarks: form.remarks,
+      });
+      toast('QC inspection recorded.');
+      setCreateOpen(false);
+      load();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  };
+
   const approveQc = async (qcId) => {
+    const ok = await askConfirm({ title: 'Finalize QC Inspection?', message: 'Passed inbound quantities will be posted into the stock ledger.', confirmLabel: 'Approve & Post' });
+    if (!ok) return;
     try {
       await api.post(`/qc-inspections/${qcId}/approve`, {});
       toast('QC inspection finalized.');
@@ -71,19 +105,33 @@ export function QualityControlModule() {
       <PageHeader
         title="Quality Control (QC)"
         subtitle="Inbound GRN inspections, outbound production inspections, passed and rejected stock."
-        actions={<Button variant="secondary" size="sm" onClick={load}><RefreshCw className="w-3.5 h-3.5" /> Refresh</Button>}
+        actions={
+          <div className="flex gap-2">
+            <Button variant="secondary" size="sm" onClick={load}><RefreshCw className="w-3.5 h-3.5" /> Refresh</Button>
+            {can('qc:inspect') && (
+              <Button variant="primary" size="sm" onClick={() => { setForm({ qc_type: tab === 'outbound' ? 'OUTBOUND' : 'INBOUND', grn_id: grns[0]?.grn_id || '', production_id: productions[0]?.production_id || '', inspected_qty: '', passed_qty: '', rejected_qty: 0, remarks: '' }); setCreateOpen(true); }}><Plus className="w-3.5 h-3.5" /> New Inspection</Button>
+            )}
+          </div>
+        }
       />
-      <SectionTabs
-        active={tab}
-        onChange={setTab}
-        tabs={[
-          { id: 'inbound', label: 'Inbound QC' },
-          { id: 'outbound', label: 'Outbound QC' },
-          { id: 'passed', label: 'Passed Stock' },
-          { id: 'rejected', label: 'Rejected Stock' },
-        ]}
-      />
+      <SectionTabs active={tab} onChange={setTab} tabs={[{ id: 'inbound', label: 'Inbound QC' }, { id: 'outbound', label: 'Outbound QC' }, { id: 'passed', label: 'Passed Stock' }, { id: 'rejected', label: 'Rejected Stock' }]} />
       <LiveTable columns={columns} rows={rows} loading={loading} error={error} onRefresh={load} />
+
+      <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Record QC Inspection">
+        <form onSubmit={handleCreate} className="space-y-3">
+          <Field label="QC Type" required><select className={selectClass} value={form.qc_type} onChange={(e) => setForm({ ...form, qc_type: e.target.value })}><option value="INBOUND">INBOUND (GRN)</option><option value="OUTBOUND">OUTBOUND (Production)</option></select></Field>
+          {form.qc_type === 'INBOUND' ? (
+            <Field label="GRN" required><select className={selectClass} required value={form.grn_id} onChange={(e) => setForm({ ...form, grn_id: e.target.value })}><option value="">Select GRN</option>{grns.map((g) => <option key={g.grn_id} value={g.grn_id}>{g.grn_number} ({g.status})</option>)}</select></Field>
+          ) : (
+            <Field label="Production Entry" required><select className={selectClass} required value={form.production_id} onChange={(e) => setForm({ ...form, production_id: e.target.value })}><option value="">Select Production</option>{productions.map((p) => <option key={p.production_id} value={p.production_id}>{p.production_id} (qty: {p.produced_qty})</option>)}</select></Field>
+          )}
+          <Field label="Inspected Qty" required><input type="number" step="0.001" required className={inputClass} value={form.inspected_qty} onChange={(e) => setForm({ ...form, inspected_qty: e.target.value })} /></Field>
+          <Field label="Passed Qty" required><input type="number" step="0.001" required className={inputClass} value={form.passed_qty} onChange={(e) => setForm({ ...form, passed_qty: e.target.value })} /></Field>
+          <Field label="Rejected Qty" required><input type="number" step="0.001" required className={inputClass} value={form.rejected_qty} onChange={(e) => setForm({ ...form, rejected_qty: e.target.value })} /></Field>
+          <Field label="Remarks"><input className={inputClass} value={form.remarks} onChange={(e) => setForm({ ...form, remarks: e.target.value })} /></Field>
+          <div className="flex justify-end gap-2 pt-2"><Button variant="secondary" type="button" onClick={() => setCreateOpen(false)}>Cancel</Button><Button variant="primary" type="submit">Save Inspection</Button></div>
+        </form>
+      </Modal>
     </div>
   );
 }
