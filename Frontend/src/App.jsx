@@ -390,9 +390,9 @@ function ErpShell() {
           {renderPage()}
         </main>
 
-        {/* Constant Application Footer */}
-        <footer className="w-full border-t border-[#E3EBE7] bg-white/80 px-4 sm:px-6 lg:px-8 py-4 mt-auto print-hide">
-          <div className="max-w-[1480px] mx-auto flex flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-2.5 text-[13px] text-slate-500 text-center">
+        {/* Sticky Constant Application Footer */}
+        <footer className="sticky bottom-0 z-10 w-full border-t border-[#DCE5E1] bg-white/95 backdrop-blur-md px-4 sm:px-6 lg:px-8 py-2.5 shadow-[0_-2px_10px_-4px_rgba(15,30,54,0.06)] print-hide">
+          <div className="max-w-[1480px] mx-auto flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2.5 text-[12.5px] text-slate-500 text-center">
             <span>© 2026 PaperFlow ERP. All Rights Reserved.</span>
             <span className="hidden sm:inline text-slate-300">•</span>
             <span>
@@ -404,7 +404,8 @@ function ErpShell() {
                 className="font-semibold text-[#174236] hover:text-[#2F6F5E] underline decoration-[#9EC4B4] underline-offset-2 transition-colors"
               >
                 Requin Solutions Pvt. Ltd.
-              </a>
+              </a>{' '}
+              <span className="text-rose-500" aria-hidden="true">❤️</span>
             </span>
           </div>
         </footer>
