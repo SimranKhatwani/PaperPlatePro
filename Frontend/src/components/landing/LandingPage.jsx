@@ -134,7 +134,7 @@ export function LandingPage({ onSignIn }) {
     <div id="home" className="min-h-screen bg-[#FAFBF9] text-[#0F1E36] overflow-x-hidden">
       {/* Header */}
       <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-[#E2E7EE]">
-        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 h-[72px] flex items-center justify-between gap-4">
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 h-[78px] flex items-center justify-between gap-4">
           <a
             href="#home"
             onClick={(e) => {
@@ -143,18 +143,18 @@ export function LandingPage({ onSignIn }) {
             }}
             className="flex items-center gap-3 shrink-0"
           >
-            <BrandMark size={36} />
+            <BrandMark size={40} />
             <div>
-              <span className="block text-[16px] font-bold tracking-tight text-[#0F1E36] leading-tight">
+              <span className="block text-[20px] font-bold tracking-tight text-[#0F1E36] leading-tight">
                 PaperFlow ERP
               </span>
-              <span className="block text-[10px] font-semibold tracking-[0.12em] uppercase text-[#2F6F5E]">
+              <span className="block text-[11px] font-semibold tracking-[0.12em] uppercase text-[#2F6F5E]">
                 Manufacturing Cloud
               </span>
             </div>
           </a>
 
-          <nav className="hidden md:flex items-center gap-7" aria-label="Landing navigation">
+          <nav className="hidden md:flex items-center gap-8" aria-label="Landing navigation">
             {NAV_LINKS.map((link) => (
               <a
                 key={link.href}
@@ -163,7 +163,7 @@ export function LandingPage({ onSignIn }) {
                   e.preventDefault();
                   scrollTo(link.href);
                 }}
-                className="text-sm font-medium text-slate-600 hover:text-[#174236] transition-colors"
+                className="text-[15.5px] font-semibold text-slate-600 hover:text-[#174236] transition-colors"
               >
                 {link.label}
               </a>
@@ -174,7 +174,7 @@ export function LandingPage({ onSignIn }) {
             <button
               type="button"
               onClick={onSignIn}
-              className="hidden sm:inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#174236] hover:bg-[#1E5143] text-white text-sm font-semibold shadow-xs transition-colors cursor-pointer"
+              className="hidden sm:inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-[#174236] hover:bg-[#1E5143] text-white text-[15px] font-semibold shadow-xs transition-colors cursor-pointer"
             >
               Sign In
               <ArrowRight className="w-4 h-4" />
@@ -220,39 +220,42 @@ export function LandingPage({ onSignIn }) {
         )}
       </header>
 
-      {/* Hero Section */}
-      <section className="relative overflow-hidden">
+      {/* Hero Section — fills full viewport cleanly below the 78px header */}
+      <section className="relative overflow-hidden min-h-[calc(100vh-78px)] flex items-center">
         {/* Soft green atmospheric glow on top-right */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -top-24 -right-24 w-[36rem] h-[36rem] rounded-full bg-[#2F6F5E]/10 blur-3xl"
+          className="pointer-events-none absolute -top-24 -right-24 w-[40rem] h-[40rem] rounded-full bg-[#2F6F5E]/12 blur-3xl"
         />
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute top-40 -left-24 w-80 h-80 rounded-full bg-[#CFE2DA]/40 blur-3xl"
+          className="pointer-events-none absolute bottom-10 -left-24 w-96 h-96 rounded-full bg-[#CFE2DA]/45 blur-3xl"
         />
 
-        <div className="relative max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-20 lg:py-24 grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-10 items-center">
+        <div className="relative w-full max-w-[1440px] mx-auto px-5 sm:px-8 lg:px-14 py-10 lg:py-12 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
           {/* Left Copy */}
           <div className="lg:col-span-6">
-            <span className="inline-flex items-center px-3.5 py-1.5 rounded-full bg-[#EEF5F2] border border-[#CFE2DA] text-[11px] font-semibold tracking-[0.08em] uppercase text-[#174236]">
+            <span className="inline-flex items-center px-4 py-1.5 rounded-full bg-[#EEF5F2] border border-[#CFE2DA] text-xs font-semibold tracking-[0.09em] uppercase text-[#174236] shadow-2xs">
               One Platform · Multiple Branches · Paper Plate ERP
             </span>
 
-            <h1 className="mt-6 text-4xl sm:text-5xl xl:text-[52px] font-bold tracking-tight text-[#0F1E36] leading-[1.1]">
-              Transform Your Paper Manufacturing Business with Smart ERP
+            <h1 className="mt-5 text-[40px] sm:text-[50px] xl:text-[58px] font-extrabold tracking-[-0.03em] text-[#0F1E36] leading-[1.07]">
+              Transform Your Paper Manufacturing Business with{' '}
+              <span className="bg-gradient-to-r from-[#174236] via-[#266051] to-[#367A68] bg-clip-text text-transparent">
+                Smart ERP
+              </span>
             </h1>
 
-            <p className="mt-5 text-base sm:text-[17px] leading-relaxed text-slate-600 max-w-xl">
+            <p className="mt-5 text-[17px] sm:text-[18.5px] leading-[1.6] text-slate-600 max-w-2xl font-normal">
               Manage your entire manufacturing operation from procurement and inventory to
               production, quality control, sales and dispatch — all from one powerful platform.
             </p>
 
-            <div className="mt-8 flex flex-wrap items-center gap-3.5">
+            <div className="mt-8 flex flex-wrap items-center gap-4">
               <button
                 type="button"
                 onClick={() => scrollTo('#contact')}
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-[#2F6F5E] hover:bg-[#255A4C] text-white text-sm font-semibold shadow-sm transition-colors cursor-pointer"
+                className="inline-flex items-center gap-2.5 px-7 py-3.5 rounded-full bg-gradient-to-r from-[#174236] to-[#2F6F5E] hover:from-[#102D25] hover:to-[#255A4C] text-white text-[15.5px] font-semibold shadow-md transition-all cursor-pointer"
               >
                 Get Started
                 <ArrowRight className="w-4 h-4" />
@@ -260,14 +263,14 @@ export function LandingPage({ onSignIn }) {
               <button
                 type="button"
                 onClick={() => scrollTo('#features')}
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-white hover:bg-[#EEF5F2] border border-[#CFE2DA] text-[#174236] text-sm font-semibold transition-colors cursor-pointer"
+                className="inline-flex items-center gap-2 px-7 py-3.5 rounded-full bg-white hover:bg-[#EEF5F2] border border-[#CFE2DA] text-[#174236] text-[15.5px] font-semibold shadow-2xs transition-colors cursor-pointer"
               >
                 Explore Features
               </button>
             </div>
 
             {/* Requin Solutions link right beneath CTAs (matching reference layout) */}
-            <p className="mt-7 text-[13px] text-slate-600">
+            <p className="mt-7 text-[14.5px] text-slate-600">
               Designed &amp; Developed by <span className="text-rose-500" aria-label="love">♥</span>{' '}
               <RequinLink />
             </p>
@@ -275,71 +278,71 @@ export function LandingPage({ onSignIn }) {
 
           {/* Right Illustrative Workspace Preview */}
           <div className="lg:col-span-6 relative">
-            <div className="bg-white rounded-2xl border border-[#E2E7EE] shadow-xl p-5 sm:p-6">
+            <div className="bg-white rounded-2xl border border-[#E2E7EE] shadow-xl p-6 sm:p-7">
               {/* Preview Top Bar */}
-              <div className="flex items-center justify-between gap-3 pb-4 border-b border-slate-100">
-                <div className="flex items-center gap-2.5">
-                  <BrandMark size={30} />
+              <div className="flex items-center justify-between gap-3 pb-5 border-b border-slate-100">
+                <div className="flex items-center gap-3">
+                  <BrandMark size={36} />
                   <div>
-                    <p className="text-sm font-bold text-[#0F1E36] leading-tight">PaperFlow Workspace</p>
-                    <p className="text-[11px] text-slate-500">Multi-Tenant Manufacturing Console</p>
+                    <p className="text-[15.5px] font-bold text-[#0F1E36] leading-tight">PaperFlow Workspace</p>
+                    <p className="text-xs text-slate-500">Multi-Tenant Manufacturing Console</p>
                   </div>
                 </div>
-                <span className="px-2.5 py-1 rounded-full bg-[#EEF5F2] border border-[#CFE2DA] text-[10px] font-bold tracking-wider text-[#174236]">
+                <span className="px-3 py-1 rounded-full bg-[#EEF5F2] border border-[#CFE2DA] text-[11px] font-bold tracking-wider text-[#174236]">
                   12 MODULES
                 </span>
               </div>
 
               {/* Preview Body */}
-              <div className="mt-4 grid grid-cols-12 gap-4">
-                <div className="col-span-4 space-y-1.5 hidden sm:block">
-                  <div className="px-3 py-2 rounded-lg bg-[#174236] text-white text-xs font-semibold">Dashboard</div>
-                  <div className="px-3 py-2 rounded-lg bg-[#EEF5F2] text-[#174236] text-xs font-medium">Master Data</div>
-                  <div className="px-3 py-2 rounded-lg text-slate-500 text-xs">Purchase &amp; GRN</div>
-                  <div className="px-3 py-2 rounded-lg text-slate-500 text-xs">Production &amp; QC</div>
-                  <div className="px-3 py-2 rounded-lg text-slate-500 text-xs">Sales &amp; Billing</div>
+              <div className="mt-5 grid grid-cols-12 gap-5">
+                <div className="col-span-4 space-y-2 hidden sm:block">
+                  <div className="px-3.5 py-2.5 rounded-lg bg-[#174236] text-white text-[13px] font-semibold">Dashboard</div>
+                  <div className="px-3.5 py-2.5 rounded-lg bg-[#EEF5F2] text-[#174236] text-[13px] font-medium">Master Data</div>
+                  <div className="px-3.5 py-2.5 rounded-lg text-slate-500 text-[13px]">Purchase &amp; GRN</div>
+                  <div className="px-3.5 py-2.5 rounded-lg text-slate-500 text-[13px]">Production &amp; QC</div>
+                  <div className="px-3.5 py-2.5 rounded-lg text-slate-500 text-[13px]">Sales &amp; Billing</div>
                 </div>
 
-                <div className="col-span-12 sm:col-span-8 space-y-3">
-                  <div className="rounded-xl bg-gradient-to-br from-[#1B4A3E] via-[#266051] to-[#367A68] text-white p-4">
+                <div className="col-span-12 sm:col-span-8 space-y-4">
+                  <div className="rounded-xl bg-gradient-to-br from-[#1B4A3E] via-[#266051] to-[#367A68] text-white p-5">
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <p className="text-[10px] font-semibold tracking-wider uppercase text-[#CFEAE2]">
+                        <p className="text-[11px] font-semibold tracking-wider uppercase text-[#CFEAE2]">
                           Plant Operations
                         </p>
-                        <p className="text-base font-bold leading-snug mt-1">
+                        <p className="text-lg font-bold leading-snug mt-1">
                           Unified Production, Stock &amp; GST Billing
                         </p>
                       </div>
-                      <span className="px-2 py-0.5 rounded bg-white/15 text-[10px] font-semibold shrink-0">
+                      <span className="px-2.5 py-0.5 rounded bg-white/15 text-[11px] font-semibold shrink-0">
                         Live ERP
                       </span>
                     </div>
 
-                    <div className="mt-3.5 grid grid-cols-2 gap-2.5">
-                      <div className="rounded-lg bg-white/12 border border-white/15 p-2.5">
-                        <p className="text-[10px] text-[#CFEAE2]">Material Flow</p>
-                        <p className="text-xs font-semibold mt-0.5">PO → GRN → QC</p>
+                    <div className="mt-4 grid grid-cols-2 gap-3">
+                      <div className="rounded-lg bg-white/12 border border-white/15 p-3">
+                        <p className="text-[11px] text-[#CFEAE2]">Material Flow</p>
+                        <p className="text-[13px] font-semibold mt-0.5">PO → GRN → QC</p>
                       </div>
-                      <div className="rounded-lg bg-white/12 border border-white/15 p-2.5">
-                        <p className="text-[10px] text-[#CFEAE2]">Stock Engine</p>
-                        <p className="text-xs font-semibold mt-0.5">Ledger Verified</p>
+                      <div className="rounded-lg bg-white/12 border border-white/15 p-3">
+                        <p className="text-[11px] text-[#CFEAE2]">Stock Engine</p>
+                        <p className="text-[13px] font-semibold mt-0.5">Ledger Verified</p>
                       </div>
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2">
-                    <div className="rounded-lg border border-[#E2E7EE] bg-[#F8FAFC] p-2.5 text-center">
-                      <p className="text-xs font-bold text-[#0F1E36]">Roll Track</p>
-                      <p className="text-[10px] text-slate-500 mt-0.5">Weight &amp; Move</p>
+                  <div className="grid grid-cols-3 gap-2.5">
+                    <div className="rounded-lg border border-[#E2E7EE] bg-[#F8FAFC] p-3 text-center">
+                      <p className="text-[13px] font-bold text-[#0F1E36]">Roll Track</p>
+                      <p className="text-[11px] text-slate-500 mt-0.5">Weight &amp; Move</p>
                     </div>
-                    <div className="rounded-lg border border-[#E2E7EE] bg-[#F8FAFC] p-2.5 text-center">
-                      <p className="text-xs font-bold text-[#0F1E36]">GST Split</p>
-                      <p className="text-[10px] text-slate-500 mt-0.5">CGST/SGST/IGST</p>
+                    <div className="rounded-lg border border-[#E2E7EE] bg-[#F8FAFC] p-3 text-center">
+                      <p className="text-[13px] font-bold text-[#0F1E36]">GST Split</p>
+                      <p className="text-[11px] text-slate-500 mt-0.5">CGST/SGST/IGST</p>
                     </div>
-                    <div className="rounded-lg border border-[#E2E7EE] bg-[#F8FAFC] p-2.5 text-center">
-                      <p className="text-xs font-bold text-[#0F1E36]">RBAC</p>
-                      <p className="text-[10px] text-slate-500 mt-0.5">Branch Scoped</p>
+                    <div className="rounded-lg border border-[#E2E7EE] bg-[#F8FAFC] p-3 text-center">
+                      <p className="text-[13px] font-bold text-[#0F1E36]">RBAC</p>
+                      <p className="text-[11px] text-slate-500 mt-0.5">Branch Scoped</p>
                     </div>
                   </div>
                 </div>
@@ -347,7 +350,7 @@ export function LandingPage({ onSignIn }) {
             </div>
 
             {/* Floating Pill */}
-            <div className="mt-3 sm:mt-0 sm:absolute sm:-bottom-4 sm:right-6 inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-white border border-[#CFE2DA] shadow-md text-xs font-semibold text-[#174236]">
+            <div className="mt-3 sm:mt-0 sm:absolute sm:-bottom-4 sm:right-6 inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-white border border-[#CFE2DA] shadow-md text-[13px] font-semibold text-[#174236]">
               <ClipboardCheck className="w-4 h-4 text-[#2F6F5E]" />
               Built for Multi-Branch Manufacturing Teams
             </div>
