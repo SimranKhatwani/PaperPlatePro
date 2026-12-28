@@ -43,12 +43,42 @@ if (!parsed.success) {
 
 const data = parsed.data;
 
+const parseAllowedOrigins = (rawFrontendUrl) => {
+  const origins = rawFrontendUrl
+    .split(',')
+    .map((origin) => origin.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+
+  if (origins.length === 0) {
+    throw new Error('FRONTEND_URL must contain at least one explicit origin.');
+  }
+
+  for (const origin of origins) {
+    if (origin === '*') {
+      throw new Error(
+        'Wildcard origin (*) is not allowed in FRONTEND_URL when CORS credentials are enabled.'
+      );
+    }
+    let parsedUrl;
+    try {
+      parsedUrl = new URL(origin);
+    } catch {
+      throw new Error(`Invalid origin URL in FRONTEND_URL: '${origin}'`);
+    }
+    if (!['http:', 'https:'].includes(parsedUrl.protocol)) {
+      throw new Error(
+        `Origin in FRONTEND_URL must use http or https: '${origin}'`
+      );
+    }
+  }
+
+  return Array.from(new Set(origins));
+};
+
 export const env = {
   ...data,
   isProduction: data.NODE_ENV === 'production',
   isDevelopment: data.NODE_ENV === 'development',
   isTest: data.NODE_ENV === 'test',
-  allowedOrigins: data.FRONTEND_URL.split(',')
-    .map((origin) => origin.trim())
-    .filter(Boolean),
+  allowedOrigins: parseAllowedOrigins(data.FRONTEND_URL),
 };
