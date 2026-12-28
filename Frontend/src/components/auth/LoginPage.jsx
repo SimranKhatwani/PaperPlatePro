@@ -1,103 +1,183 @@
 /**
- * @file Login screen authenticating against POST /api/v1/auth/login.
+ * @file Redesigned Tenant/Admin Login Page for PaperFlow ERP.
+ * Preserves the existing POST /api/v1/auth/login flow (tenant_id, email, password).
  */
 import React, { useState } from 'react';
-import { Lock, Mail, Building2, LogIn } from 'lucide-react';
+import {
+  ArrowRight,
+  Boxes,
+  Building2,
+  Eye,
+  EyeOff,
+  Factory,
+  Loader2,
+  Lock,
+  Mail,
+  ReceiptIndianRupee,
+} from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { BrandMark, Button, Field, inputClass } from '../ui/Primitives.jsx';
+import { BrandMark } from '../ui/Primitives.jsx';
+import { AuthSplitLayout } from './AuthSplitLayout.jsx';
+
+const TENANT_FEATURES = [
+  {
+    icon: Boxes,
+    title: 'Smart Inventory Management',
+    description: 'Track raw materials, finished goods, roll traceability and stock movements.',
+  },
+  {
+    icon: Factory,
+    title: 'Production & Quality Control',
+    description: 'Manage work orders, material consumption, production and QC operations.',
+  },
+  {
+    icon: ReceiptIndianRupee,
+    title: 'Business & Financial Management',
+    description: 'Control purchases, sales, GST invoices, payments and outstanding balances.',
+  },
+];
 
 export function LoginPage() {
   const { login } = useAuth();
   const [form, setForm] = useState({ tenant_id: '', email: '', password: '' });
+  const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+
+    const tenantId = form.tenant_id.trim();
+    const email = form.email.trim();
+    if (!tenantId || !email || !form.password) {
+      setError('Please enter your tenant code, email address, and password.');
+      return;
+    }
+
     setSubmitting(true);
     try {
-      await login({
-        tenant_id: form.tenant_id.trim(),
-        email: form.email.trim(),
-        password: form.password,
-      });
+      await login({ tenant_id: tenantId, email, password: form.password });
     } catch (err) {
-      setError(err.message || 'Login failed. Check your credentials.');
+      setError(err.message || 'Invalid credentials. Please verify and try again.');
     } finally {
       setSubmitting(false);
     }
   };
 
-  return (
-    <div className="min-h-screen flex items-center justify-center bg-[#F4F6F8] p-4">
-      <div className="w-full max-w-md bg-white border border-[#E2E7EE] rounded-xl shadow-sm p-8">
-        <div className="flex items-center gap-3 mb-6">
-          <BrandMark size={40} />
-          <div>
-            <h1 className="text-xl font-bold text-[#0F1E36] leading-tight">PaperFlow ERP</h1>
-            <p className="text-xs text-slate-500">Paper Plate Manufacturing ERP</p>
-          </div>
-        </div>
+  const inputBase =
+    'w-full h-11 rounded-lg border border-[#D4DCE6] bg-[#F8FAFC] text-sm text-[#0F1E36] placeholder:text-slate-400 transition-colors focus:bg-white focus:border-[#2F6F5E] focus:outline-none focus:ring-2 focus:ring-[#2F6F5E]/20';
 
-        <h2 className="text-base font-semibold text-[#0F1E36] mb-1">Sign in to your account</h2>
-        <p className="text-sm text-slate-500 mb-5">Enter your tenant ID, email, and password.</p>
+  return (
+    <AuthSplitLayout
+      brandIcon={<BrandMark size={26} />}
+      brandName="PaperFlow ERP"
+      brandLabel="Manufacturing Workspace"
+      panelBadge="Paper Plate Manufacturing ERP"
+      headline="Smarter Manufacturing. Better Business Control."
+      description="Manage your complete paper plate manufacturing business through one connected platform — from raw material procurement and quality control to production, inventory, sales and dispatch."
+      features={TENANT_FEATURES}
+      footerLeft="Connected Manufacturing · Multi-Branch ERP"
+      footerRight="TENANT_WORKSPACE"
+    >
+      <div>
+        <h2 className="text-2xl font-bold tracking-tight text-[#0F1E36]">Welcome Back</h2>
+        <p className="text-sm text-slate-500 mt-1.5">Sign in to your manufacturing workspace.</p>
 
         {error && (
-          <div className="mb-4 rounded-md bg-red-50 border border-red-200 px-3 py-2 text-sm text-red-700">
+          <div
+            role="alert"
+            className="mt-5 rounded-lg bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs font-medium text-red-700"
+          >
             {error}
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <Field label="Tenant ID" required>
+        <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-4">
+          <div>
+            <label htmlFor="tenant-code" className="block text-xs font-semibold text-slate-700 mb-1.5">
+              Tenant Code <span className="text-rose-500">*</span>
+            </label>
             <div className="relative">
-              <Building2 className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Building2 className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
+                id="tenant-code"
                 type="text"
+                autoComplete="organization"
                 required
                 value={form.tenant_id}
                 onChange={(e) => setForm((f) => ({ ...f, tenant_id: e.target.value }))}
-                placeholder="e.g. tnt01"
-                className={`${inputClass} pl-9`}
+                placeholder="Enter your tenant code"
+                className={`${inputBase} pl-10 pr-3.5`}
               />
             </div>
-          </Field>
+          </div>
 
-          <Field label="Email" required>
+          <div>
+            <label htmlFor="tenant-email" className="block text-xs font-semibold text-slate-700 mb-1.5">
+              Email Address <span className="text-rose-500">*</span>
+            </label>
             <div className="relative">
-              <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
+                id="tenant-email"
                 type="email"
+                autoComplete="email"
                 required
                 value={form.email}
                 onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
-                placeholder="admin@company.com"
-                className={`${inputClass} pl-9`}
+                placeholder="you@company.com"
+                className={`${inputBase} pl-10 pr-3.5`}
               />
             </div>
-          </Field>
+          </div>
 
-          <Field label="Password" required>
+          <div>
+            <label htmlFor="tenant-password" className="block text-xs font-semibold text-slate-700 mb-1.5">
+              Password <span className="text-rose-500">*</span>
+            </label>
             <div className="relative">
-              <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
-                type="password"
+                id="tenant-password"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="current-password"
                 required
                 value={form.password}
                 onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
-                placeholder="••••••••"
-                className={`${inputClass} pl-9`}
+                placeholder="Enter your password"
+                className={`${inputBase} pl-10 pr-10`}
               />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 focus:outline-none focus:text-[#0D9488] cursor-pointer"
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
             </div>
-          </Field>
+          </div>
 
-          <Button type="submit" variant="primary" disabled={submitting} className="w-full justify-center">
-            <LogIn className="w-4 h-4" />
-            {submitting ? 'Signing in...' : 'Sign In'}
-          </Button>
+          <button
+            type="submit"
+            disabled={submitting}
+            className="w-full h-11 mt-2 inline-flex items-center justify-center gap-2 rounded-lg bg-[#2F6F5E] hover:bg-[#255A4C] active:bg-[#1E4B3F] text-white text-sm font-semibold shadow-sm transition-colors focus:outline-none focus:ring-2 focus:ring-[#2F6F5E]/35 focus:ring-offset-2 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
+          >
+            {submitting ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                Signing In...
+              </>
+            ) : (
+              <>
+                Sign In
+                <ArrowRight className="w-4 h-4" />
+              </>
+            )}
+          </button>
         </form>
       </div>
-    </div>
+    </AuthSplitLayout>
   );
 }

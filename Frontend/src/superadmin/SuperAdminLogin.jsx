@@ -1,93 +1,170 @@
 /**
- * @file Dedicated Platform Super Admin login page (/sd).
- * Completely separate from Tenant ERP login (no tenant_id required).
+ * @file Redesigned Platform Super Admin Login Page (/sd).
+ * Preserves the isolated POST /api/v1/platform/auth/login flow.
+ * Never accepts tenant credentials and never exposes demo credentials or registration.
  */
 import React, { useState } from 'react';
-import { ShieldCheck, Mail, Lock, LogIn } from 'lucide-react';
+import {
+  ArrowRight,
+  Building2,
+  CreditCard,
+  Eye,
+  EyeOff,
+  Loader2,
+  Lock,
+  Mail,
+  ShieldCheck,
+} from 'lucide-react';
 import { useSuperAdmin } from './SuperAdminContext.jsx';
+import { AuthSplitLayout } from '../components/auth/AuthSplitLayout.jsx';
+
+const PLATFORM_FEATURES = [
+  {
+    icon: Building2,
+    title: 'Tenant Management',
+    description: 'Onboard businesses, manage tenant accounts and monitor platform adoption.',
+  },
+  {
+    icon: CreditCard,
+    title: 'Plans & Subscription Management',
+    description: 'Control SaaS plans, subscription lifecycles and account quotas.',
+  },
+  {
+    icon: ShieldCheck,
+    title: 'Platform Security & Audit',
+    description: 'Monitor platform activities, access controls and administrative history.',
+  },
+];
 
 export function SuperAdminLogin({ onSuccess }) {
   const { login } = useSuperAdmin();
   const [form, setForm] = useState({ email: '', password: '' });
+  const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+
+    const email = form.email.trim();
+    if (!email || !form.password) {
+      setError('Please enter your platform administrator email and password.');
+      return;
+    }
+
     setSubmitting(true);
     try {
-      await login({ email: form.email.trim(), password: form.password });
+      await login({ email, password: form.password });
       onSuccess?.();
     } catch (err) {
-      setError(err.message || 'Authentication failed.');
+      setError(err.message || 'Authentication failed. Unauthorized access denied.');
     } finally {
       setSubmitting(false);
     }
   };
 
-  return (
-    <div className="min-h-screen flex items-center justify-center bg-[#0B172A] p-4">
-      <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl p-8 border border-slate-200">
-        <div className="flex items-center gap-3 mb-6">
-          <div className="w-11 h-11 rounded-xl bg-[#0B172A] flex items-center justify-center text-[#14B8A6]">
-            <ShieldCheck className="w-6 h-6" />
-          </div>
-          <div>
-            <h1 className="text-xl font-bold text-[#0B172A] leading-tight">Platform Super Admin</h1>
-            <p className="text-xs text-slate-500">PaperPlate ERP SaaS Governance</p>
-          </div>
-        </div>
+  const inputBase =
+    'w-full h-11 rounded-lg border border-[#D4DCE6] bg-[#F8FAFC] text-sm text-[#0F1E36] placeholder:text-slate-400 transition-colors focus:bg-white focus:border-[#2F6F5E] focus:outline-none focus:ring-2 focus:ring-[#2F6F5E]/20';
 
-        <p className="text-sm text-slate-600 mb-5">Sign in with your platform administrator credentials.</p>
+  return (
+    <AuthSplitLayout
+      brandIcon={<ShieldCheck className="w-5 h-5" />}
+      brandName="PaperFlow ERP"
+      brandLabel="Platform Control Center"
+      panelBadge="Restricted SaaS Governance Console"
+      headline="One Platform. Complete Business Governance."
+      description="Manage your manufacturing ERP SaaS ecosystem with centralized tenant administration, subscription governance and platform-wide visibility."
+      features={PLATFORM_FEATURES}
+      footerLeft="Platform Scope Only · Tenant Accounts Denied"
+      footerRight="PLATFORM_SUPER_ADMIN"
+    >
+      <div>
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold tracking-wide bg-[#EEF5F2] text-[#174236] border border-[#CFE2DA] mb-3.5">
+          <ShieldCheck className="w-3.5 h-3.5 text-[#2F6F5E]" />
+          SECURE PLATFORM ACCESS
+        </span>
+
+        <h2 className="text-2xl font-bold tracking-tight text-[#0F1E36]">Platform Admin Sign In</h2>
+        <p className="text-sm text-slate-500 mt-1.5 leading-relaxed">
+          Authenticate using your authorized platform administrator credentials.
+        </p>
 
         {error && (
-          <div className="mb-4 rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-sm text-red-700">
+          <div
+            role="alert"
+            className="mt-5 rounded-lg bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs font-medium text-red-700"
+          >
             {error}
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-4">
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Admin Email</label>
+            <label htmlFor="sa-email" className="block text-xs font-semibold text-slate-700 mb-1.5">
+              Super Admin Email <span className="text-rose-500">*</span>
+            </label>
             <div className="relative">
-              <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
+                id="sa-email"
                 type="email"
+                autoComplete="email"
                 required
                 value={form.email}
                 onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
-                placeholder="superadmin@paperplateerp.com"
-                className="w-full pl-9 pr-3 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#14B8A6]/40 focus:border-[#14B8A6]"
+                placeholder="admin@platform.example"
+                className={`${inputBase} pl-10 pr-3.5`}
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Password</label>
+            <label htmlFor="sa-password" className="block text-xs font-semibold text-slate-700 mb-1.5">
+              Password <span className="text-rose-500">*</span>
+            </label>
             <div className="relative">
-              <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
-                type="password"
+                id="sa-password"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="current-password"
                 required
                 value={form.password}
                 onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
-                placeholder="••••••••••"
-                className="w-full pl-9 pr-3 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#14B8A6]/40 focus:border-[#14B8A6]"
+                placeholder="Enter your password"
+                className={`${inputBase} pl-10 pr-10`}
               />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 focus:outline-none focus:text-[#0D9488] cursor-pointer"
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
             </div>
           </div>
 
           <button
             type="submit"
             disabled={submitting}
-            className="w-full flex items-center justify-center gap-2 bg-[#0B172A] hover:bg-[#13233d] text-white font-semibold py-2.5 rounded-lg transition-colors cursor-pointer disabled:opacity-60"
+            className="w-full h-11 mt-2 inline-flex items-center justify-center gap-2 rounded-lg bg-[#174236] hover:bg-[#1E5143] active:bg-[#102D25] text-white text-sm font-semibold shadow-sm transition-colors focus:outline-none focus:ring-2 focus:ring-[#2F6F5E]/35 focus:ring-offset-2 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
           >
-            <LogIn className="w-4 h-4 text-[#14B8A6]" />
-            {submitting ? 'Signing in...' : 'Sign In to Portal'}
+            {submitting ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                Authenticating...
+              </>
+            ) : (
+              <>
+                Sign In to Platform
+                <ArrowRight className="w-4 h-4" />
+              </>
+            )}
           </button>
         </form>
       </div>
-    </div>
+    </AuthSplitLayout>
   );
 }
