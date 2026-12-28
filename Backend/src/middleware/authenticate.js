@@ -45,7 +45,11 @@ export const authenticate = asyncHandler(async (req, _res, next) => {
     throw new ApiError(401, 'Invalid authentication token.');
   }
 
-  if (!payload?.user_id || !payload?.tenant_id) {
+  if (
+    payload?.token_type === 'PLATFORM_SUPER_ADMIN' ||
+    !payload?.user_id ||
+    !payload?.tenant_id
+  ) {
     throw new ApiError(401, 'Invalid token claims.');
   }
 

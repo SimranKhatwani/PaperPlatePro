@@ -16,10 +16,12 @@ import salesRoutes from './sales.routes.js';
 import financeRoutes from './finance.routes.js';
 import dispatchRoutes from './dispatch.routes.js';
 import reportRoutes from './report.routes.js';
+import platformRoutes from './platform.routes.js';
 
 const router = Router();
 
 // Foundation routes
+router.use('/platform', platformRoutes);
 router.use('/auth', authRoutes);
 router.use('/users', userRoutes);
 router.use('/tenants', tenantRoutes);

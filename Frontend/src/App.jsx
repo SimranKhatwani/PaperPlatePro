@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext.jsx';
 import { LoginPage } from './components/auth/LoginPage.jsx';
+import { SuperAdminRoutes } from './superadmin/SuperAdminRoutes.jsx';
 import { BrandMark, ConfirmDialog, ToastStack } from './components/ui/Primitives.jsx';
 import { DashboardModule } from './components/modules/DashboardModule.jsx';
 import { MasterDataModule } from './components/modules/MasterDataModule.jsx';
@@ -225,6 +226,15 @@ function ErpShell() {
 }
 
 export default function App() {
+  // Strictly isolate /sd/* Platform Super Admin portal from the Tenant ERP
+  const isSuperAdminPath =
+    typeof window !== 'undefined' &&
+    (window.location.pathname === '/sd' || window.location.pathname.startsWith('/sd/'));
+
+  if (isSuperAdminPath) {
+    return <SuperAdminRoutes />;
+  }
+
   return (
     <AuthProvider>
       <ErpShell />

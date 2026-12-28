@@ -1,0 +1,481 @@
+/**
+ * @file Platform Super Admin service layer.
+ * Manages independent Super Admin authentication, platform KPIs, tenants, platform users,
+ * SaaS plans, subscriptions, and immutable platform audit logs.
+ */
+import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
+import { env } from '../config/env.js';
+import { SuperAdmin } from '../models/SuperAdmin.model.js';
+import { PlatformAuditLog } from '../models/PlatformAuditLog.model.js';
+import { Tenant } from '../models/Tenant.model.js';
+import { Branch } from '../models/Branch.model.js';
+import { User } from '../models/User.model.js';
+import { Plan } from '../models/Plan.model.js';
+import { Subscription } from '../models/Subscription.model.js';
+import {
+  PLATFORM_TOKEN_AUDIENCE,
+  PLATFORM_TOKEN_ISSUER,
+  PLATFORM_TOKEN_TYPE,
+} from '../middleware/authenticateSuperAdmin.js';
+import { ApiError } from '../utils/ApiError.js';
+import { generateId } from '../utils/generateId.js';
+import { escapeRegex, toNumber } from '../utils/pagination.js';
+
+const logPlatformAudit = async ({ actor, action, targetType, targetId, details = '' }) => {
+  await PlatformAuditLog.create({
+    log_id: generateId('PAL'),
+    actor_id: actor.super_admin_id,
+    actor_email: actor.email,
+    action: String(action).toUpperCase(),
+    target_type: String(targetType).toUpperCase(),
+    target_id: String(targetId),
+    details,
+  });
+};
+
+const signPlatformToken = (admin) =>
+  jwt.sign(
+    {
+      sub: admin.super_admin_id,
+      super_admin_id: admin.super_admin_id,
+      email: admin.email,
+      token_type: PLATFORM_TOKEN_TYPE,
+    },
+    env.JWT_SECRET,
+    {
+      algorithm: 'HS256',
+      expiresIn: env.JWT_EXPIRES_IN,
+      audience: PLATFORM_TOKEN_AUDIENCE,
+      issuer: PLATFORM_TOKEN_ISSUER,
+    }
+  );
+
+// ---------------- Auth ----------------
+export const platformLoginService = async ({ email, password }) => {
+  const normalizedEmail = String(email).trim().toLowerCase();
+  const admin = await SuperAdmin.findOne({ email: normalizedEmail }).select('+password_hash');
+
+  if (!admin || admin.status !== 'ACTIVE') {
+    throw new ApiError(401, 'Invalid Super Admin credentials or inactive account.');
+  }
+
+  const valid = await admin.comparePassword(password);
+  if (!valid) {
+    throw new ApiError(401, 'Invalid Super Admin credentials.');
+  }
+
+  admin.last_login_at = new Date();
+  await admin.save();
+
+  const token = signPlatformToken(admin);
+  await logPlatformAudit({
+    actor: admin,
+    action: 'LOGIN',
+    targetType: 'SUPER_ADMIN',
+    targetId: admin.super_admin_id,
+    details: 'Platform Super Admin signed in.',
+  });
+
+  return { token, admin: admin.toJSON() };
+};
+
+export const getPlatformMeService = async (superAdminId) => {
+  const admin = await SuperAdmin.findOne({ super_admin_id: superAdminId });
+  if (!admin || admin.status !== 'ACTIVE') {
+    throw new ApiError(403, 'Super Admin account inactive or not found.');
+  }
+  return admin.toJSON();
+};
+
+// ---------------- Dashboard ----------------
+export const getPlatformDashboardService = async () => {
+  const now = new Date();
+
+  const [
+    totalTenants,
+    activeTenants,
+    inactiveOrSuspendedTenants,
+    activeSubscriptions,
+    expiredSubscriptions,
+    availablePlans,
+    totalPlatformUsers,
+    monthlyGrowth,
+    recentTenants,
+    recentSubscriptions,
+    recentAuditLogs,
+  ] = await Promise.all([
+    Tenant.countDocuments(),
+    Tenant.countDocuments({ status: 'ACTIVE' }),
+    Tenant.countDocuments({ status: { $in: ['INACTIVE', 'SUSPENDED'] } }),
+    Subscription.countDocuments({ status: 'ACTIVE' }),
+    Subscription.countDocuments({
+      $or: [{ status: 'EXPIRED' }, { status: 'ACTIVE', end_date: { $lt: now } }],
+    }),
+    Plan.countDocuments({ status: 'ACTIVE' }),
+    SuperAdmin.countDocuments(),
+    Tenant.aggregate([
+      {
+        $group: {
+          _id: {
+            year: { $year: '$createdAt' },
+            month: { $month: '$createdAt' },
+          },
+          count: { $sum: 1 },
+        },
+      },
+      { $sort: { '_id.year': 1, '_id.month': 1 } },
+      { $limit: 12 },
+    ]),
+    Tenant.find().sort({ createdAt: -1 }).limit(6),
+    Subscription.find().sort({ createdAt: -1 }).limit(6),
+    PlatformAuditLog.find().sort({ created_at: -1 }).limit(10),
+  ]);
+
+  return {
+    kpis: {
+      total_tenants: totalTenants,
+      active_tenants: activeTenants,
+      inactive_or_suspended_tenants: inactiveOrSuspendedTenants,
+      active_subscriptions: activeSubscriptions,
+      expired_subscriptions: expiredSubscriptions,
+      available_plans: availablePlans,
+      total_platform_users: totalPlatformUsers,
+    },
+    monthly_tenant_growth: monthlyGrowth.map((g) => ({
+      period: `${g._id.year}-${String(g._id.month).padStart(2, '0')}`,
+      count: g.count,
+    })),
+    recent_tenants: recentTenants.map((t) => t.toJSON()),
+    recent_subscriptions: recentSubscriptions.map((s) => s.toJSON()),
+    recent_audit_logs: recentAuditLogs.map((l) => l.toJSON()),
+  };
+};
+
+// ---------------- Tenants ----------------
+export const listPlatformTenantsService = async (query = {}) => {
+  const filter = {};
+  if (query.status) filter.status = String(query.status).toUpperCase();
+  if (query.search) {
+    const rx = new RegExp(escapeRegex(query.search.trim()), 'i');
+    filter.$or = [{ business_name: rx }, { email: rx }, { tenant_id: rx }, { GSTIN: rx }];
+  }
+
+  const tenants = await Tenant.find(filter).sort({ createdAt: -1 });
+  const enriched = await Promise.all(
+    tenants.map(async (t) => {
+      const json = t.toJSON();
+      const [branchCount, userCount, subscription] = await Promise.all([
+        Branch.countDocuments({ tenant_id: json.tenant_id }),
+        User.countDocuments({ tenant_id: json.tenant_id }),
+        Subscription.findOne({ tenant_id: json.tenant_id }).sort({ end_date: -1 }).lean(),
+      ]);
+      const plan = subscription
+        ? await Plan.findOne({ plan_id: subscription.plan_id }).select('plan_id plan_name -_id').lean()
+        : null;
+      return {
+        ...json,
+        branch_count: branchCount,
+        user_count: userCount,
+        subscription: subscription ? { subscription_id: subscription.subscription_id, status: subscription.status, start_date: subscription.start_date, end_date: subscription.end_date, plan_id: subscription.plan_id, plan_name: plan?.plan_name || subscription.plan_id } : null,
+      };
+    })
+  );
+  return enriched;
+};
+
+export const getPlatformTenantDetailService = async (tenantId) => {
+  const tenant = await Tenant.findOne({ tenant_id: tenantId });
+  if (!tenant) throw new ApiError(404, 'Tenant not found.');
+
+  const [branches, users, subscriptions] = await Promise.all([
+    Branch.find({ tenant_id: tenantId }).sort({ createdAt: -1 }),
+    User.find({ tenant_id: tenantId }).sort({ createdAt: -1 }),
+    Subscription.find({ tenant_id: tenantId }).sort({ end_date: -1 }),
+  ]);
+
+  return {
+    tenant: tenant.toJSON(),
+    branches: branches.map((b) => b.toJSON()),
+    users: users.map((u) => u.toJSON()), // password_hash stripped by User.toJSON()
+    subscriptions: subscriptions.map((s) => s.toJSON()),
+  };
+};
+
+export const updateTenantStatusService = async (tenantId, status, actor) => {
+  const tenant = await Tenant.findOne({ tenant_id: tenantId });
+  if (!tenant) throw new ApiError(404, 'Tenant not found.');
+
+  const prev = tenant.status;
+  tenant.status = status;
+  await tenant.save();
+
+  await logPlatformAudit({
+    actor,
+    action: 'TENANT_STATUS_UPDATE',
+    targetType: 'TENANT',
+    targetId: tenantId,
+    details: `${prev} -> ${status}`,
+  });
+
+  return tenant.toJSON();
+};
+
+// ---------------- Platform Users (Super Admins) ----------------
+export const listPlatformUsersService = async () => {
+  const users = await SuperAdmin.find().sort({ createdAt: -1 });
+  return users.map((u) => u.toJSON());
+};
+
+export const createPlatformUserService = async (payload, actor) => {
+  const email = String(payload.email).trim().toLowerCase();
+  const exists = await SuperAdmin.findOne({ email }).lean();
+  if (exists) throw new ApiError(409, 'A platform user with this email already exists.');
+
+  const passwordHash = await bcrypt.hash(payload.password, 12);
+  const created = await SuperAdmin.create({
+    super_admin_id: generateId('SA'),
+    name: payload.name.trim(),
+    email,
+    password_hash: passwordHash,
+    status: 'ACTIVE',
+  });
+
+  await logPlatformAudit({
+    actor,
+    action: 'CREATE_PLATFORM_USER',
+    targetType: 'SUPER_ADMIN',
+    targetId: created.super_admin_id,
+    details: `Created platform user ${email}`,
+  });
+
+  return created.toJSON();
+};
+
+export const updatePlatformUserStatusService = async (superAdminId, status, actor) => {
+  if (superAdminId === actor.super_admin_id && status !== 'ACTIVE') {
+    throw new ApiError(400, 'You cannot deactivate your own Super Admin account.');
+  }
+  const user = await SuperAdmin.findOne({ super_admin_id: superAdminId });
+  if (!user) throw new ApiError(404, 'Platform user not found.');
+  const prev = user.status;
+  user.status = status;
+  await user.save();
+
+  await logPlatformAudit({
+    actor,
+    action: 'PLATFORM_USER_STATUS_UPDATE',
+    targetType: 'SUPER_ADMIN',
+    targetId: superAdminId,
+    details: `${prev} -> ${status}`,
+  });
+
+  return user.toJSON();
+};
+
+// ---------------- SaaS Plans ----------------
+export const listPlatformPlansService = async () => {
+  const plans = await Plan.find().sort({ price: 1 });
+  const result = await Promise.all(
+    plans.map(async (p) => {
+      const json = p.toJSON();
+      const activeSubCount = await Subscription.countDocuments({
+        plan_id: json.plan_id,
+        status: 'ACTIVE',
+      });
+      return { ...json, active_subscriptions: activeSubCount };
+    })
+  );
+  return result;
+};
+
+export const createPlatformPlanService = async (payload, actor) => {
+  const planId = (payload.plan_id || generateId('PLAN')).trim().toUpperCase();
+  const existing = await Plan.findOne({ plan_id: planId }).lean();
+  if (existing) throw new ApiError(409, `Plan '${planId}' already exists.`);
+
+  const plan = await Plan.create({
+    plan_id: planId,
+    plan_name: payload.plan_name.trim(),
+    branch_limit: Number(payload.branch_limit),
+    user_limit: Number(payload.user_limit),
+    price: String(payload.price),
+    billing_cycle: payload.billing_cycle.toUpperCase(),
+    status: payload.status || 'ACTIVE',
+  });
+
+  await logPlatformAudit({
+    actor,
+    action: 'CREATE_PLAN',
+    targetType: 'PLAN',
+    targetId: plan.plan_id,
+    details: `Created plan ${plan.plan_name} (branches: ${plan.branch_limit}, users: ${plan.user_limit})`,
+  });
+
+  return plan.toJSON();
+};
+
+export const updatePlatformPlanService = async (planId, payload, actor) => {
+  const plan = await Plan.findOne({ plan_id: planId });
+  if (!plan) throw new ApiError(404, 'Plan not found.');
+
+  const activeSubCount = await Subscription.countDocuments({ plan_id: planId, status: 'ACTIVE' });
+  if (activeSubCount > 0) {
+    if (payload.branch_limit !== undefined && Number(payload.branch_limit) < plan.branch_limit) {
+      throw new ApiError(409, 'Cannot reduce branch_limit while active subscriptions exist on this plan.');
+    }
+    if (payload.user_limit !== undefined && Number(payload.user_limit) < plan.user_limit) {
+      throw new ApiError(409, 'Cannot reduce user_limit while active subscriptions exist on this plan.');
+    }
+  }
+
+  if (payload.plan_name !== undefined) plan.plan_name = payload.plan_name.trim();
+  if (payload.branch_limit !== undefined) plan.branch_limit = Number(payload.branch_limit);
+  if (payload.user_limit !== undefined) plan.user_limit = Number(payload.user_limit);
+  if (payload.price !== undefined) plan.price = String(toNumber(payload.price));
+  if (payload.billing_cycle !== undefined) plan.billing_cycle = payload.billing_cycle.toUpperCase();
+
+  await plan.save();
+  await logPlatformAudit({
+    actor,
+    action: 'UPDATE_PLAN',
+    targetType: 'PLAN',
+    targetId: planId,
+    details: `Updated plan ${plan.plan_name}`,
+  });
+
+  return plan.toJSON();
+};
+
+export const updatePlanStatusService = async (planId, status, actor) => {
+  const plan = await Plan.findOne({ plan_id: planId });
+  if (!plan) throw new ApiError(404, 'Plan not found.');
+
+  if (status === 'INACTIVE') {
+    const activeSubs = await Subscription.countDocuments({ plan_id: planId, status: 'ACTIVE' });
+    if (activeSubs > 0) {
+      throw new ApiError(409, `Cannot deactivate plan with ${activeSubs} active subscription(s).`);
+    }
+  }
+
+  const prev = plan.status;
+  plan.status = status;
+  await plan.save();
+
+  await logPlatformAudit({
+    actor,
+    action: 'PLAN_STATUS_UPDATE',
+    targetType: 'PLAN',
+    targetId: planId,
+    details: `${prev} -> ${status}`,
+  });
+
+  return plan.toJSON();
+};
+
+// ---------------- Subscriptions ----------------
+export const listPlatformSubscriptionsService = async (query = {}) => {
+  const filter = {};
+  if (query.status) filter.status = String(query.status).toUpperCase();
+  if (query.tenant_id) filter.tenant_id = String(query.tenant_id).trim();
+
+  const subs = await Subscription.find(filter).sort({ createdAt: -1 });
+  const enriched = await Promise.all(
+    subs.map(async (s) => {
+      const json = s.toJSON();
+      const [tenant, plan] = await Promise.all([
+        Tenant.findOne({ tenant_id: json.tenant_id }).select('business_name email -_id').lean(),
+        Plan.findOne({ plan_id: json.plan_id }).select('plan_name branch_limit user_limit price billing_cycle -_id').lean(),
+      ]);
+      return {
+        ...json,
+        tenant_name: tenant?.business_name || json.tenant_id,
+        plan_name: plan?.plan_name || json.plan_id,
+        branch_limit: plan?.branch_limit ?? null,
+        user_limit: plan?.user_limit ?? null,
+        price: plan ? toNumber(plan.price) : null,
+      };
+    })
+  );
+  return enriched;
+};
+
+export const createPlatformSubscriptionService = async (payload, actor) => {
+  const tenant = await Tenant.findOne({ tenant_id: payload.tenant_id }).lean();
+  if (!tenant) throw new ApiError(404, 'Tenant not found.');
+  const plan = await Plan.findOne({ plan_id: payload.plan_id, status: 'ACTIVE' }).lean();
+  if (!plan) throw new ApiError(404, 'Active plan not found.');
+
+  const startDate = payload.start_date ? new Date(payload.start_date) : new Date();
+  const endDate = payload.end_date
+    ? new Date(payload.end_date)
+    : new Date(new Date(startDate).setMonth(startDate.getMonth() + (plan.billing_cycle === 'YEARLY' ? 12 : plan.billing_cycle === 'QUARTERLY' ? 3 : 1)));
+
+  const sub = await Subscription.create({
+    subscription_id: generateId('SUB'),
+    tenant_id: tenant.tenant_id,
+    plan_id: plan.plan_id,
+    start_date: startDate,
+    end_date: endDate,
+    status: payload.status || 'ACTIVE',
+  });
+
+  await logPlatformAudit({
+    actor,
+    action: 'CREATE_SUBSCRIPTION',
+    targetType: 'SUBSCRIPTION',
+    targetId: sub.subscription_id,
+    details: `Assigned ${plan.plan_id} to ${tenant.tenant_id}`,
+  });
+
+  return sub.toJSON();
+};
+
+export const renewSubscriptionService = async (subscriptionId, months, actor) => {
+  const sub = await Subscription.findOne({ subscription_id: subscriptionId });
+  if (!sub) throw new ApiError(404, 'Subscription not found.');
+
+  const base = sub.end_date && new Date(sub.end_date) > new Date() ? new Date(sub.end_date) : new Date();
+  base.setMonth(base.getMonth() + Number(months || 1));
+  sub.end_date = base;
+  sub.status = 'ACTIVE';
+  await sub.save();
+
+  await logPlatformAudit({
+    actor,
+    action: 'RENEW_SUBSCRIPTION',
+    targetType: 'SUBSCRIPTION',
+    targetId: subscriptionId,
+    details: `Extended by ${months} month(s) to ${base.toISOString().slice(0, 10)}`,
+  });
+
+  return sub.toJSON();
+};
+
+export const updateSubscriptionStatusService = async (subscriptionId, status, actor) => {
+  const sub = await Subscription.findOne({ subscription_id: subscriptionId });
+  if (!sub) throw new ApiError(404, 'Subscription not found.');
+  const prev = sub.status;
+  sub.status = status;
+  await sub.save();
+
+  await logPlatformAudit({
+    actor,
+    action: 'SUBSCRIPTION_STATUS_UPDATE',
+    targetType: 'SUBSCRIPTION',
+    targetId: subscriptionId,
+    details: `${prev} -> ${status}`,
+  });
+
+  return sub.toJSON();
+};
+
+// ---------------- Platform Audit Logs ----------------
+export const listPlatformAuditLogsService = async (query = {}) => {
+  const filter = {};
+  if (query.action) filter.action = String(query.action).toUpperCase();
+  if (query.target_type) filter.target_type = String(query.target_type).toUpperCase();
+
+  const logs = await PlatformAuditLog.find(filter).sort({ created_at: -1 }).limit(200);
+  return logs.map((l) => l.toJSON());
+};
