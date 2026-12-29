@@ -54,6 +54,7 @@ export function PurchaseModule() {
   const [materials, setMaterials] = useState([]);
   const [locations, setLocations] = useState([]);
   const [approvedPos, setApprovedPos] = useState([]);
+  const [supplierBalances, setSupplierBalances] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -138,12 +139,28 @@ export function PurchaseModule() {
         api.get('/grns', { params: { branch_id: activeBranchId || undefined, limit: 100 } }),
       ]);
       const pos = extractItems(poRes);
-      setSuppliers(extractItems(supRes));
+      const supList = extractItems(supRes);
+      setSuppliers(supList);
       setMaterials(extractItems(matRes));
       setLocations(extractItems(locRes));
       setAllPos(pos);
       setAllGrns(extractItems(grnRes));
       setApprovedPos(pos.filter((p) => ['APPROVED', 'PARTIALLY_RECEIVED'].includes(p.status)));
+      if (supList.length > 0) {
+        const balances = await Promise.all(
+          supList.map(async (s) => {
+            try {
+              const detail = await api.get(`/suppliers/${s.supplier_id}`);
+              return { ...s, ...(detail.data?.balance || {}) };
+            } catch {
+              return s;
+            }
+          })
+        );
+        setSupplierBalances(balances);
+      } else {
+        setSupplierBalances([]);
+      }
     } catch {
       // handled per tab
     }
@@ -169,6 +186,7 @@ export function PurchaseModule() {
             return { ...s, ...(detail.data?.balance || {}) };
           })
         );
+        setSupplierBalances(balances);
         setRows(balances);
       }
     } catch (err) {
@@ -662,8 +680,8 @@ export function PurchaseModule() {
   }, [rows, tab, search, statusFilter, supplierNameById, poNumberById]);
 
   const outstandingTotals = useMemo(() => {
-    if (tab !== 'outstanding') return { billed: 0, paid: 0, outstanding: 0 };
-    return rows.reduce(
+    const source = tab === 'outstanding' ? rows : supplierBalances;
+    return source.reduce(
       (acc, r) => ({
         billed: acc.billed + Number(r.total_billed || 0),
         paid: acc.paid + Number(r.total_paid || 0),
@@ -671,7 +689,7 @@ export function PurchaseModule() {
       }),
       { billed: 0, paid: 0, outstanding: 0 }
     );
-  }, [tab, rows]);
+  }, [tab, rows, supplierBalances]);
 
   const handleExport = () => {
     if (tab === 'pos') {
@@ -728,8 +746,8 @@ export function PurchaseModule() {
         ]}
       />
 
-      {/* Supplier Outstanding Summary KPI Cards */}
-      {tab === 'outstanding' && (
+      {/* Purchase Order Summary KPI Cards */}
+      {tab === 'pos' && (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="bg-white rounded-xl border border-[#DCE5E1] p-5 flex items-center justify-between shadow-[0_1px_3px_rgba(15,30,54,0.03)]">
             <div>
