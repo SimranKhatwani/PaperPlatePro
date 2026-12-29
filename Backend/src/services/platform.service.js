@@ -203,19 +203,28 @@ export const listPlatformTenantsService = async (query = {}) => {
   const enriched = await Promise.all(
     tenants.map(async (t) => {
       const json = t.toJSON();
-      const [branchCount, userCount, subscription] = await Promise.all([
+      const [branchCount, userCount, subscription, ownerUser] = await Promise.all([
         Branch.countDocuments({ tenant_id: json.tenant_id }),
         User.countDocuments({ tenant_id: json.tenant_id }),
         Subscription.findOne({ tenant_id: json.tenant_id }).sort({ end_date: -1 }).lean(),
+        User.findOne({
+          tenant_id: json.tenant_id,
+          'role_assignments_embedded.role_name': 'TENANT_ADMIN',
+        })
+          .select('name email phone -_id')
+          .lean(),
       ]);
+      const fallbackOwner = ownerUser || await User.findOne({ tenant_id: json.tenant_id }).sort({ createdAt: 1 }).select('name email phone -_id').lean();
       const plan = subscription
-        ? await Plan.findOne({ plan_id: subscription.plan_id }).select('plan_id plan_name -_id').lean()
+        ? await Plan.findOne({ plan_id: subscription.plan_id }).select('plan_id plan_name price -_id').lean()
         : null;
       return {
         ...json,
         branch_count: branchCount,
         user_count: userCount,
-        subscription: subscription ? { subscription_id: subscription.subscription_id, status: subscription.status, start_date: subscription.start_date, end_date: subscription.end_date, plan_id: subscription.plan_id, plan_name: plan?.plan_name || subscription.plan_id } : null,
+        owner_name: fallbackOwner?.name || '',
+        owner_email: fallbackOwner?.email || json.email,
+        subscription: subscription ? { subscription_id: subscription.subscription_id, status: subscription.status, start_date: subscription.start_date, end_date: subscription.end_date, plan_id: subscription.plan_id, plan_name: plan?.plan_name || subscription.plan_id, price: plan ? toNumber(plan.price) : null } : null,
       };
     })
   );
@@ -226,17 +235,36 @@ export const getPlatformTenantDetailService = async (tenantId) => {
   const tenant = await Tenant.findOne({ tenant_id: tenantId });
   if (!tenant) throw new ApiError(404, 'Tenant not found.');
 
-  const [branches, users, subscriptions] = await Promise.all([
+  const [branches, users, subscriptions, plans] = await Promise.all([
     Branch.find({ tenant_id: tenantId }).sort({ createdAt: -1 }),
     User.find({ tenant_id: tenantId }).sort({ createdAt: -1 }),
     Subscription.find({ tenant_id: tenantId }).sort({ end_date: -1 }),
+    Plan.find().select('plan_id plan_name price billing_cycle -_id').lean(),
   ]);
 
+  const planMap = new Map(plans.map((p) => [p.plan_id, p]));
+  const owner = users.find((u) =>
+    (u.role_assignments_embedded || []).some((r) => r.role_name === 'TENANT_ADMIN')
+  ) || users[0] || null;
+
   return {
-    tenant: tenant.toJSON(),
+    tenant: {
+      ...tenant.toJSON(),
+      owner_name: owner?.name || '',
+      owner_email: owner?.email || tenant.email,
+    },
     branches: branches.map((b) => b.toJSON()),
     users: users.map((u) => u.toJSON()), // password_hash stripped by User.toJSON()
-    subscriptions: subscriptions.map((s) => s.toJSON()),
+    subscriptions: subscriptions.map((s) => {
+      const json = s.toJSON();
+      const plan = planMap.get(json.plan_id);
+      return {
+        ...json,
+        plan_name: plan?.plan_name || json.plan_id,
+        price: plan ? toNumber(plan.price) : null,
+        billing_cycle: plan?.billing_cycle || '',
+      };
+    }),
   };
 };
 
