@@ -535,12 +535,53 @@ export const updateSubscriptionStatusService = async (subscriptionId, status, ac
   return sub.toJSON();
 };
 
-// ---------------- Platform Audit Logs ----------------
+// ---------------- Platform Audit Logs (Synced: Super Admins + All Tenant Users) ----------------
 export const listPlatformAuditLogsService = async (query = {}) => {
-  const filter = {};
-  if (query.action) filter.action = String(query.action).toUpperCase();
-  if (query.target_type) filter.target_type = String(query.target_type).toUpperCase();
+  const pFilter = {};
+  const tFilter = {};
+  if (query.action) {
+    const act = String(query.action).toUpperCase();
+    pFilter.action = act;
+    tFilter.action = act;
+  }
+  if (query.target_type) {
+    const tgt = String(query.target_type).toUpperCase();
+    pFilter.target_type = tgt;
+    tFilter.module = tgt;
+  }
 
-  const logs = await PlatformAuditLog.find(filter).sort({ created_at: -1 }).limit(200);
-  return logs.map((l) => l.toJSON());
+  const [platformLogs, tenantLogs, allTenants, allUsersBrief] = await Promise.all([
+    PlatformAuditLog.find(pFilter).sort({ created_at: -1 }).limit(150),
+    AuditLog.find(tFilter).sort({ created_at: -1 }).limit(150),
+    Tenant.find().select('tenant_id business_name -_id').lean(),
+    User.find().select('user_id name email tenant_id -_id').lean(),
+  ]);
+
+  const tenantMap = new Map(allTenants.map((t) => [t.tenant_id, t.business_name]));
+  const userMap = new Map(allUsersBrief.map((u) => [u.user_id, u]));
+
+  return [
+    ...tenantLogs.map((l) => {
+      const json = l.toJSON();
+      const actor = userMap.get(json.user_id);
+      return {
+        ...json,
+        source: 'TENANT_USER',
+        tenant_name: tenantMap.get(json.tenant_id) || json.tenant_id,
+        actor_name: actor?.name || json.user_id,
+        actor_email: actor?.email || '',
+        target_type: json.module,
+        target_id: json.record_id,
+        details: `${tenantMap.get(json.tenant_id) || json.tenant_id} · Record: ${json.record_id}`,
+      };
+    }),
+    ...platformLogs.map((l) => ({
+      ...l.toJSON(),
+      source: 'PLATFORM_ADMIN',
+      tenant_name: 'Platform',
+      actor_name: 'Super Admin',
+    })),
+  ]
+    .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+    .slice(0, 200);
 };

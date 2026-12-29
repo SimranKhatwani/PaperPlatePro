@@ -4,6 +4,7 @@
  */
 import { ApiResponse } from '../utils/ApiResponse.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { logAudit } from '../services/auditLog.service.js';
 import {
   createBranchService,
   deleteBranchService,
@@ -15,6 +16,13 @@ import {
 
 export const createBranch = asyncHandler(async (req, res) => {
   const branch = await createBranchService(req.tenantId, req.body);
+  await logAudit({
+    tenantId: req.tenantId,
+    userId: req.auth.user_id,
+    action: 'CREATE',
+    module: 'BRANCH',
+    recordId: branch.branch_id,
+  });
   return ApiResponse.created(res, 'Branch created successfully.', branch);
 });
 
@@ -30,6 +38,13 @@ export const getBranchById = asyncHandler(async (req, res) => {
 
 export const updateBranch = asyncHandler(async (req, res) => {
   const branch = await updateBranchService(req.tenantId, req.params.id, req.body);
+  await logAudit({
+    tenantId: req.tenantId,
+    userId: req.auth.user_id,
+    action: 'UPDATE',
+    module: 'BRANCH',
+    recordId: branch.branch_id,
+  });
   return ApiResponse.ok(res, 'Branch updated successfully.', branch);
 });
 
@@ -39,10 +54,24 @@ export const updateBranchStatus = asyncHandler(async (req, res) => {
     req.params.id,
     req.body.is_active
   );
+  await logAudit({
+    tenantId: req.tenantId,
+    userId: req.auth.user_id,
+    action: 'STATUS_UPDATE',
+    module: 'BRANCH',
+    recordId: branch.branch_id,
+  });
   return ApiResponse.ok(res, 'Branch status updated successfully.', branch);
 });
 
 export const deleteBranch = asyncHandler(async (req, res) => {
   const result = await deleteBranchService(req.tenantId, req.params.id);
+  await logAudit({
+    tenantId: req.tenantId,
+    userId: req.auth.user_id,
+    action: 'DELETE',
+    module: 'BRANCH',
+    recordId: req.params.id,
+  });
   return ApiResponse.ok(res, 'Branch deleted successfully.', result);
 });

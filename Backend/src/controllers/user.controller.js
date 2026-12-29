@@ -4,6 +4,7 @@
  */
 import { ApiResponse } from '../utils/ApiResponse.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { logAudit } from '../services/auditLog.service.js';
 import {
   assignRoleService,
   createUserService,
@@ -15,6 +16,13 @@ import {
 
 export const createUser = asyncHandler(async (req, res) => {
   const user = await createUserService(req.tenantId, req.body);
+  await logAudit({
+    tenantId: req.tenantId,
+    userId: req.auth.user_id,
+    action: 'CREATE',
+    module: 'USER',
+    recordId: user.user_id,
+  });
   return ApiResponse.created(res, 'User created successfully.', user);
 });
 
@@ -30,6 +38,13 @@ export const getUserById = asyncHandler(async (req, res) => {
 
 export const updateUser = asyncHandler(async (req, res) => {
   const user = await updateUserService(req.tenantId, req.params.id, req.body);
+  await logAudit({
+    tenantId: req.tenantId,
+    userId: req.auth.user_id,
+    action: 'UPDATE',
+    module: 'USER',
+    recordId: user.user_id,
+  });
   return ApiResponse.ok(res, 'User updated successfully.', user);
 });
 
@@ -40,10 +55,24 @@ export const updateUserStatus = asyncHandler(async (req, res) => {
     req.body.status,
     req.auth.user_id
   );
+  await logAudit({
+    tenantId: req.tenantId,
+    userId: req.auth.user_id,
+    action: 'STATUS_UPDATE',
+    module: 'USER',
+    recordId: user.user_id,
+  });
   return ApiResponse.ok(res, 'User status updated successfully.', user);
 });
 
 export const assignRole = asyncHandler(async (req, res) => {
   const user = await assignRoleService(req.tenantId, req.params.id, req.body);
+  await logAudit({
+    tenantId: req.tenantId,
+    userId: req.auth.user_id,
+    action: 'ASSIGN_ROLE_OR_PERMISSIONS',
+    module: 'USER',
+    recordId: user.user_id,
+  });
   return ApiResponse.ok(res, 'Role assigned successfully.', user);
 });

@@ -149,9 +149,9 @@ export function PlatformDashboard() {
         />
       </section>
 
-      {/* Growth Chart & Recent Registrations */}
-      <section className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <div className="bg-white rounded-xl border border-[#DCE5E1] p-5 sm:p-6 shadow-[0_1px_3px_rgba(15,30,54,0.03)]">
+      {/* Growth Chart (Left) + Registrations & Subscriptions stacked (Right) */}
+      <section className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-stretch">
+        <div className="bg-white rounded-xl border border-[#DCE5E1] p-5 sm:p-6 shadow-[0_1px_3px_rgba(15,30,54,0.03)] flex flex-col">
           <div className="mb-4">
             <h3 className="text-[16.5px] font-bold text-[#0F1E36] flex items-center gap-2">
               <TrendingUp className="w-4.5 h-4.5 text-[#2F6F5E]" />
@@ -162,7 +162,7 @@ export function PlatformDashboard() {
           {growthData.length === 0 ? (
             <p className="text-[13.5px] text-slate-500 py-10 text-center">No registration history yet.</p>
           ) : (
-            <div className="h-[220px] w-full">
+            <div className="flex-1 min-h-[240px] w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={growthData} margin={{ top: 8, right: 8, left: -18, bottom: 0 }} barSize={38}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#E8EFEC" vertical={false} />
@@ -176,80 +176,93 @@ export function PlatformDashboard() {
           )}
         </div>
 
-        <div className="bg-white rounded-xl border border-[#DCE5E1] shadow-[0_1px_3px_rgba(15,30,54,0.03)] overflow-hidden">
-          <div className="px-5 py-4 border-b border-[#E6ECE9] flex items-center justify-between">
-            <div>
-              <h3 className="text-[16.5px] font-bold text-[#0F1E36]">Recent Tenant Registrations</h3>
-              <p className="text-[12.5px] text-slate-500">Latest onboarded workspaces</p>
+        <div className="flex flex-col gap-5">
+          <div className="bg-white rounded-xl border border-[#DCE5E1] shadow-[0_1px_3px_rgba(15,30,54,0.03)] overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-[#E6ECE9] flex items-center justify-between">
+              <div>
+                <h3 className="text-[15.5px] font-bold text-[#0F1E36]">Recent Tenant Registrations</h3>
+                <p className="text-[12px] text-slate-500">Latest onboarded workspaces</p>
+              </div>
+              <Building2 className="w-4 h-4 text-[#2F6F5E]" />
             </div>
-            <Building2 className="w-4.5 h-4.5 text-[#2F6F5E]" />
-          </div>
-          <div className="divide-y divide-[#EDF2F0]">
-            {(data?.recent_tenants || []).length === 0 ? (
-              <p className="px-5 py-10 text-center text-[13.5px] text-slate-500">No tenants registered yet.</p>
-            ) : (
-              data.recent_tenants.map((t) => (
-                <div key={t.tenant_id} className="px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-[#F7FAF8] transition-colors">
-                  <div className="min-w-0">
-                    <p className="text-[14.5px] font-bold text-[#0F1E36] truncate">{t.business_name}</p>
-                    <p className="text-[12.5px] text-slate-500 truncate">{t.tenant_id} · {t.email}</p>
+            <div className="divide-y divide-[#EDF2F0]">
+              {(data?.recent_tenants || []).length === 0 ? (
+                <p className="px-5 py-6 text-center text-[13px] text-slate-500">No tenants registered yet.</p>
+              ) : (
+                data.recent_tenants.slice(0, 4).map((t) => (
+                  <div key={t.tenant_id} className="px-5 py-3 flex items-center justify-between gap-3 hover:bg-[#F7FAF8] transition-colors">
+                    <div className="min-w-0">
+                      <p className="text-[14px] font-bold text-[#0F1E36] truncate">{t.business_name}</p>
+                      <p className="text-[12px] text-slate-500 truncate">{t.tenant_id} · {t.email}</p>
+                    </div>
+                    <StatusText status={t.status} />
                   </div>
-                  <StatusText status={t.status} />
-                </div>
-              ))
-            )}
+                ))
+              )}
+            </div>
+          </div>
+
+          <div className="bg-white rounded-xl border border-[#DCE5E1] shadow-[0_1px_3px_rgba(15,30,54,0.03)] overflow-hidden flex-1">
+            <div className="px-5 py-3.5 border-b border-[#E6ECE9] flex items-center justify-between">
+              <div>
+                <h3 className="text-[15.5px] font-bold text-[#0F1E36]">Recent Subscription Activity</h3>
+                <p className="text-[12px] text-slate-500">Plan assignments &amp; lifecycle updates</p>
+              </div>
+              <CreditCard className="w-4 h-4 text-sky-700" />
+            </div>
+            <div className="divide-y divide-[#EDF2F0]">
+              {(data?.recent_subscriptions || []).length === 0 ? (
+                <p className="px-5 py-6 text-center text-[13px] text-slate-500">No subscription activity yet.</p>
+              ) : (
+                data.recent_subscriptions.slice(0, 4).map((s) => (
+                  <div key={s.subscription_id} className="px-5 py-3 flex items-center justify-between gap-3 hover:bg-[#F7FAF8] transition-colors">
+                    <div className="min-w-0">
+                      <p className="text-[13.5px] font-bold text-[#0F1E36] font-mono">{s.subscription_id}</p>
+                      <p className="text-[12px] text-slate-500">Tenant: {s.tenant_id} · Plan: {s.plan_id}</p>
+                    </div>
+                    <StatusText status={s.status} />
+                  </div>
+                ))
+              )}
+            </div>
           </div>
         </div>
       </section>
 
-      {/* Subscriptions & Audit Logs */}
-      <section className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <div className="bg-white rounded-xl border border-[#DCE5E1] shadow-[0_1px_3px_rgba(15,30,54,0.03)] overflow-hidden">
-          <div className="px-5 py-4 border-b border-[#E6ECE9] flex items-center justify-between">
-            <div>
-              <h3 className="text-[16.5px] font-bold text-[#0F1E36]">Recent Subscription Activity</h3>
-              <p className="text-[12.5px] text-slate-500">Plan assignments &amp; lifecycle updates</p>
-            </div>
-            <CreditCard className="w-4.5 h-4.5 text-sky-700" />
+      {/* Full-Width Platform Audit Activity Table */}
+      <section className="bg-white rounded-xl border border-[#DCE5E1] shadow-[0_1px_3px_rgba(15,30,54,0.03)] overflow-hidden">
+        <div className="px-5 py-4 border-b border-[#E6ECE9] flex items-center justify-between">
+          <div>
+            <h3 className="text-[16.5px] font-bold text-[#0F1E36]">Platform Audit Activity</h3>
+            <p className="text-[12.5px] text-slate-500">All subscribed tenant users &amp; Super Admin events</p>
           </div>
-          <div className="divide-y divide-[#EDF2F0]">
-            {(data?.recent_subscriptions || []).length === 0 ? (
-              <p className="px-5 py-10 text-center text-[13.5px] text-slate-500">No subscription activity yet.</p>
-            ) : (
-              data.recent_subscriptions.map((s) => (
-                <div key={s.subscription_id} className="px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-[#F7FAF8] transition-colors">
-                  <div className="min-w-0">
-                    <p className="text-[14px] font-bold text-[#0F1E36] font-mono">{s.subscription_id}</p>
-                    <p className="text-[12.5px] text-slate-500">Tenant: {s.tenant_id} · Plan: {s.plan_id}</p>
-                  </div>
-                  <StatusText status={s.status} />
-                </div>
-              ))
-            )}
-          </div>
+          <History className="w-4.5 h-4.5 text-[#2F6F5E]" />
         </div>
-
-        <div className="bg-white rounded-xl border border-[#DCE5E1] shadow-[0_1px_3px_rgba(15,30,54,0.03)] overflow-hidden">
-          <div className="px-5 py-4 border-b border-[#E6ECE9] flex items-center justify-between">
-            <div>
-              <h3 className="text-[16.5px] font-bold text-[#0F1E36]">Platform Audit Activity</h3>
-              <p className="text-[12.5px] text-slate-500">All subscribed tenant users &amp; Super Admin events</p>
-            </div>
-            <History className="w-4.5 h-4.5 text-[#2F6F5E]" />
-          </div>
-          <div className="divide-y divide-[#EDF2F0]">
-            {(data?.recent_audit_logs || []).length === 0 ? (
-              <p className="px-5 py-10 text-center text-[13.5px] text-slate-500">No audit activity yet.</p>
-            ) : (
-              data.recent_audit_logs.map((l) => {
-                const isTenantUser = l.source === 'TENANT_USER';
-                return (
-                  <div key={l.log_id} className="px-5 py-3.5 flex items-start justify-between gap-3 hover:bg-[#F7FAF8] transition-colors">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <p className="text-[13.5px] font-bold text-[#0F1E36]">{l.action} · {l.target_type || l.module}</p>
+        <div className="overflow-x-auto">
+          {(data?.recent_audit_logs || []).length === 0 ? (
+            <p className="px-5 py-10 text-center text-[13.5px] text-slate-500">No audit activity yet.</p>
+          ) : (
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="bg-[#F5F9F7] border-b border-[#DCE5E1]">
+                  <th className="px-5 py-3 text-[11.5px] font-bold uppercase tracking-wider text-slate-500">Event</th>
+                  <th className="px-4 py-3 text-[11.5px] font-bold uppercase tracking-wider text-slate-500">Source</th>
+                  <th className="px-4 py-3 text-[11.5px] font-bold uppercase tracking-wider text-slate-500">Actor</th>
+                  <th className="px-4 py-3 text-[11.5px] font-bold uppercase tracking-wider text-slate-500">Details</th>
+                  <th className="px-5 py-3 text-[11.5px] font-bold uppercase tracking-wider text-slate-500 text-right">Date</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#EDF2F0]">
+                {data.recent_audit_logs.map((l) => {
+                  const isTenantUser = l.source === 'TENANT_USER';
+                  return (
+                    <tr key={l.log_id} className="hover:bg-[#F7FAF8] transition-colors">
+                      <td className="px-5 py-3 text-[13.5px] font-bold text-[#0F1E36] whitespace-nowrap">
+                        {l.action} · {l.target_type || l.module}
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap">
                         <span
-                          className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold border ${
+                          className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
                             isTenantUser
                               ? 'bg-[#EAF5F0] text-[#17523F] border-[#C6E2D6]'
                               : 'bg-slate-100 text-slate-600 border-slate-200'
@@ -257,20 +270,23 @@ export function PlatformDashboard() {
                         >
                           {isTenantUser ? 'Tenant User' : 'Platform Admin'}
                         </span>
-                      </div>
-                      <p className="text-[12.5px] text-slate-500 mt-0.5 leading-snug">
-                        {l.actor_name ? `${l.actor_name}` : ''}
-                        {l.actor_email ? ` (${l.actor_email})` : ''} — {l.details}
-                      </p>
-                    </div>
-                    <span className="text-[12px] font-medium text-slate-400 shrink-0 whitespace-nowrap pt-0.5">
-                      {formatDate(l.created_at)}
-                    </span>
-                  </div>
-                );
-              })
-            )}
-          </div>
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        <p className="text-[13px] font-semibold text-[#0F1E36]">{l.actor_name || '—'}</p>
+                        <p className="text-[12px] text-slate-500">{l.actor_email || ''}</p>
+                      </td>
+                      <td className="px-4 py-3 text-[13px] text-slate-600">
+                        {l.details}
+                      </td>
+                      <td className="px-5 py-3 text-[12.5px] font-medium text-slate-400 text-right whitespace-nowrap">
+                        {formatDate(l.created_at)}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
         </div>
       </section>
     </div>
