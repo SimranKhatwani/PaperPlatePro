@@ -160,10 +160,21 @@ export const createPoSchema = {
     branch_id: z.string().trim().min(1),
     supplier_id: z.string().trim().min(1),
     po_date: z.string().optional(),
+    expected_delivery_date: z.string().nullable().optional(),
+    delivery_location: z.string().trim().max(160).optional(),
+    gst_treatment: z.enum(['TAXABLE', 'EXEMPT']).optional(),
+    discount_type: z.enum(['FIXED', 'PERCENT']).optional(),
+    discount_value: nonNegNum.optional(),
+    freight_charges: nonNegNum.optional(),
+    insurance_charges: nonNegNum.optional(),
+    other_charges_label: z.string().trim().max(100).optional(),
+    other_charges_amount: nonNegNum.optional(),
+    auto_round_off: z.boolean().optional(),
     items_embedded: z
       .array(
         z.object({
           material_id: z.string().trim().min(1),
+          unit: z.string().trim().max(20).optional(),
           ordered_qty: posNum,
           unit_price: nonNegNum,
           gst_rate: nonNegNum.max(100).optional(),

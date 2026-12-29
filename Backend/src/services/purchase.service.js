@@ -16,9 +16,10 @@ import { buildPaginatedResult, parsePagination, round2, round3, toNumber } from 
 import { applyBranchFilter, assertBranchAccess } from '../utils/branchScope.js';
 import { logAudit } from './auditLog.service.js';
 
-const buildPoItems = async (tenantId, items, session = null) => {
+const buildPoItems = async (tenantId, items, options = {}, session = null) => {
   const built = [];
-  let totalAmount = 0;
+  let subtotalAmount = 0;
+  let weightedGstSum = 0;
 
   for (const item of items) {
     const material = await RawMaterial.findOne({
@@ -33,15 +34,18 @@ const buildPoItems = async (tenantId, items, session = null) => {
 
     const qty = round3(item.ordered_qty);
     const price = round2(item.unit_price);
-    const gstRate = item.gst_rate !== undefined ? round2(item.gst_rate) : toNumber(material.GST_rate);
+    const gstRate = options.gst_treatment === 'EXEMPT'
+      ? 0
+      : (item.gst_rate !== undefined ? round2(item.gst_rate) : toNumber(material.GST_rate));
     const lineTaxable = round2(qty * price);
     const lineTotal = round2(lineTaxable * (1 + gstRate / 100));
-    totalAmount = round2(totalAmount + lineTotal);
+    subtotalAmount = round2(subtotalAmount + lineTaxable);
+    weightedGstSum = round2(weightedGstSum + (lineTaxable * gstRate) / 100);
 
     built.push({
       material_id: material.material_id,
       material_name: material.material_name,
-      unit: material.unit,
+      unit: (item.unit || material.unit).trim().toUpperCase(),
       ordered_qty: String(qty),
       received_qty: '0',
       unit_price: String(price),
@@ -50,7 +54,35 @@ const buildPoItems = async (tenantId, items, session = null) => {
     });
   }
 
-  return { items: built, totalAmount };
+  const discountType = options.discount_type === 'PERCENT' ? 'PERCENT' : 'FIXED';
+  const discountVal = Math.max(0, Number(options.discount_value || 0));
+  const discountAmount = discountType === 'PERCENT'
+    ? round2((subtotalAmount * Math.min(discountVal, 100)) / 100)
+    : round2(Math.min(discountVal, subtotalAmount));
+
+  const taxableAmount = round2(Math.max(0, subtotalAmount - discountAmount));
+  const gstRatio = subtotalAmount > 0 ? taxableAmount / subtotalAmount : 0;
+  const gstAmount = options.gst_treatment === 'EXEMPT' ? 0 : round2(weightedGstSum * gstRatio);
+
+  const extraCharges = round2(
+    Number(options.freight_charges || 0) +
+    Number(options.insurance_charges || 0) +
+    Number(options.other_charges_amount || 0)
+  );
+
+  const preRoundTotal = round2(taxableAmount + gstAmount + extraCharges);
+  const autoRoundOff = options.auto_round_off !== false;
+  const finalTotal = autoRoundOff ? Math.round(preRoundTotal) : preRoundTotal;
+  const roundOffAmount = round2(finalTotal - preRoundTotal);
+
+  return {
+    items: built,
+    subtotalAmount,
+    taxableAmount,
+    gstAmount,
+    roundOffAmount,
+    totalAmount: finalTotal,
+  };
 };
 
 export const createPurchaseOrderService = async (tenantId, branchId, payload, actorUserId) => {
@@ -66,7 +98,7 @@ export const createPurchaseOrderService = async (tenantId, branchId, payload, ac
       throw new ApiError(404, 'Active supplier not found.');
     }
 
-    const { items, totalAmount } = await buildPoItems(tenantId, payload.items_embedded, session);
+    const calc = await buildPoItems(tenantId, payload.items_embedded, payload, session);
     const poNumber = await generateDocumentNumber(PurchaseOrder, {
       tenantId,
       field: 'po_number',
@@ -83,8 +115,22 @@ export const createPurchaseOrderService = async (tenantId, branchId, payload, ac
           supplier_id: supplier.supplier_id,
           po_number: poNumber,
           po_date: payload.po_date ? new Date(payload.po_date) : new Date(),
-          items_embedded: items,
-          total_amount: String(totalAmount),
+          expected_delivery_date: payload.expected_delivery_date ? new Date(payload.expected_delivery_date) : null,
+          delivery_location: String(payload.delivery_location || '').trim(),
+          gst_treatment: payload.gst_treatment || 'TAXABLE',
+          discount_type: payload.discount_type || 'FIXED',
+          discount_value: Number(payload.discount_value || 0),
+          freight_charges: Number(payload.freight_charges || 0),
+          insurance_charges: Number(payload.insurance_charges || 0),
+          other_charges_label: String(payload.other_charges_label || '').trim(),
+          other_charges_amount: Number(payload.other_charges_amount || 0),
+          auto_round_off: payload.auto_round_off !== false,
+          items_embedded: calc.items,
+          subtotal_amount: calc.subtotalAmount,
+          taxable_amount: calc.taxableAmount,
+          gst_amount: calc.gstAmount,
+          round_off_amount: calc.roundOffAmount,
+          total_amount: String(calc.totalAmount),
           status: 'DRAFT',
         },
       ],
