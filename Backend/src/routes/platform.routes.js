@@ -21,6 +21,23 @@ const loginLimiter = rateLimit({
 
 const loginSchema = { body: z.object({ email: z.string().trim().email(), password: z.string().min(1) }) };
 const createAdminSchema = { body: z.object({ name: z.string().trim().min(2).max(120), email: z.string().trim().email(), password: z.string().min(10).max(128) }) };
+const createTenantSchema = {
+  body: z.object({
+    tenant_id: z.string().trim().min(2, 'Tenant code is required').max(40),
+    business_name: z.string().trim().min(2, 'Business name is required').max(160),
+    owner_name: z.string().trim().min(2, 'Owner/Admin name is required').max(120),
+    email: z.string().trim().email('Valid admin email is required'),
+    phone: z.string().trim().regex(/^\d{10}$/, 'Phone number must be exactly 10 digits.'),
+    password: z.string().min(8, 'Password must be at least 8 characters long').max(128),
+    branch_code: z.string().trim().min(1).max(30).optional(),
+    branch_name: z.string().trim().min(2).max(120).optional(),
+    city: z.string().trim().max(100).optional(),
+    state: z.string().trim().max(100).optional(),
+    GSTIN: z.string().trim().max(15).optional(),
+    PAN: z.string().trim().max(10).optional(),
+    plan_id: z.string().trim().optional(),
+  }),
+};
 const statusTenantSchema = { body: z.object({ status: z.enum(['ACTIVE', 'INACTIVE', 'SUSPENDED']) }) };
 const statusActiveSchema = { body: z.object({ status: z.enum(['ACTIVE', 'INACTIVE']) }) };
 const statusSubSchema = { body: z.object({ status: z.enum(['ACTIVE', 'PENDING', 'EXPIRED', 'CANCELLED']) }) };
@@ -66,6 +83,7 @@ router.get('/auth/me', ctrl.platformMe);
 router.get('/dashboard', ctrl.getPlatformDashboard);
 
 router.get('/tenants', ctrl.listPlatformTenants);
+router.post('/tenants', validateRequest(createTenantSchema), ctrl.createPlatformTenant);
 router.get('/tenants/:id', ctrl.getPlatformTenantDetail);
 router.patch('/tenants/:id/status', validateRequest(statusTenantSchema), ctrl.updateTenantStatus);
 

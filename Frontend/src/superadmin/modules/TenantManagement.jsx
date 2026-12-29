@@ -4,6 +4,7 @@
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  Plus,
   RefreshCw,
   Search,
   Eye,
@@ -18,8 +19,35 @@ import {
 } from 'lucide-react';
 import { platformApi } from '../superAdminApi.js';
 import { useSuperAdmin } from '../SuperAdminContext.jsx';
-import { Button, StatusText, inputClass, selectClass } from '../../components/ui/Primitives.jsx';
+import { Button, Field, Modal, PasswordInput, sanitizePhone, StatusText, inputClass, selectClass } from '../../components/ui/Primitives.jsx';
 import { formatDate, formatINR } from '../../utils/calculations.js';
+
+const INDIAN_STATES = [
+  '01 - Jammu & Kashmir', '02 - Himachal Pradesh', '03 - Punjab', '04 - Chandigarh',
+  '05 - Uttarakhand', '06 - Haryana', '07 - Delhi', '08 - Rajasthan',
+  '09 - Uttar Pradesh', '10 - Bihar', '11 - Sikkim', '12 - Arunachal Pradesh',
+  '13 - Nagaland', '14 - Manipur', '15 - Mizoram', '16 - Tripura',
+  '17 - Meghalaya', '18 - Assam', '19 - West Bengal', '20 - Jharkhand',
+  '21 - Odisha', '22 - Chhattisgarh', '23 - Madhya Pradesh', '24 - Gujarat',
+  '26 - Dadra & Nagar Haveli', '27 - Maharashtra', '29 - Karnataka', '30 - Goa',
+  '32 - Kerala', '33 - Tamil Nadu', '34 - Puducherry', '36 - Telangana', '37 - Andhra Pradesh',
+];
+
+const INITIAL_ONBOARD_FORM = {
+  tenant_id: '',
+  business_name: '',
+  owner_name: '',
+  email: '',
+  phone: '',
+  password: '',
+  branch_code: 'HQ',
+  branch_name: 'Head Office',
+  city: '',
+  state: '08 - Rajasthan',
+  GSTIN: '',
+  PAN: '',
+  plan_id: '',
+};
 
 function StatusPill({ status }) {
   const s = String(status || '').toUpperCase();
@@ -58,6 +86,55 @@ export function TenantManagement() {
   const [inspectId, setInspectId] = useState(null);
   const [detail, setDetail] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
+
+  const [onboardOpen, setOnboardOpen] = useState(false);
+  const [onboardForm, setOnboardForm] = useState(INITIAL_ONBOARD_FORM);
+  const [plans, setPlans] = useState([]);
+  const [creating, setCreating] = useState(false);
+
+  const openOnboard = async () => {
+    setOnboardForm(INITIAL_ONBOARD_FORM);
+    setOnboardOpen(true);
+    try {
+      const res = await platformApi.get('/plans');
+      setPlans((res.data || []).filter((p) => p.status === 'ACTIVE'));
+    } catch {
+      setPlans([]);
+    }
+  };
+
+  const handleOnboardSubmit = async (e) => {
+    e.preventDefault();
+    const cleanPhone = sanitizePhone(onboardForm.phone);
+    if (cleanPhone.length !== 10) {
+      toast('Phone number must be exactly 10 digits.', 'error');
+      return;
+    }
+    setCreating(true);
+    try {
+      await platformApi.post('/tenants', {
+        ...onboardForm,
+        tenant_id: onboardForm.tenant_id.trim().toLowerCase(),
+        business_name: onboardForm.business_name.trim(),
+        owner_name: onboardForm.owner_name.trim(),
+        email: onboardForm.email.trim(),
+        phone: cleanPhone,
+        branch_code: onboardForm.branch_code.trim().toUpperCase(),
+        branch_name: onboardForm.branch_name.trim(),
+        city: onboardForm.city.trim(),
+        GSTIN: onboardForm.GSTIN.trim().toUpperCase(),
+        PAN: onboardForm.PAN.trim().toUpperCase(),
+        plan_id: onboardForm.plan_id || undefined,
+      });
+      toast('Tenant workspace created successfully.');
+      setOnboardOpen(false);
+      load();
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      setCreating(false);
+    }
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -353,9 +430,14 @@ export function TenantManagement() {
             Manage multi-tenant manufacturing businesses, account status, branch counts, and active subscriptions.
           </p>
         </div>
-        <Button variant="secondary" size="sm" onClick={load} disabled={loading}>
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh
-        </Button>
+        <div className="flex items-center gap-2 shrink-0">
+          <Button variant="secondary" size="sm" onClick={load} disabled={loading}>
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh
+          </Button>
+          <Button variant="accent" size="md" onClick={openOnboard}>
+            <Plus className="w-4 h-4" /> Onboard Tenant
+          </Button>
+        </div>
       </div>
 
       {/* Search & Filter Bar */}
@@ -486,6 +568,166 @@ export function TenantManagement() {
           </table>
         </div>
       </div>
+
+      {/* Onboard New Tenant Organization Modal */}
+      <Modal
+        open={onboardOpen}
+        onClose={() => setOnboardOpen(false)}
+        title="Onboard New Tenant Organization"
+        subtitle="Creates the tenant, initial branch, Tenant Admin account, and optional SaaS plan."
+        width="max-w-2xl"
+      >
+        <form onSubmit={handleOnboardSubmit} className="space-y-4" autoComplete="off">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Field label="Tenant Code" required>
+              <input
+                className={inputClass}
+                required
+                placeholder="E.G. HORIZON"
+                value={onboardForm.tenant_id}
+                onChange={(e) => setOnboardForm({ ...onboardForm, tenant_id: e.target.value })}
+              />
+            </Field>
+            <Field label="Business Name" required>
+              <input
+                className={inputClass}
+                required
+                placeholder="e.g. Horizon Paper Products"
+                value={onboardForm.business_name}
+                onChange={(e) => setOnboardForm({ ...onboardForm, business_name: e.target.value })}
+              />
+            </Field>
+
+            <Field label="Owner / Admin Name" required>
+              <input
+                className={inputClass}
+                required
+                placeholder="Full name"
+                value={onboardForm.owner_name}
+                onChange={(e) => setOnboardForm({ ...onboardForm, owner_name: e.target.value })}
+              />
+            </Field>
+            <Field label="Admin Email" required>
+              <input
+                type="email"
+                autoComplete="off"
+                className={inputClass}
+                required
+                placeholder="admin@company.com"
+                value={onboardForm.email}
+                onChange={(e) => setOnboardForm({ ...onboardForm, email: e.target.value })}
+              />
+            </Field>
+
+            <Field label="Phone (10 digits)" required>
+              <input
+                type="tel"
+                inputMode="numeric"
+                maxLength={10}
+                pattern="[0-9]{10}"
+                title="Enter a valid 10-digit phone number"
+                placeholder="10-digit phone number"
+                className={inputClass}
+                required
+                value={onboardForm.phone}
+                onChange={(e) => setOnboardForm({ ...onboardForm, phone: sanitizePhone(e.target.value) })}
+              />
+            </Field>
+            <Field label="Initial Admin Password" required>
+              <PasswordInput
+                autoComplete="new-password"
+                minLength={8}
+                required
+                placeholder="Min 8 characters"
+                value={onboardForm.password}
+                onChange={(e) => setOnboardForm({ ...onboardForm, password: e.target.value })}
+              />
+            </Field>
+
+            <Field label="Initial Branch Code" required>
+              <input
+                className={inputClass}
+                required
+                placeholder="HQ"
+                value={onboardForm.branch_code}
+                onChange={(e) => setOnboardForm({ ...onboardForm, branch_code: e.target.value.toUpperCase() })}
+              />
+            </Field>
+            <Field label="Initial Branch Name" required>
+              <input
+                className={inputClass}
+                required
+                placeholder="Head Office"
+                value={onboardForm.branch_name}
+                onChange={(e) => setOnboardForm({ ...onboardForm, branch_name: e.target.value })}
+              />
+            </Field>
+
+            <Field label="City">
+              <input
+                className={inputClass}
+                placeholder="City"
+                value={onboardForm.city}
+                onChange={(e) => setOnboardForm({ ...onboardForm, city: e.target.value })}
+              />
+            </Field>
+            <Field label="State">
+              <select
+                className={selectClass}
+                value={onboardForm.state}
+                onChange={(e) => setOnboardForm({ ...onboardForm, state: e.target.value })}
+              >
+                {INDIAN_STATES.map((st) => (
+                  <option key={st} value={st}>{st}</option>
+                ))}
+              </select>
+            </Field>
+
+            <Field label="GSTIN (Optional, 15 chars)">
+              <input
+                className={inputClass}
+                maxLength={15}
+                placeholder="E.G. 08AABCR1234F1ZS"
+                value={onboardForm.GSTIN}
+                onChange={(e) => setOnboardForm({ ...onboardForm, GSTIN: e.target.value.toUpperCase() })}
+              />
+            </Field>
+            <Field label="PAN (Optional, 10 chars)">
+              <input
+                className={inputClass}
+                maxLength={10}
+                placeholder="E.G. AABCR1234F"
+                value={onboardForm.PAN}
+                onChange={(e) => setOnboardForm({ ...onboardForm, PAN: e.target.value.toUpperCase() })}
+              />
+            </Field>
+          </div>
+
+          <Field label="Assign Initial SaaS Plan (Optional)">
+            <select
+              className={selectClass}
+              value={onboardForm.plan_id}
+              onChange={(e) => setOnboardForm({ ...onboardForm, plan_id: e.target.value })}
+            >
+              <option value="">No plan initially</option>
+              {plans.map((p) => (
+                <option key={p.plan_id} value={p.plan_id}>
+                  {p.plan_name} — ₹{p.price} / {p.billing_cycle} (Up to {p.branch_limit} branches, {p.user_limit} users)
+                </option>
+              ))}
+            </select>
+          </Field>
+
+          <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[#E6ECE9]">
+            <Button variant="secondary" type="button" onClick={() => setOnboardOpen(false)}>
+              Cancel
+            </Button>
+            <Button variant="accent" type="submit" disabled={creating}>
+              {creating ? 'Creating...' : 'Create Tenant Workspace'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

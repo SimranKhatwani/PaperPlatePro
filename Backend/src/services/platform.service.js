@@ -268,6 +268,121 @@ export const getPlatformTenantDetailService = async (tenantId) => {
   };
 };
 
+export const createPlatformTenantService = async (payload, actor) => {
+  const tenantId = String(payload.tenant_id || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+  if (!tenantId || tenantId.length < 2) {
+    throw new ApiError(400, 'Tenant code must be at least 2 alphanumeric characters.');
+  }
+
+  const normalizedEmail = String(payload.email || '').trim().toLowerCase();
+  const [existingTenantId, existingTenantEmail, existingUserEmail] = await Promise.all([
+    Tenant.findOne({ tenant_id: tenantId }).lean(),
+    Tenant.findOne({ email: normalizedEmail }).lean(),
+    User.findOne({ tenant_id: tenantId, email: normalizedEmail }).lean(),
+  ]);
+
+  if (existingTenantId) {
+    throw new ApiError(409, `Tenant code '${tenantId}' already exists.`);
+  }
+  if (existingTenantEmail) {
+    throw new ApiError(409, `A tenant with email '${normalizedEmail}' already exists.`);
+  }
+  if (existingUserEmail) {
+    throw new ApiError(409, `Admin email '${normalizedEmail}' is already registered.`);
+  }
+
+  let selectedPlan = null;
+  if (payload.plan_id) {
+    selectedPlan = await Plan.findOne({ plan_id: payload.plan_id, status: 'ACTIVE' }).lean();
+    if (!selectedPlan) {
+      throw new ApiError(404, `Active SaaS plan '${payload.plan_id}' not found.`);
+    }
+  }
+
+  const city = String(payload.city || '').trim();
+  const state = String(payload.state || '').trim();
+  const composedAddress = [city, state].filter(Boolean).join(', ') || 'Head Office';
+  const branchCodeRaw = String(payload.branch_code || 'HQ').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  const branchId = branchCodeRaw ? `BRN_${tenantId.toUpperCase()}_${branchCodeRaw}` : generateId('BRN');
+  const gstin = String(payload.GSTIN || '').trim().toUpperCase();
+  const pan = String(payload.PAN || '').trim().toUpperCase();
+  const phone = String(payload.phone || '').trim();
+
+  const tenant = await Tenant.create({
+    tenant_id: tenantId,
+    business_name: payload.business_name.trim(),
+    phone,
+    email: normalizedEmail,
+    GSTIN: gstin,
+    PAN: pan,
+    status: 'ACTIVE',
+  });
+
+  const branch = await Branch.create({
+    branch_id: branchId,
+    tenant_id: tenantId,
+    branch_name: String(payload.branch_name || 'Head Office').trim(),
+    address: composedAddress,
+    GSTIN: gstin,
+    is_active: true,
+  });
+
+  const passwordHash = await bcrypt.hash(payload.password, 12);
+  const adminUser = await User.create({
+    user_id: generateId('USR'),
+    tenant_id: tenantId,
+    name: payload.owner_name.trim(),
+    email: normalizedEmail,
+    phone,
+    address: composedAddress,
+    password_hash: passwordHash,
+    status: 'ACTIVE',
+    role_assignments_embedded: [
+      {
+        role_id: 'ROLE_TENANT_ADMIN',
+        role_name: 'TENANT_ADMIN',
+        branch_id: null,
+        branch_scope: 'ALL',
+        assigned_permissions: [],
+      },
+    ],
+  });
+
+  let subscription = null;
+  if (selectedPlan) {
+    const startDate = new Date();
+    const endDate = new Date(startDate);
+    endDate.setMonth(
+      endDate.getMonth() +
+        (selectedPlan.billing_cycle === 'YEARLY' ? 12 : selectedPlan.billing_cycle === 'QUARTERLY' ? 3 : 1)
+    );
+    const createdSub = await Subscription.create({
+      subscription_id: generateId('SUB'),
+      tenant_id: tenantId,
+      plan_id: selectedPlan.plan_id,
+      start_date: startDate,
+      end_date: endDate,
+      status: 'ACTIVE',
+    });
+    subscription = createdSub.toJSON();
+  }
+
+  await logPlatformAudit({
+    actor,
+    action: 'CREATE_TENANT',
+    targetType: 'TENANT',
+    targetId: tenantId,
+    details: `Onboarded ${tenant.business_name} (Owner: ${adminUser.name}, Branch: ${branch.branch_name}${selectedPlan ? `, Plan: ${selectedPlan.plan_name}` : ''})`,
+  });
+
+  return {
+    tenant: tenant.toJSON(),
+    branch: branch.toJSON(),
+    admin_user: adminUser.toJSON(),
+    subscription,
+  };
+};
+
 export const updateTenantStatusService = async (tenantId, status, actor) => {
   const tenant = await Tenant.findOne({ tenant_id: tenantId });
   if (!tenant) throw new ApiError(404, 'Tenant not found.');

@@ -40,6 +40,10 @@ export const listPlatformTenants = asyncHandler(async (req, res) =>
   ApiResponse.ok(res, 'Tenants fetched.', await platform.listPlatformTenantsService(req.query))
 );
 
+export const createPlatformTenant = asyncHandler(async (req, res) =>
+  ApiResponse.created(res, 'Tenant workspace onboarded successfully.', await platform.createPlatformTenantService(req.body, req.superAdmin))
+);
+
 export const getPlatformTenantDetail = asyncHandler(async (req, res) =>
   ApiResponse.ok(res, 'Tenant detail fetched.', await platform.getPlatformTenantDetailService(req.params.id))
 );
