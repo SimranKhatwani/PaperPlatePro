@@ -590,6 +590,10 @@ export const createPlatformPlanService = async (payload, actor) => {
     user_limit: Number(payload.user_limit),
     price: String(payload.price),
     billing_cycle: payload.billing_cycle.toUpperCase(),
+    description: String(payload.description || '').trim(),
+    features: Array.isArray(payload.features)
+      ? payload.features.map((f) => String(f).trim()).filter(Boolean)
+      : [],
     status: payload.status || 'ACTIVE',
   });
 
@@ -623,6 +627,18 @@ export const updatePlatformPlanService = async (planId, payload, actor) => {
   if (payload.user_limit !== undefined) plan.user_limit = Number(payload.user_limit);
   if (payload.price !== undefined) plan.price = String(toNumber(payload.price));
   if (payload.billing_cycle !== undefined) plan.billing_cycle = payload.billing_cycle.toUpperCase();
+  if (payload.description !== undefined) plan.description = String(payload.description || '').trim();
+  if (payload.features !== undefined) {
+    plan.features = Array.isArray(payload.features)
+      ? payload.features.map((f) => String(f).trim()).filter(Boolean)
+      : [];
+  }
+  if (payload.status !== undefined) {
+    if (payload.status === 'INACTIVE' && activeSubCount > 0) {
+      throw new ApiError(409, `Cannot deactivate plan with ${activeSubCount} active subscription(s).`);
+    }
+    plan.status = payload.status;
+  }
 
   await plan.save();
   await logPlatformAudit({
@@ -634,6 +650,27 @@ export const updatePlatformPlanService = async (planId, payload, actor) => {
   });
 
   return plan.toJSON();
+};
+
+export const deletePlatformPlanService = async (planId, actor) => {
+  const plan = await Plan.findOne({ plan_id: planId });
+  if (!plan) throw new ApiError(404, 'Plan not found.');
+
+  const activeSubs = await Subscription.countDocuments({ plan_id: planId, status: 'ACTIVE' });
+  if (activeSubs > 0) {
+    throw new ApiError(409, `Cannot delete plan with ${activeSubs} active subscription(s). Deactivate or migrate them first.`);
+  }
+
+  await Plan.deleteOne({ plan_id: planId });
+  await logPlatformAudit({
+    actor,
+    action: 'DELETE_PLAN',
+    targetType: 'PLAN',
+    targetId: planId,
+    details: `Deleted plan ${plan.plan_name}`,
+  });
+
+  return { plan_id: planId, deleted: true };
 };
 
 export const updatePlanStatusService = async (planId, status, actor) => {

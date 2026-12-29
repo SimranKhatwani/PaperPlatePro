@@ -45,6 +45,15 @@ const planSchema = new mongoose.Schema(
       uppercase: true,
       trim: true,
     },
+    description: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    features: {
+      type: [String],
+      default: [],
+    },
     status: {
       type: String,
       required: true,

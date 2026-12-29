@@ -96,6 +96,10 @@ export const updatePlanStatus = asyncHandler(async (req, res) =>
   ApiResponse.ok(res, 'Plan status updated.', await platform.updatePlanStatusService(req.params.id, req.body.status, req.superAdmin))
 );
 
+export const deletePlatformPlan = asyncHandler(async (req, res) =>
+  ApiResponse.ok(res, 'Plan deleted.', await platform.deletePlatformPlanService(req.params.id, req.superAdmin))
+);
+
 export const listPlatformSubscriptions = asyncHandler(async (req, res) =>
   ApiResponse.ok(res, 'Subscriptions fetched.', await platform.listPlatformSubscriptionsService(req.query))
 );

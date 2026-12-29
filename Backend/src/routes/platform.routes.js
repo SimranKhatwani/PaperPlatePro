@@ -50,6 +50,8 @@ const createPlanSchema = {
     user_limit: z.coerce.number().int().positive(),
     price: z.coerce.number().min(0),
     billing_cycle: z.enum(['MONTHLY', 'QUARTERLY', 'YEARLY']),
+    description: z.string().trim().max(300).optional(),
+    features: z.array(z.string().trim()).optional(),
     status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
   }),
 };
@@ -60,6 +62,9 @@ const updatePlanSchema = {
     user_limit: z.coerce.number().int().positive().optional(),
     price: z.coerce.number().min(0).optional(),
     billing_cycle: z.enum(['MONTHLY', 'QUARTERLY', 'YEARLY']).optional(),
+    description: z.string().trim().max(300).optional(),
+    features: z.array(z.string().trim()).optional(),
+    status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
   }),
 };
 const createSubSchema = {
@@ -100,6 +105,7 @@ router.get('/plans', ctrl.listPlatformPlans);
 router.post('/plans', validateRequest(createPlanSchema), ctrl.createPlatformPlan);
 router.put('/plans/:id', validateRequest(updatePlanSchema), ctrl.updatePlatformPlan);
 router.patch('/plans/:id/status', validateRequest(statusActiveSchema), ctrl.updatePlanStatus);
+router.delete('/plans/:id', ctrl.deletePlatformPlan);
 
 router.get('/subscriptions', ctrl.listPlatformSubscriptions);
 router.post('/subscriptions', validateRequest(createSubSchema), ctrl.createPlatformSubscription);
