@@ -82,17 +82,42 @@ export const calculateSupplierOutstanding = async (tenantId, supplierId) => {
 };
 
 // ---------------- Customers ----------------
+const generateNextCustomerCode = async (tenantId) => {
+  const existing = await Customer.find({ tenant_id: tenantId })
+    .select('customer_code -_id')
+    .lean();
+  let maxNum = 0;
+  for (const row of existing) {
+    const match = String(row.customer_code || '').match(/(\d+)$/);
+    if (match) {
+      const n = Number(match[1]);
+      if (Number.isFinite(n) && n > maxNum) maxNum = n;
+    }
+  }
+  return `CUST-${String(maxNum + 1).padStart(3, '0')}`;
+};
+
 export const createCustomerService = async (tenantId, payload, actorUserId) => {
+  const code = payload.customer_code?.trim()
+    ? payload.customer_code.trim().toUpperCase()
+    : await generateNextCustomerCode(tenantId);
+
   const customer = await Customer.create({
     customer_id: generateId('CUS'),
+    customer_code: code,
     tenant_id: tenantId,
     customer_name: payload.customer_name.trim(),
+    contact_person: payload.contact_person ? payload.contact_person.trim() : '',
     customer_type: payload.customer_type || 'WHOLESALER',
     GSTIN: payload.GSTIN ? payload.GSTIN.trim().toUpperCase() : '',
     PAN: payload.PAN ? payload.PAN.trim().toUpperCase() : '',
     phone: payload.phone.trim(),
     email: payload.email ? payload.email.trim().toLowerCase() : '',
+    city: payload.city ? payload.city.trim() : '',
+    state: payload.state ? payload.state.trim() : '',
     address: payload.address ? payload.address.trim() : '',
+    credit_limit: payload.credit_limit !== undefined ? Number(payload.credit_limit) : 0,
+    payment_terms: payload.payment_terms ? payload.payment_terms.trim() : '',
     status: payload.status || 'ACTIVE',
   });
   await logAudit({ tenantId, userId: actorUserId, action: 'CREATE', module: 'CUSTOMER', recordId: customer.customer_id });
@@ -106,7 +131,16 @@ export const listCustomersService = async (tenantId, query = {}) => {
   if (query.customer_type) filter.customer_type = String(query.customer_type).toUpperCase();
   if (query.search) {
     const rx = new RegExp(escapeRegex(query.search.trim()), 'i');
-    filter.$or = [{ customer_name: rx }, { phone: rx }, { email: rx }, { GSTIN: rx }];
+    filter.$or = [
+      { customer_code: rx },
+      { customer_name: rx },
+      { contact_person: rx },
+      { phone: rx },
+      { email: rx },
+      { city: rx },
+      { state: rx },
+      { GSTIN: rx },
+    ];
   }
 
   const [items, total] = await Promise.all([
@@ -149,7 +183,11 @@ export const updateCustomerService = async (tenantId, customerId, payload, actor
   const customer = await Customer.findOne({ tenant_id: tenantId, customer_id: customerId });
   if (!customer) throw new ApiError(404, 'Customer not found.');
 
-  const fields = ['customer_name', 'customer_type', 'GSTIN', 'PAN', 'phone', 'email', 'address'];
+  const fields = [
+    'customer_code', 'customer_name', 'contact_person', 'customer_type',
+    'GSTIN', 'PAN', 'phone', 'email', 'city', 'state', 'address',
+    'credit_limit', 'payment_terms', 'status',
+  ];
   for (const field of fields) {
     if (payload[field] !== undefined) customer[field] = payload[field];
   }
@@ -167,18 +205,54 @@ export const updateCustomerStatusService = async (tenantId, customerId, status, 
   return customer.toJSON();
 };
 
+export const deleteCustomerService = async (tenantId, customerId, actorUserId) => {
+  const customer = await Customer.findOne({ tenant_id: tenantId, customer_id: customerId });
+  if (!customer) throw new ApiError(404, 'Customer not found.');
+  const linkedOrders = await SalesOrder.countDocuments({ tenant_id: tenantId, customer_id: customerId });
+  if (linkedOrders > 0) {
+    throw new ApiError(409, 'Cannot delete customer with existing sales orders. Set status to INACTIVE instead.');
+  }
+  await Customer.deleteOne({ tenant_id: tenantId, customer_id: customerId });
+  await logAudit({ tenantId, userId: actorUserId, action: 'DELETE', module: 'CUSTOMER', recordId: customerId });
+  return { customer_id: customerId, deleted: true };
+};
+
 // ---------------- Suppliers ----------------
+const generateNextSupplierCode = async (tenantId) => {
+  const existing = await Supplier.find({ tenant_id: tenantId })
+    .select('supplier_code -_id')
+    .lean();
+  let maxNum = 0;
+  for (const row of existing) {
+    const match = String(row.supplier_code || '').match(/(\d+)$/);
+    if (match) {
+      const n = Number(match[1]);
+      if (Number.isFinite(n) && n > maxNum) maxNum = n;
+    }
+  }
+  return `SUP-${String(maxNum + 1).padStart(3, '0')}`;
+};
+
 export const createSupplierService = async (tenantId, payload, actorUserId) => {
+  const code = payload.supplier_code?.trim()
+    ? payload.supplier_code.trim().toUpperCase()
+    : await generateNextSupplierCode(tenantId);
+
   const supplier = await Supplier.create({
     supplier_id: generateId('SUP'),
+    supplier_code: code,
     tenant_id: tenantId,
     supplier_name: payload.supplier_name.trim(),
+    contact_person: payload.contact_person ? payload.contact_person.trim() : '',
     supplier_type: payload.supplier_type || 'DISTRIBUTOR',
     GSTIN: payload.GSTIN ? payload.GSTIN.trim().toUpperCase() : '',
     PAN: payload.PAN ? payload.PAN.trim().toUpperCase() : '',
     phone: payload.phone.trim(),
     email: payload.email ? payload.email.trim().toLowerCase() : '',
+    city: payload.city ? payload.city.trim() : '',
+    state: payload.state ? payload.state.trim() : '',
     address: payload.address ? payload.address.trim() : '',
+    payment_terms: payload.payment_terms ? payload.payment_terms.trim() : '',
     status: payload.status || 'ACTIVE',
   });
   await logAudit({ tenantId, userId: actorUserId, action: 'CREATE', module: 'SUPPLIER', recordId: supplier.supplier_id });
@@ -192,7 +266,16 @@ export const listSuppliersService = async (tenantId, query = {}) => {
   if (query.supplier_type) filter.supplier_type = String(query.supplier_type).toUpperCase();
   if (query.search) {
     const rx = new RegExp(escapeRegex(query.search.trim()), 'i');
-    filter.$or = [{ supplier_name: rx }, { phone: rx }, { email: rx }, { GSTIN: rx }];
+    filter.$or = [
+      { supplier_code: rx },
+      { supplier_name: rx },
+      { contact_person: rx },
+      { phone: rx },
+      { email: rx },
+      { city: rx },
+      { state: rx },
+      { GSTIN: rx },
+    ];
   }
 
   const [items, total] = await Promise.all([
@@ -237,7 +320,11 @@ export const updateSupplierService = async (tenantId, supplierId, payload, actor
   const supplier = await Supplier.findOne({ tenant_id: tenantId, supplier_id: supplierId });
   if (!supplier) throw new ApiError(404, 'Supplier not found.');
 
-  const fields = ['supplier_name', 'supplier_type', 'GSTIN', 'PAN', 'phone', 'email', 'address'];
+  const fields = [
+    'supplier_code', 'supplier_name', 'contact_person', 'supplier_type',
+    'GSTIN', 'PAN', 'phone', 'email', 'city', 'state', 'address',
+    'payment_terms', 'status',
+  ];
   for (const field of fields) {
     if (payload[field] !== undefined) supplier[field] = payload[field];
   }
@@ -253,6 +340,18 @@ export const updateSupplierStatusService = async (tenantId, supplierId, status, 
   await supplier.save();
   await logAudit({ tenantId, userId: actorUserId, action: 'STATUS_UPDATE', module: 'SUPPLIER', recordId: supplierId });
   return supplier.toJSON();
+};
+
+export const deleteSupplierService = async (tenantId, supplierId, actorUserId) => {
+  const supplier = await Supplier.findOne({ tenant_id: tenantId, supplier_id: supplierId });
+  if (!supplier) throw new ApiError(404, 'Supplier not found.');
+  const linkedPos = await PurchaseOrder.countDocuments({ tenant_id: tenantId, supplier_id: supplierId });
+  if (linkedPos > 0) {
+    throw new ApiError(409, 'Cannot delete supplier with existing purchase orders. Set status to INACTIVE instead.');
+  }
+  await Supplier.deleteOne({ tenant_id: tenantId, supplier_id: supplierId });
+  await logAudit({ tenantId, userId: actorUserId, action: 'DELETE', module: 'SUPPLIER', recordId: supplierId });
+  return { supplier_id: supplierId, deleted: true };
 };
 
 // ---------------- Raw Materials ----------------

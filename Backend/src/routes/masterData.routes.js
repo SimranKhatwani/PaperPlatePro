@@ -21,6 +21,7 @@ router.get('/customers/:id', authorizePermission(PERMISSIONS.CUSTOMERS_READ), ct
 router.get('/customers/:id/history', authorizePermission(PERMISSIONS.CUSTOMERS_READ), ctrl.getCustomerHistory);
 router.put('/customers/:id', authorizePermission(PERMISSIONS.CUSTOMERS_UPDATE), validateRequest(v.updateCustomerSchema), ctrl.updateCustomer);
 router.patch('/customers/:id/status', authorizePermission(PERMISSIONS.CUSTOMERS_UPDATE), validateRequest(v.statusActiveInactiveSchema), ctrl.updateCustomerStatus);
+router.delete('/customers/:id', authorizePermission(PERMISSIONS.CUSTOMERS_DELETE), ctrl.deleteCustomer);
 
 // Suppliers
 router.post('/suppliers', authorizePermission(PERMISSIONS.SUPPLIERS_CREATE), validateRequest(v.createSupplierSchema), ctrl.createSupplier);
@@ -29,6 +30,7 @@ router.get('/suppliers/:id', authorizePermission(PERMISSIONS.SUPPLIERS_READ), ct
 router.get('/suppliers/:id/history', authorizePermission(PERMISSIONS.SUPPLIERS_READ), ctrl.getSupplierHistory);
 router.put('/suppliers/:id', authorizePermission(PERMISSIONS.SUPPLIERS_UPDATE), validateRequest(v.updateSupplierSchema), ctrl.updateSupplier);
 router.patch('/suppliers/:id/status', authorizePermission(PERMISSIONS.SUPPLIERS_UPDATE), validateRequest(v.statusActiveInactiveSchema), ctrl.updateSupplierStatus);
+router.delete('/suppliers/:id', authorizePermission(PERMISSIONS.SUPPLIERS_DELETE), ctrl.deleteSupplier);
 
 // Raw Materials
 router.post('/raw-materials', authorizePermission(PERMISSIONS.RAW_MATERIALS_CREATE), validateRequest(v.createRawMaterialSchema), ctrl.createRawMaterial);

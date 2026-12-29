@@ -1,21 +1,97 @@
 /**
- * @file Module 2: Master Data — Customers, Suppliers, Raw Materials, Finished Goods (+ embedded BOM).
+ * @file Module 2: Master Data — Customers (with Code, Contact Person, City, State, Credit Limit,
+ * Payment Terms, Status Filter, CSV Export, Edit & Delete), Suppliers, Raw Materials, and Finished Goods (+ BOM).
  */
-import React, { useCallback, useEffect, useState } from 'react';
-import { Plus, RefreshCw } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Plus, RefreshCw, Search, Download, Pencil, Trash2, Users, Truck } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { Button, Field, inputClass, Modal, PageHeader, sanitizePhone, SectionTabs, selectClass, StatusText } from '../ui/Primitives.jsx';
 import { extractItems, LiveTable } from '../ui/LiveTable.jsx';
+import { formatINR } from '../../utils/calculations.js';
+
+const PAYMENT_TERMS = ['Advance', 'Net 15', 'Net 30', 'Net 45', 'Net 60', 'Due on Receipt'];
+
+function CustomerStatusPill({ status }) {
+  const s = String(status || '').toUpperCase();
+  if (s === 'ACTIVE') {
+    return (
+      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#EAF6F0] text-[#17523F] border border-[#C0E1D2] text-[12px] font-semibold whitespace-nowrap">
+        Active Customer
+      </span>
+    );
+  }
+  if (s === 'LEAD') {
+    return (
+      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[12px] font-semibold whitespace-nowrap">
+        Lead
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200 text-[12px] font-semibold whitespace-nowrap">
+      Inactive
+    </span>
+  );
+}
+
+function suggestNextCode(customers) {
+  let maxNum = 0;
+  for (const c of customers) {
+    const match = String(c.customer_code || '').match(/(\d+)$/);
+    if (match) {
+      const n = Number(match[1]);
+      if (Number.isFinite(n) && n > maxNum) maxNum = n;
+    }
+  }
+  return `CUST-${String(Math.max(maxNum, customers.length) + 1).padStart(3, '0')}`;
+}
+
+function suggestNextSupCode(suppliers) {
+  let maxNum = 0;
+  for (const s of suppliers) {
+    const match = String(s.supplier_code || '').match(/(\d+)$/);
+    if (match) {
+      const n = Number(match[1]);
+      if (Number.isFinite(n) && n > maxNum) maxNum = n;
+    }
+  }
+  return `SUP-${String(Math.max(maxNum, suppliers.length) + 1).padStart(3, '0')}`;
+}
+
+function SupplierStatusPill({ status }) {
+  const active = String(status || '').toUpperCase() === 'ACTIVE';
+  if (active) {
+    return (
+      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#EAF6F0] text-[#17523F] border border-[#C0E1D2] text-[12px] font-semibold whitespace-nowrap">
+        Active
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200 text-[12px] font-semibold whitespace-nowrap">
+      Inactive
+    </span>
+  );
+}
 
 export function MasterDataModule() {
-  const { activeBranchId, can, toast } = useAuth();
+  const { activeBranchId, can, toast, askConfirm } = useAuth();
   const [tab, setTab] = useState('customers');
   const [rows, setRows] = useState([]);
   const [rawMaterials, setRawMaterials] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+
+  // Customers & Suppliers search / status filter
+  const [custSearch, setCustSearch] = useState('');
+  const [custStatusFilter, setCustStatusFilter] = useState('ALL');
+  const [supSearch, setSupSearch] = useState('');
+  const [supStatusFilter, setSupStatusFilter] = useState('ALL');
+
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingCustomer, setEditingCustomer] = useState(null);
+  const [editingSupplier, setEditingSupplier] = useState(null);
   const [form, setForm] = useState({});
   const [bomModal, setBomModal] = useState(null);
   const [bomForm, setBomForm] = useState({ material_id: '', quantity_per_unit: '', unit: 'KG', wastage_percent: 0 });
@@ -49,24 +125,292 @@ export function MasterDataModule() {
     load();
   }, [load]);
 
+  const filteredCustomers = useMemo(() => {
+    if (tab !== 'customers') return [];
+    const q = custSearch.trim().toLowerCase();
+    return rows.filter((c) => {
+      if (custStatusFilter !== 'ALL' && String(c.status || '').toUpperCase() !== custStatusFilter) return false;
+      if (!q) return true;
+      return (
+        String(c.customer_code || c.customer_id || '').toLowerCase().includes(q) ||
+        String(c.customer_name || '').toLowerCase().includes(q) ||
+        String(c.contact_person || '').toLowerCase().includes(q) ||
+        String(c.GSTIN || '').toLowerCase().includes(q) ||
+        String(c.city || '').toLowerCase().includes(q) ||
+        String(c.state || '').toLowerCase().includes(q) ||
+        String(c.phone || '').toLowerCase().includes(q)
+      );
+    });
+  }, [tab, rows, custSearch, custStatusFilter]);
+
+  const filteredSuppliers = useMemo(() => {
+    if (tab !== 'suppliers') return [];
+    const q = supSearch.trim().toLowerCase();
+    return rows.filter((s) => {
+      if (supStatusFilter !== 'ALL' && String(s.status || '').toUpperCase() !== supStatusFilter) return false;
+      if (!q) return true;
+      return (
+        String(s.supplier_code || s.supplier_id || '').toLowerCase().includes(q) ||
+        String(s.supplier_name || '').toLowerCase().includes(q) ||
+        String(s.contact_person || '').toLowerCase().includes(q) ||
+        String(s.GSTIN || '').toLowerCase().includes(q) ||
+        String(s.city || '').toLowerCase().includes(q) ||
+        String(s.state || '').toLowerCase().includes(q) ||
+        String(s.phone || '').toLowerCase().includes(q)
+      );
+    });
+  }, [tab, rows, supSearch, supStatusFilter]);
+
   const openCreate = () => {
-    if (tab === 'customers') setForm({ customer_name: '', customer_type: 'WHOLESALER', phone: '', email: '', GSTIN: '', PAN: '', address: '' });
-    if (tab === 'suppliers') setForm({ supplier_name: '', supplier_type: 'DISTRIBUTOR', phone: '', email: '', GSTIN: '', PAN: '', address: '' });
+    setEditingCustomer(null);
+    setEditingSupplier(null);
+    if (tab === 'customers') {
+      setForm({
+        customer_code: suggestNextCode(rows),
+        customer_name: '',
+        contact_person: '',
+        phone: '',
+        email: '',
+        GSTIN: '',
+        PAN: '',
+        city: '',
+        state: '',
+        address: '',
+        credit_limit: '',
+        payment_terms: '',
+        customer_type: 'WHOLESALER',
+        status: 'ACTIVE',
+      });
+    }
+    if (tab === 'suppliers') {
+      setForm({
+        supplier_code: suggestNextSupCode(rows),
+        supplier_name: '',
+        contact_person: '',
+        supplier_type: 'DISTRIBUTOR',
+        phone: '',
+        email: '',
+        GSTIN: '',
+        PAN: '',
+        city: '',
+        state: '',
+        address: '',
+        payment_terms: '',
+        status: 'ACTIVE',
+      });
+    }
     if (tab === 'rawMaterials') setForm({ material_name: '', category: '', unit: 'KG', HSN: '', GST_rate: 12, reorder_level: 0 });
     if (tab === 'finishedGoods') setForm({ product_name: '', category: '', unit: 'PACK', size: '', HSN: '', GST_rate: 12 });
     setModalOpen(true);
   };
 
-  const handleCreate = async (e) => {
+  const openEditCustomer = (c, idx = 0) => {
+    setEditingCustomer(c);
+    setForm({
+      customer_code: c.customer_code || `CUST-${String(idx + 1).padStart(3, '0')}`,
+      customer_name: c.customer_name || '',
+      contact_person: c.contact_person || '',
+      phone: c.phone || '',
+      email: c.email || '',
+      GSTIN: c.GSTIN || '',
+      PAN: c.PAN || '',
+      city: c.city || '',
+      state: c.state || '',
+      address: c.address || '',
+      credit_limit: c.credit_limit ?? 0,
+      payment_terms: c.payment_terms || '',
+      customer_type: c.customer_type || 'WHOLESALER',
+      status: c.status || 'ACTIVE',
+    });
+    setModalOpen(true);
+  };
+
+  const openEditSupplier = (s, idx = 0) => {
+    setEditingCustomer(null);
+    setEditingSupplier(s);
+    setForm({
+      supplier_code: s.supplier_code || `SUP-${String(idx + 1).padStart(3, '0')}`,
+      supplier_name: s.supplier_name || '',
+      contact_person: s.contact_person || '',
+      supplier_type: s.supplier_type || 'DISTRIBUTOR',
+      phone: s.phone || '',
+      email: s.email || '',
+      GSTIN: s.GSTIN || '',
+      PAN: s.PAN || '',
+      city: s.city || '',
+      state: s.state || '',
+      address: s.address || '',
+      payment_terms: s.payment_terms || '',
+      status: s.status || 'ACTIVE',
+    });
+    setModalOpen(true);
+  };
+
+  const handleSave = async (e) => {
     e.preventDefault();
     try {
-      await api.post(endpointMap[tab], form);
-      toast('Record created successfully.');
+      if (tab === 'customers') {
+        const cleanPhone = sanitizePhone(form.phone);
+        if (cleanPhone.length !== 10) {
+          toast('Phone number must be exactly 10 digits.', 'error');
+          return;
+        }
+        const payload = {
+          customer_code: String(form.customer_code || '').trim().toUpperCase(),
+          customer_name: String(form.customer_name || '').trim(),
+          contact_person: String(form.contact_person || '').trim(),
+          phone: cleanPhone,
+          email: String(form.email || '').trim(),
+          GSTIN: String(form.GSTIN || '').trim().toUpperCase(),
+          PAN: String(form.PAN || '').trim().toUpperCase(),
+          city: String(form.city || '').trim(),
+          state: String(form.state || '').trim(),
+          address: String(form.address || '').trim(),
+          credit_limit: form.credit_limit === '' ? 0 : Number(form.credit_limit),
+          payment_terms: String(form.payment_terms || '').trim(),
+          customer_type: form.customer_type || 'WHOLESALER',
+          status: form.status || 'ACTIVE',
+        };
+        if (editingCustomer) {
+          await api.put(`/customers/${editingCustomer.customer_id}`, payload);
+          toast('Customer updated successfully.');
+        } else {
+          await api.post('/customers', payload);
+          toast('Customer created successfully.');
+        }
+      } else if (tab === 'suppliers') {
+        const cleanPhone = sanitizePhone(form.phone);
+        if (cleanPhone.length !== 10) {
+          toast('Phone number must be exactly 10 digits.', 'error');
+          return;
+        }
+        const payload = {
+          supplier_code: String(form.supplier_code || '').trim().toUpperCase(),
+          supplier_name: String(form.supplier_name || '').trim(),
+          contact_person: String(form.contact_person || '').trim(),
+          supplier_type: form.supplier_type || 'DISTRIBUTOR',
+          phone: cleanPhone,
+          email: String(form.email || '').trim(),
+          GSTIN: String(form.GSTIN || '').trim().toUpperCase(),
+          PAN: String(form.PAN || '').trim().toUpperCase(),
+          city: String(form.city || '').trim(),
+          state: String(form.state || '').trim(),
+          address: String(form.address || '').trim(),
+          payment_terms: String(form.payment_terms || '').trim(),
+          status: form.status || 'ACTIVE',
+        };
+        if (editingSupplier) {
+          await api.put(`/suppliers/${editingSupplier.supplier_id}`, payload);
+          toast('Supplier updated successfully.');
+        } else {
+          await api.post('/suppliers', payload);
+          toast('Supplier created successfully.');
+        }
+      } else {
+        await api.post(endpointMap[tab], form);
+        toast('Record created successfully.');
+      }
       setModalOpen(false);
+      setEditingCustomer(null);
+      setEditingSupplier(null);
       load();
     } catch (err) {
       toast(err.message, 'error');
     }
+  };
+
+  const handleDeleteSupplier = async (s) => {
+    const ok = await askConfirm({
+      title: 'Delete Supplier?',
+      message: `Permanently delete "${s.supplier_name}" (${s.supplier_code || s.supplier_id})?`,
+      confirmLabel: 'Delete',
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await api.delete(`/suppliers/${s.supplier_id}`);
+      toast('Supplier deleted.');
+      load();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  };
+
+  const exportSuppliersCsv = () => {
+    const headers = ['Code', 'Supplier Name', 'Contact Person', 'Phone', 'Email', 'GSTIN', 'City', 'State', 'Payment Terms', 'Status'];
+    const escape = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const csvRows = [
+      headers.join(','),
+      ...filteredSuppliers.map((s) =>
+        [
+          s.supplier_code || s.supplier_id,
+          s.supplier_name,
+          s.contact_person || '',
+          s.phone,
+          s.email || '',
+          s.GSTIN || '',
+          s.city || '',
+          s.state || '',
+          s.payment_terms || '',
+          s.status,
+        ].map(escape).join(',')
+      ),
+    ];
+    const blob = new Blob([csvRows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'suppliers.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleDeleteCustomer = async (c) => {
+    const ok = await askConfirm({
+      title: 'Delete Customer?',
+      message: `Permanently delete "${c.customer_name}" (${c.customer_code || c.customer_id})?`,
+      confirmLabel: 'Delete',
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await api.delete(`/customers/${c.customer_id}`);
+      toast('Customer deleted.');
+      load();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  };
+
+  const exportCustomersCsv = () => {
+    const headers = ['Code', 'Company Name', 'Contact Person', 'Phone', 'Email', 'GSTIN', 'PAN', 'City', 'State', 'Credit Limit', 'Payment Terms', 'Status'];
+    const escape = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const csvRows = [
+      headers.join(','),
+      ...filteredCustomers.map((c) =>
+        [
+          c.customer_code || c.customer_id,
+          c.customer_name,
+          c.contact_person || '',
+          c.phone,
+          c.email || '',
+          c.GSTIN || '',
+          c.PAN || '',
+          c.city || '',
+          c.state || '',
+          c.credit_limit ?? 0,
+          c.payment_terms || '',
+          c.status,
+        ].map(escape).join(',')
+      ),
+    ];
+    const blob = new Blob([csvRows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'customers.csv';
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const handleSaveBom = async (e) => {
@@ -87,21 +431,13 @@ export function MasterDataModule() {
   };
 
   const columnsMap = {
-    customers: [
-      { key: 'customer_id', label: 'ID' },
-      { key: 'customer_name', label: 'Customer Name' },
-      { key: 'customer_type', label: 'Type' },
-      { key: 'phone', label: 'Phone' },
-      { key: 'GSTIN', label: 'GSTIN' },
-      { key: 'status', label: 'Status', render: (r) => <StatusText value={r.status} /> },
-    ],
     suppliers: [
       { key: 'supplier_id', label: 'ID' },
       { key: 'supplier_name', label: 'Supplier Name' },
       { key: 'supplier_type', label: 'Type' },
       { key: 'phone', label: 'Phone' },
       { key: 'GSTIN', label: 'GSTIN' },
-      { key: 'status', label: 'Status', render: (r) => <StatusText value={r.status} /> },
+      { key: 'status', label: 'Status', render: (r) => <StatusText status={r.status} /> },
     ],
     rawMaterials: [
       { key: 'material_id', label: 'ID' },
@@ -140,14 +476,20 @@ export function MasterDataModule() {
     (tab === 'finishedGoods' && can('finished_goods:create'));
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 animate-pf-in">
       <PageHeader
         title="Master Data"
         subtitle="Customers, suppliers, raw materials, and finished goods with embedded BOM."
         actions={
           <div className="flex gap-2">
-            <Button variant="secondary" size="sm" onClick={load}><RefreshCw className="w-3.5 h-3.5" /> Refresh</Button>
-            {canCreate && <Button variant="primary" size="sm" onClick={openCreate}><Plus className="w-3.5 h-3.5" /> Add New</Button>}
+            <Button variant="secondary" size="sm" onClick={load} disabled={loading}>
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh
+            </Button>
+            {canCreate && (
+              <Button variant="accent" size="sm" onClick={openCreate}>
+                <Plus className="w-4 h-4" /> {tab === 'customers' ? 'Add Customer' : tab === 'suppliers' ? 'Add Supplier' : 'Add New'}
+              </Button>
+            )}
           </div>
         }
       />
@@ -163,26 +505,562 @@ export function MasterDataModule() {
         ]}
       />
 
-      <LiveTable columns={columnsMap[tab]} rows={rows} loading={loading} error={error} onRefresh={load} />
+      {/* Redesigned Customers Section (Image 2 style) */}
+      {tab === 'customers' ? (
+        <div className="space-y-4">
+          <div className="bg-white rounded-xl border border-[#DCE5E1] p-3.5 shadow-[0_1px_3px_rgba(15,30,54,0.03)] flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+            <div className="relative flex-1 max-w-md">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={custSearch}
+                onChange={(e) => setCustSearch(e.target.value)}
+                placeholder="Search Customers..."
+                className={`${inputClass} pl-10 py-2`}
+              />
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <select
+                value={custStatusFilter}
+                onChange={(e) => setCustStatusFilter(e.target.value)}
+                className={`${selectClass} w-40 py-2`}
+              >
+                <option value="ALL">All Statuses</option>
+                <option value="ACTIVE">Active Customer</option>
+                <option value="LEAD">Lead</option>
+                <option value="INACTIVE">Inactive</option>
+              </select>
+              <Button variant="secondary" size="sm" onClick={exportCustomersCsv}>
+                <Download className="w-3.5 h-3.5" /> Export CSV
+              </Button>
+            </div>
+          </div>
 
-      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={`Create ${tab}`}>
-        <form onSubmit={handleCreate} className="space-y-3">
+          {error && (
+            <div className="bg-red-50 border border-red-200 rounded-xl p-4 text-[14px] text-red-700">{error}</div>
+          )}
+
+          <div className="bg-white rounded-xl border border-[#DCE5E1] shadow-[0_1px_3px_rgba(15,30,54,0.03)] overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-[#F5F9F7] border-b border-[#DCE5E1] text-slate-500">
+                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider">Code</th>
+                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider">Company Name</th>
+                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider">Contact Person</th>
+                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider">GSTIN</th>
+                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider">City</th>
+                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider">State</th>
+                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider text-right">Credit Limit</th>
+                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider">Status</th>
+                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#EDF2F0]">
+                  {filteredCustomers.length === 0 ? (
+                    <tr>
+                      <td colSpan={9} className="px-5 py-12 text-center">
+                        <Users className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+                        <p className="text-[14.5px] font-semibold text-[#0F1E36]">
+                          {loading ? 'Loading customers...' : 'No customers found'}
+                        </p>
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredCustomers.map((c, idx) => (
+                      <tr key={c.customer_id} className="hover:bg-[#F7FAF8] transition-colors">
+                        <td className="px-4 py-3.5 font-mono text-[13px] font-bold text-[#174236] whitespace-nowrap">
+                          {c.customer_code || `CUST-${String(idx + 1).padStart(3, '0')}`}
+                        </td>
+                        <td className="px-4 py-3.5 text-[14px] font-bold text-[#0F1E36] whitespace-nowrap">
+                          {c.customer_name}
+                        </td>
+                        <td className="px-4 py-3.5 text-[13.5px] text-slate-600 whitespace-nowrap">
+                          {c.contact_person || '—'}
+                        </td>
+                        <td className="px-4 py-3.5 font-mono text-[13px] text-slate-600 whitespace-nowrap">
+                          {c.GSTIN || '—'}
+                        </td>
+                        <td className="px-4 py-3.5 text-[13.5px] text-slate-600 whitespace-nowrap">
+                          {c.city || '—'}
+                        </td>
+                        <td className="px-4 py-3.5 text-[13.5px] text-slate-600 whitespace-nowrap">
+                          {c.state || '—'}
+                        </td>
+                        <td className="px-4 py-3.5 text-[13.5px] font-bold text-[#0F1E36] text-right tabular-nums whitespace-nowrap">
+                          {formatINR(c.credit_limit || 0)}
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <CustomerStatusPill status={c.status} />
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <div className="flex items-center justify-end gap-1">
+                            {can('customers:update') && (
+                              <button
+                                type="button"
+                                onClick={() => openEditCustomer(c, idx)}
+                                title="Edit customer"
+                                className="p-1.5 rounded-lg text-slate-500 hover:text-[#174236] hover:bg-[#EAF4EF] transition-colors cursor-pointer"
+                              >
+                                <Pencil className="w-4 h-4" />
+                              </button>
+                            )}
+                            {can('customers:delete') && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteCustomer(c)}
+                                title="Delete customer"
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <div className="px-5 py-3 border-t border-[#E6ECE9] bg-[#F8FBFA] text-[13px] text-slate-500 font-medium">
+              Showing <strong className="text-[#0F1E36]">{filteredCustomers.length}</strong> record{filteredCustomers.length === 1 ? '' : 's'}
+            </div>
+          </div>
+        </div>
+      ) : tab === 'suppliers' ? (
+        <div className="space-y-4">
+          <div className="bg-white rounded-xl border border-[#DCE5E1] p-3.5 shadow-[0_1px_3px_rgba(15,30,54,0.03)] flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+            <div className="relative flex-1 max-w-md">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={supSearch}
+                onChange={(e) => setSupSearch(e.target.value)}
+                placeholder="Search Suppliers..."
+                className={`${inputClass} pl-10 py-2`}
+              />
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <select
+                value={supStatusFilter}
+                onChange={(e) => setSupStatusFilter(e.target.value)}
+                className={`${selectClass} w-40 py-2`}
+              >
+                <option value="ALL">All Statuses</option>
+                <option value="ACTIVE">Active</option>
+                <option value="INACTIVE">Inactive</option>
+              </select>
+              <Button variant="secondary" size="sm" onClick={exportSuppliersCsv}>
+                <Download className="w-3.5 h-3.5" /> Export CSV
+              </Button>
+            </div>
+          </div>
+
+          {error && (
+            <div className="bg-red-50 border border-red-200 rounded-xl p-4 text-[14px] text-red-700">{error}</div>
+          )}
+
+          <div className="bg-white rounded-xl border border-[#DCE5E1] shadow-[0_1px_3px_rgba(15,30,54,0.03)] overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-[#F5F9F7] border-b border-[#DCE5E1] text-slate-500">
+                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider">Code</th>
+                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider">Supplier Name</th>
+                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider">Contact Person</th>
+                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider">GSTIN</th>
+                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider">City</th>
+                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider">State</th>
+                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider">Payment Terms</th>
+                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider">Status</th>
+                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#EDF2F0]">
+                  {filteredSuppliers.length === 0 ? (
+                    <tr>
+                      <td colSpan={9} className="px-5 py-12 text-center">
+                        <Truck className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+                        <p className="text-[14.5px] font-semibold text-[#0F1E36]">
+                          {loading ? 'Loading suppliers...' : 'No suppliers found'}
+                        </p>
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredSuppliers.map((s, idx) => {
+                      const inactive = String(s.status || '').toUpperCase() === 'INACTIVE';
+                      return (
+                        <tr key={s.supplier_id} className={`hover:bg-[#F7FAF8] transition-colors ${inactive ? 'opacity-65' : ''}`}>
+                          <td className="px-4 py-3.5 font-mono text-[13px] font-bold text-[#174236] whitespace-nowrap">
+                            {s.supplier_code || `SUP-${String(idx + 1).padStart(3, '0')}`}
+                          </td>
+                          <td className="px-4 py-3.5 text-[14px] font-bold text-[#0F1E36] whitespace-nowrap">
+                            {s.supplier_name}
+                          </td>
+                          <td className="px-4 py-3.5 text-[13.5px] text-slate-600 whitespace-nowrap">
+                            {s.contact_person || '—'}
+                          </td>
+                          <td className="px-4 py-3.5 font-mono text-[13px] text-slate-600 whitespace-nowrap">
+                            {s.GSTIN || '—'}
+                          </td>
+                          <td className="px-4 py-3.5 text-[13.5px] text-slate-600 whitespace-nowrap">
+                            {s.city || '—'}
+                          </td>
+                          <td className="px-4 py-3.5 text-[13.5px] text-slate-600 whitespace-nowrap">
+                            {s.state || '—'}
+                          </td>
+                          <td className="px-4 py-3.5 text-[13.5px] text-slate-600 whitespace-nowrap">
+                            {s.payment_terms || '—'}
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <SupplierStatusPill status={s.status} />
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <div className="flex items-center justify-end gap-1">
+                              {can('suppliers:update') && (
+                                <button
+                                  type="button"
+                                  onClick={() => openEditSupplier(s, idx)}
+                                  title="Edit supplier"
+                                  className="p-1.5 rounded-lg text-slate-500 hover:text-[#174236] hover:bg-[#EAF4EF] transition-colors cursor-pointer"
+                                >
+                                  <Pencil className="w-4 h-4" />
+                                </button>
+                              )}
+                              {can('suppliers:delete') && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteSupplier(s)}
+                                  title="Delete supplier"
+                                  className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <div className="px-5 py-3 border-t border-[#E6ECE9] bg-[#F8FBFA] text-[13px] text-slate-500 font-medium">
+              Showing <strong className="text-[#0F1E36]">{filteredSuppliers.length}</strong> record{filteredSuppliers.length === 1 ? '' : 's'}
+            </div>
+          </div>
+        </div>
+      ) : (
+        <LiveTable columns={columnsMap[tab]} rows={rows} loading={loading} error={error} onRefresh={load} />
+      )}
+
+      {/* Add / Edit Record Modal */}
+      <Modal
+        open={modalOpen}
+        onClose={() => { setModalOpen(false); setEditingCustomer(null); setEditingSupplier(null); }}
+        title={
+          tab === 'customers'
+            ? (editingCustomer ? `Edit Customer — ${editingCustomer.customer_name}` : 'Add New Customers Record')
+            : tab === 'suppliers'
+              ? (editingSupplier ? `Edit Supplier — ${editingSupplier.supplier_name}` : 'Add New Suppliers Record')
+              : `Create ${tab}`
+        }
+        subtitle={tab === 'customers' || tab === 'suppliers' ? 'PaperFlow ERP Master Data Entry' : undefined}
+        width={tab === 'customers' || tab === 'suppliers' ? 'max-w-2xl' : 'max-w-lg'}
+      >
+        <form onSubmit={handleSave} className="space-y-4">
           {tab === 'customers' && (
             <>
-              <Field label="Customer Name" required><input className={inputClass} required value={form.customer_name || ''} onChange={(e) => setForm({ ...form, customer_name: e.target.value })} /></Field>
-              <Field label="Type"><select className={selectClass} value={form.customer_type || 'WHOLESALER'} onChange={(e) => setForm({ ...form, customer_type: e.target.value })}><option>WHOLESALER</option><option>RETAILER</option><option>DISTRIBUTOR</option><option>CORPORATE</option><option>WALK_IN</option></select></Field>
-              <Field label="Phone" required hint="10 digits only"><input type="tel" inputMode="numeric" maxLength={10} pattern="[0-9]{10}" title="Enter a valid 10-digit phone number" placeholder="9876543210" className={inputClass} required value={form.phone || ''} onChange={(e) => setForm({ ...form, phone: sanitizePhone(e.target.value) })} /></Field>
-              <Field label="GSTIN"><input className={inputClass} value={form.GSTIN || ''} onChange={(e) => setForm({ ...form, GSTIN: e.target.value })} /></Field>
-              <Field label="Address"><input className={inputClass} value={form.address || ''} onChange={(e) => setForm({ ...form, address: e.target.value })} /></Field>
+              <Field label="Customer Code (Auto-Suggested)">
+                <input
+                  className={`${inputClass} font-mono font-bold`}
+                  placeholder="CUST-001"
+                  value={form.customer_code || ''}
+                  onChange={(e) => setForm({ ...form, customer_code: e.target.value.toUpperCase() })}
+                />
+              </Field>
+
+              <Field label="Company Name / Title" required>
+                <input
+                  className={inputClass}
+                  required
+                  placeholder="e.g. Metro Paper Traders Pvt Ltd"
+                  value={form.customer_name || ''}
+                  onChange={(e) => setForm({ ...form, customer_name: e.target.value })}
+                />
+              </Field>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <Field label="Contact Person">
+                  <input
+                    className={inputClass}
+                    placeholder="e.g. Rajesh Shah"
+                    value={form.contact_person || ''}
+                    onChange={(e) => setForm({ ...form, contact_person: e.target.value })}
+                  />
+                </Field>
+                <Field label="Phone Number" required hint="10 digits only">
+                  <input
+                    type="tel"
+                    inputMode="numeric"
+                    maxLength={10}
+                    pattern="[0-9]{10}"
+                    title="Enter a valid 10-digit phone number"
+                    placeholder="9876543210"
+                    className={inputClass}
+                    required
+                    value={form.phone || ''}
+                    onChange={(e) => setForm({ ...form, phone: sanitizePhone(e.target.value) })}
+                  />
+                </Field>
+
+                <Field label="Email Address">
+                  <input
+                    type="email"
+                    className={inputClass}
+                    placeholder="contact@company.com"
+                    value={form.email || ''}
+                    onChange={(e) => setForm({ ...form, email: e.target.value })}
+                  />
+                </Field>
+                <Field label="GSTIN Number">
+                  <input
+                    className={`${inputClass} font-mono`}
+                    maxLength={15}
+                    placeholder="E.G. 24AAACA1234A1Z5"
+                    value={form.GSTIN || ''}
+                    onChange={(e) => setForm({ ...form, GSTIN: e.target.value.toUpperCase() })}
+                  />
+                </Field>
+
+                <Field label="City">
+                  <input
+                    className={inputClass}
+                    placeholder="e.g. Surat"
+                    value={form.city || ''}
+                    onChange={(e) => setForm({ ...form, city: e.target.value })}
+                  />
+                </Field>
+                <Field label="State">
+                  <input
+                    className={inputClass}
+                    placeholder="e.g. Gujarat"
+                    value={form.state || ''}
+                    onChange={(e) => setForm({ ...form, state: e.target.value })}
+                  />
+                </Field>
+              </div>
+
+              <Field label="Address">
+                <textarea
+                  rows={2}
+                  className={inputClass}
+                  placeholder="Plot 45, GIDC Industrial Estate..."
+                  value={form.address || ''}
+                  onChange={(e) => setForm({ ...form, address: e.target.value })}
+                />
+              </Field>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <Field label="Credit Limit (₹)">
+                  <input
+                    type="number"
+                    min={0}
+                    className={inputClass}
+                    placeholder="e.g. 500000"
+                    value={form.credit_limit ?? ''}
+                    onChange={(e) => setForm({ ...form, credit_limit: e.target.value })}
+                  />
+                </Field>
+                <Field label="Customer Status">
+                  <select
+                    className={selectClass}
+                    value={form.status || 'ACTIVE'}
+                    onChange={(e) => setForm({ ...form, status: e.target.value })}
+                  >
+                    <option value="ACTIVE">Active Customer</option>
+                    <option value="LEAD">Lead</option>
+                    <option value="INACTIVE">Inactive</option>
+                  </select>
+                </Field>
+
+                <Field label="PAN Number">
+                  <input
+                    className={`${inputClass} font-mono`}
+                    maxLength={10}
+                    placeholder="E.G. ABCDE1234F"
+                    value={form.PAN || ''}
+                    onChange={(e) => setForm({ ...form, PAN: e.target.value.toUpperCase() })}
+                  />
+                </Field>
+                <Field label="Payment Terms">
+                  <select
+                    className={selectClass}
+                    value={form.payment_terms || ''}
+                    onChange={(e) => setForm({ ...form, payment_terms: e.target.value })}
+                  >
+                    <option value="">-- Select Terms --</option>
+                    {PAYMENT_TERMS.map((t) => <option key={t} value={t}>{t}</option>)}
+                  </select>
+                </Field>
+              </div>
+
+              <Field label="Customer Type">
+                <select
+                  className={selectClass}
+                  value={form.customer_type || 'WHOLESALER'}
+                  onChange={(e) => setForm({ ...form, customer_type: e.target.value })}
+                >
+                  <option value="WHOLESALER">Wholesaler</option>
+                  <option value="RETAILER">Retailer</option>
+                  <option value="DISTRIBUTOR">Distributor</option>
+                  <option value="CORPORATE">Corporate</option>
+                  <option value="WALK_IN">Walk In</option>
+                </select>
+              </Field>
             </>
           )}
           {tab === 'suppliers' && (
             <>
-              <Field label="Supplier Name" required><input className={inputClass} required value={form.supplier_name || ''} onChange={(e) => setForm({ ...form, supplier_name: e.target.value })} /></Field>
-              <Field label="Type"><select className={selectClass} value={form.supplier_type || 'DISTRIBUTOR'} onChange={(e) => setForm({ ...form, supplier_type: e.target.value })}><option>MANUFACTURER</option><option>DISTRIBUTOR</option><option>TRADER</option><option>MILL</option><option>OTHER</option></select></Field>
-              <Field label="Phone" required hint="10 digits only"><input type="tel" inputMode="numeric" maxLength={10} pattern="[0-9]{10}" title="Enter a valid 10-digit phone number" placeholder="9876543210" className={inputClass} required value={form.phone || ''} onChange={(e) => setForm({ ...form, phone: sanitizePhone(e.target.value) })} /></Field>
-              <Field label="GSTIN"><input className={inputClass} value={form.GSTIN || ''} onChange={(e) => setForm({ ...form, GSTIN: e.target.value })} /></Field>
-              <Field label="Address"><input className={inputClass} value={form.address || ''} onChange={(e) => setForm({ ...form, address: e.target.value })} /></Field>
+              <Field label="Supplier Code (Auto-Suggested)">
+                <input
+                  className={`${inputClass} font-mono font-bold`}
+                  placeholder="SUP-001"
+                  value={form.supplier_code || ''}
+                  onChange={(e) => setForm({ ...form, supplier_code: e.target.value.toUpperCase() })}
+                />
+              </Field>
+
+              <Field label="Supplier / Vendor Name" required>
+                <input
+                  className={inputClass}
+                  required
+                  placeholder="e.g. Bharat Kraft Paper Mills Ltd"
+                  value={form.supplier_name || ''}
+                  onChange={(e) => setForm({ ...form, supplier_name: e.target.value })}
+                />
+              </Field>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <Field label="Contact Person">
+                  <input
+                    className={inputClass}
+                    placeholder="e.g. Amit Patel"
+                    value={form.contact_person || ''}
+                    onChange={(e) => setForm({ ...form, contact_person: e.target.value })}
+                  />
+                </Field>
+                <Field label="Phone Number" required hint="10 digits only">
+                  <input
+                    type="tel"
+                    inputMode="numeric"
+                    maxLength={10}
+                    pattern="[0-9]{10}"
+                    title="Enter a valid 10-digit phone number"
+                    placeholder="9876543210"
+                    className={inputClass}
+                    required
+                    value={form.phone || ''}
+                    onChange={(e) => setForm({ ...form, phone: sanitizePhone(e.target.value) })}
+                  />
+                </Field>
+
+                <Field label="Email Address">
+                  <input
+                    type="email"
+                    className={inputClass}
+                    placeholder="orders@supplier.com"
+                    value={form.email || ''}
+                    onChange={(e) => setForm({ ...form, email: e.target.value })}
+                  />
+                </Field>
+                <Field label="GSTIN Number">
+                  <input
+                    className={`${inputClass} font-mono`}
+                    maxLength={15}
+                    placeholder="E.G. 24BBBCB5678B1Z9"
+                    value={form.GSTIN || ''}
+                    onChange={(e) => setForm({ ...form, GSTIN: e.target.value.toUpperCase() })}
+                  />
+                </Field>
+
+                <Field label="City">
+                  <input
+                    className={inputClass}
+                    placeholder="e.g. Vapi"
+                    value={form.city || ''}
+                    onChange={(e) => setForm({ ...form, city: e.target.value })}
+                  />
+                </Field>
+                <Field label="State">
+                  <input
+                    className={inputClass}
+                    placeholder="e.g. Gujarat"
+                    value={form.state || ''}
+                    onChange={(e) => setForm({ ...form, state: e.target.value })}
+                  />
+                </Field>
+              </div>
+
+              <Field label="Address">
+                <textarea
+                  rows={2}
+                  className={inputClass}
+                  placeholder="Phase 3, GIDC Industrial Colony..."
+                  value={form.address || ''}
+                  onChange={(e) => setForm({ ...form, address: e.target.value })}
+                />
+              </Field>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <Field label="Payment Terms">
+                  <input
+                    className={inputClass}
+                    placeholder="e.g. Net 30 Days"
+                    value={form.payment_terms || ''}
+                    onChange={(e) => setForm({ ...form, payment_terms: e.target.value })}
+                  />
+                </Field>
+                <Field label="Supplier Type">
+                  <select
+                    className={selectClass}
+                    value={form.supplier_type || 'DISTRIBUTOR'}
+                    onChange={(e) => setForm({ ...form, supplier_type: e.target.value })}
+                  >
+                    <option value="MANUFACTURER">Manufacturer</option>
+                    <option value="DISTRIBUTOR">Distributor</option>
+                    <option value="TRADER">Trader</option>
+                    <option value="MILL">Mill</option>
+                    <option value="OTHER">Other</option>
+                  </select>
+                </Field>
+              </div>
+
+              <div className="flex items-center justify-between pt-3 border-t border-[#E6ECE9]">
+                <div>
+                  <p className="text-[13px] font-bold uppercase tracking-wide text-[#0F1E36]">Record Activation Status</p>
+                  <p className="text-[12.5px] text-slate-500">
+                    {form.status === 'INACTIVE' ? 'Inactive (Record is disabled)' : 'Active (Record is enabled)'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={form.status !== 'INACTIVE'}
+                  onClick={() => setForm({ ...form, status: form.status === 'INACTIVE' ? 'ACTIVE' : 'INACTIVE' })}
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                    form.status !== 'INACTIVE' ? 'bg-[#1E5345]' : 'bg-slate-300'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4.5 w-4.5 transform rounded-full bg-white shadow-xs transition-transform ${
+                      form.status !== 'INACTIVE' ? 'translate-x-[22px]' : 'translate-x-[3px]'
+                    }`}
+                  />
+                </button>
+              </div>
             </>
           )}
           {tab === 'rawMaterials' && (
@@ -205,9 +1083,13 @@ export function MasterDataModule() {
               <Field label="GST Rate %"><input type="number" step="0.01" className={inputClass} value={form.GST_rate ?? 12} onChange={(e) => setForm({ ...form, GST_rate: Number(e.target.value) })} /></Field>
             </>
           )}
-          <div className="flex justify-end gap-2 pt-2">
-            <Button variant="secondary" type="button" onClick={() => setModalOpen(false)}>Cancel</Button>
-            <Button variant="primary" type="submit">Save</Button>
+          <div className="flex justify-end gap-2.5 pt-3 border-t border-[#E6ECE9]">
+            <Button variant="secondary" type="button" onClick={() => { setModalOpen(false); setEditingCustomer(null); }}>
+              Cancel
+            </Button>
+            <Button variant="accent" type="submit">
+              Save Record
+            </Button>
           </div>
         </form>
       </Modal>

@@ -25,6 +25,9 @@ export const updateCustomer = asyncHandler(async (req, res) =>
 export const updateCustomerStatus = asyncHandler(async (req, res) =>
   ApiResponse.ok(res, 'Customer status updated.', await master.updateCustomerStatusService(req.tenantId, req.params.id, req.body.status, req.auth.user_id))
 );
+export const deleteCustomer = asyncHandler(async (req, res) =>
+  ApiResponse.ok(res, 'Customer deleted.', await master.deleteCustomerService(req.tenantId, req.params.id, req.auth.user_id))
+);
 
 // Suppliers
 export const createSupplier = asyncHandler(async (req, res) =>
@@ -44,6 +47,9 @@ export const updateSupplier = asyncHandler(async (req, res) =>
 );
 export const updateSupplierStatus = asyncHandler(async (req, res) =>
   ApiResponse.ok(res, 'Supplier status updated.', await master.updateSupplierStatusService(req.tenantId, req.params.id, req.body.status, req.auth.user_id))
+);
+export const deleteSupplier = asyncHandler(async (req, res) =>
+  ApiResponse.ok(res, 'Supplier deleted.', await master.deleteSupplierService(req.tenantId, req.params.id, req.auth.user_id))
 );
 
 // Raw Materials

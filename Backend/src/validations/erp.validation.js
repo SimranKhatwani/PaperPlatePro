@@ -10,13 +10,20 @@ const tenDigitPhone = z.string().trim().regex(/^\d{10}$/, 'Phone number must be 
 // Customers
 export const createCustomerSchema = {
   body: z.object({
+    customer_code: z.string().trim().max(30).optional(),
     customer_name: z.string().trim().min(2).max(160),
+    contact_person: z.string().trim().max(120).optional(),
     customer_type: z.enum(['WHOLESALER', 'RETAILER', 'DISTRIBUTOR', 'CORPORATE', 'WALK_IN']).optional(),
     GSTIN: z.string().trim().max(20).optional(),
     PAN: z.string().trim().max(15).optional(),
     phone: tenDigitPhone,
     email: z.string().trim().email().or(z.literal('')).optional(),
+    city: z.string().trim().max(100).optional(),
+    state: z.string().trim().max(100).optional(),
     address: z.string().trim().max(300).optional(),
+    credit_limit: nonNegNum.optional(),
+    payment_terms: z.string().trim().max(60).optional(),
+    status: z.enum(['ACTIVE', 'LEAD', 'INACTIVE']).optional(),
   }),
 };
 
@@ -25,19 +32,25 @@ export const updateCustomerSchema = {
 };
 
 export const statusActiveInactiveSchema = {
-  body: z.object({ status: z.enum(['ACTIVE', 'INACTIVE']) }),
+  body: z.object({ status: z.enum(['ACTIVE', 'LEAD', 'INACTIVE']) }),
 };
 
 // Suppliers
 export const createSupplierSchema = {
   body: z.object({
+    supplier_code: z.string().trim().max(30).optional(),
     supplier_name: z.string().trim().min(2).max(160),
+    contact_person: z.string().trim().max(120).optional(),
     supplier_type: z.enum(['MANUFACTURER', 'DISTRIBUTOR', 'TRADER', 'MILL', 'OTHER']).optional(),
     GSTIN: z.string().trim().max(20).optional(),
     PAN: z.string().trim().max(15).optional(),
     phone: tenDigitPhone,
     email: z.string().trim().email().or(z.literal('')).optional(),
+    city: z.string().trim().max(100).optional(),
+    state: z.string().trim().max(100).optional(),
     address: z.string().trim().max(300).optional(),
+    payment_terms: z.string().trim().max(60).optional(),
+    status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
   }),
 };
 
