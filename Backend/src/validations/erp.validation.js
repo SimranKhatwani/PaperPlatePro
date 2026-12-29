@@ -89,12 +89,16 @@ const bomItemZod = z.object({
 
 export const createFinishedGoodSchema = {
   body: z.object({
+    item_code: z.string().trim().max(30).optional(),
     product_name: z.string().trim().min(2).max(160),
+    description: z.string().trim().max(300).optional(),
     category: z.string().trim().min(1).max(80),
     unit: z.string().trim().min(1).max(20),
     size: z.string().trim().max(60).optional(),
     HSN: z.string().trim().max(20).optional(),
     GST_rate: nonNegNum.max(100).optional(),
+    price_per_unit: nonNegNum.optional(),
+    status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
     BOM_embedded: z.array(bomItemZod).optional(),
   }),
 };

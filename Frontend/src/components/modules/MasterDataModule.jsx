@@ -3,7 +3,7 @@
  * Payment Terms, Status Filter, CSV Export, Edit & Delete), Suppliers, Raw Materials, and Finished Goods (+ BOM).
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Plus, RefreshCw, Search, Download, Pencil, Trash2, Users, Truck, Layers } from 'lucide-react';
+import { Plus, RefreshCw, Search, Download, Pencil, Trash2, Users, Truck, Layers, PackageCheck } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { Button, Field, inputClass, Modal, PageHeader, sanitizePhone, SectionTabs, selectClass, StatusText } from '../ui/Primitives.jsx';
@@ -100,6 +100,30 @@ const DEFAULT_RM_CATEGORIES = [
 
 const DEFAULT_RM_UNITS = ['KG', 'ROLL', 'SHEET', 'PACK', 'BOX', 'PCS', 'LTR'];
 
+function suggestNextFgCode(products) {
+  let maxNum = 0;
+  for (const p of products) {
+    const match = String(p.item_code || '').match(/(\d+)$/);
+    if (match) {
+      const n = Number(match[1]);
+      if (Number.isFinite(n) && n > maxNum) maxNum = n;
+    }
+  }
+  return `FG-${String(Math.max(maxNum, products.length) + 1).padStart(3, '0')}`;
+}
+
+const DEFAULT_FG_CATEGORIES = [
+  'Paper Plate',
+  'Dona / Bowl',
+  'Thali / Partition Plate',
+  'Silver Foil Plate',
+  'Buffet Plate',
+  'Kraft Paper Plate',
+  'Finished Goods',
+];
+
+const DEFAULT_FG_UNITS = ['PACK', 'BOX', 'BUNDLE', 'PCS', 'DOZEN', 'KG'];
+
 export function MasterDataModule() {
   const { activeBranchId, can, toast, askConfirm } = useAuth();
   const [tab, setTab] = useState('customers');
@@ -116,14 +140,20 @@ export function MasterDataModule() {
   const [supStatusFilter, setSupStatusFilter] = useState('ALL');
   const [rmSearch, setRmSearch] = useState('');
   const [rmStatusFilter, setRmStatusFilter] = useState('ALL');
+  const [fgSearch, setFgSearch] = useState('');
+  const [fgStatusFilter, setFgStatusFilter] = useState('ALL');
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingCustomer, setEditingCustomer] = useState(null);
   const [editingSupplier, setEditingSupplier] = useState(null);
   const [editingMaterial, setEditingMaterial] = useState(null);
+  const [editingFinishedGood, setEditingFinishedGood] = useState(null);
   const [rmCategories, setRmCategories] = useState(DEFAULT_RM_CATEGORIES);
+  const [fgCategories, setFgCategories] = useState(DEFAULT_FG_CATEGORIES);
   const [catMode, setCatMode] = useState('none'); // 'none' | 'add' | 'edit'
   const [catInput, setCatInput] = useState('');
+  const [fgCatMode, setFgCatMode] = useState('none');
+  const [fgCatInput, setFgCatInput] = useState('');
   const [form, setForm] = useState({});
   const [bomModal, setBomModal] = useState(null);
   const [bomForm, setBomForm] = useState({ material_id: '', quantity_per_unit: '', unit: 'KG', wastage_percent: 0 });
@@ -149,6 +179,10 @@ export function MasterDataModule() {
       if (tab === 'rawMaterials') {
         const dbCats = items.map((m) => String(m.category || '').trim()).filter(Boolean);
         setRmCategories((prev) => Array.from(new Set([...prev, ...dbCats])));
+      }
+      if (tab === 'finishedGoods') {
+        const dbCats = items.map((p) => String(p.category || '').trim()).filter(Boolean);
+        setFgCategories((prev) => Array.from(new Set([...prev, ...dbCats])));
       }
       if (rmRes) setRawMaterials(extractItems(rmRes));
       if (locRes) setLocations(extractItems(locRes));
@@ -217,10 +251,28 @@ export function MasterDataModule() {
     });
   }, [tab, rows, rmSearch, rmStatusFilter]);
 
+  const filteredFinishedGoods = useMemo(() => {
+    if (tab !== 'finishedGoods') return [];
+    const q = fgSearch.trim().toLowerCase();
+    return rows.filter((p) => {
+      if (fgStatusFilter !== 'ALL' && String(p.status || 'ACTIVE').toUpperCase() !== fgStatusFilter) return false;
+      if (!q) return true;
+      return (
+        String(p.item_code || p.product_id || '').toLowerCase().includes(q) ||
+        String(p.product_name || '').toLowerCase().includes(q) ||
+        String(p.description || '').toLowerCase().includes(q) ||
+        String(p.category || '').toLowerCase().includes(q) ||
+        String(p.size || '').toLowerCase().includes(q) ||
+        String(p.HSN || '').toLowerCase().includes(q)
+      );
+    });
+  }, [tab, rows, fgSearch, fgStatusFilter]);
+
   const openCreate = () => {
     setEditingCustomer(null);
     setEditingSupplier(null);
     setEditingMaterial(null);
+    setEditingFinishedGood(null);
     if (tab === 'customers') {
       setForm({
         customer_code: suggestNextCode(rows),
@@ -273,7 +325,22 @@ export function MasterDataModule() {
         status: 'ACTIVE',
       });
     }
-    if (tab === 'finishedGoods') setForm({ product_name: '', category: '', unit: 'PACK', size: '', HSN: '', GST_rate: 12 });
+    if (tab === 'finishedGoods') {
+      setFgCatMode('none');
+      setFgCatInput('');
+      setForm({
+        item_code: suggestNextFgCode(rows),
+        product_name: '',
+        description: '',
+        category: fgCategories[0] || DEFAULT_FG_CATEGORIES[0],
+        size: '',
+        unit: 'PACK',
+        HSN: '',
+        GST_rate: 12,
+        price_per_unit: 0,
+        status: 'ACTIVE',
+      });
+    }
     setModalOpen(true);
   };
 
@@ -392,6 +459,79 @@ export function MasterDataModule() {
     URL.revokeObjectURL(url);
   };
 
+  const openEditFinishedGood = (p, idx = 0) => {
+    setEditingCustomer(null);
+    setEditingSupplier(null);
+    setEditingMaterial(null);
+    setEditingFinishedGood(p);
+    setFgCatMode('none');
+    setFgCatInput('');
+    if (p.category && !fgCategories.includes(p.category)) {
+      setFgCategories((prev) => [...prev, p.category]);
+    }
+    setForm({
+      item_code: p.item_code || `FG-${String(idx + 1).padStart(3, '0')}`,
+      product_name: p.product_name || '',
+      description: p.description || '',
+      category: p.category || '',
+      size: p.size || '',
+      unit: p.unit || 'PACK',
+      HSN: p.HSN || '',
+      GST_rate: p.GST_rate ?? 12,
+      price_per_unit: p.price_per_unit ?? 0,
+      status: p.status || 'ACTIVE',
+    });
+    setModalOpen(true);
+  };
+
+  const handleDeleteFinishedGood = async (p) => {
+    const ok = await askConfirm({
+      title: 'Delete Finished Good?',
+      message: `Permanently delete "${p.product_name}" (${p.item_code || p.product_id})?`,
+      confirmLabel: 'Delete',
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await api.delete(`/finished-goods/${p.product_id}`);
+      toast('Finished good deleted.');
+      load();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  };
+
+  const exportFinishedGoodsCsv = () => {
+    const headers = ['Item Code', 'Product Name', 'Description', 'Category', 'Size', 'UOM', 'Stock', 'Price/Unit', 'HSN', 'GST %', 'BOM Items', 'Status'];
+    const escape = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const csvRows = [
+      headers.join(','),
+      ...filteredFinishedGoods.map((p) =>
+        [
+          p.item_code || p.product_id,
+          p.product_name,
+          p.description || '',
+          p.category,
+          p.size || '',
+          p.unit,
+          p.current_stock ?? 0,
+          p.price_per_unit ?? 0,
+          p.HSN || '',
+          p.GST_rate ?? 0,
+          (p.BOM_embedded || []).length,
+          p.status || 'ACTIVE',
+        ].map(escape).join(',')
+      ),
+    ];
+    const blob = new Blob([csvRows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'finished_goods.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const handleSave = async (e) => {
     e.preventDefault();
     try {
@@ -473,6 +613,26 @@ export function MasterDataModule() {
           await api.post('/raw-materials', payload);
           toast('Raw material created successfully.');
         }
+      } else if (tab === 'finishedGoods') {
+        const payload = {
+          item_code: String(form.item_code || '').trim().toUpperCase(),
+          product_name: String(form.product_name || '').trim(),
+          description: String(form.description || '').trim(),
+          category: String(form.category || '').trim(),
+          size: String(form.size || '').trim(),
+          unit: String(form.unit || 'PACK').trim().toUpperCase(),
+          HSN: String(form.HSN || '').trim(),
+          GST_rate: Number(form.GST_rate ?? 0),
+          price_per_unit: Number(form.price_per_unit ?? 0),
+          status: form.status || 'ACTIVE',
+        };
+        if (editingFinishedGood) {
+          await api.put(`/finished-goods/${editingFinishedGood.product_id}`, payload);
+          toast('Finished good updated successfully.');
+        } else {
+          await api.post('/finished-goods', payload);
+          toast('Finished good created successfully.');
+        }
       } else {
         await api.post(endpointMap[tab], form);
         toast('Record created successfully.');
@@ -481,6 +641,7 @@ export function MasterDataModule() {
       setEditingCustomer(null);
       setEditingSupplier(null);
       setEditingMaterial(null);
+      setEditingFinishedGood(null);
       load();
     } catch (err) {
       toast(err.message, 'error');
@@ -655,7 +816,7 @@ export function MasterDataModule() {
             </Button>
             {canCreate && (
               <Button variant="accent" size="sm" onClick={openCreate}>
-                <Plus className="w-4 h-4" /> {tab === 'customers' ? 'Add Customer' : tab === 'suppliers' ? 'Add Supplier' : tab === 'rawMaterials' ? 'Add Raw Material' : 'Add New'}
+                <Plus className="w-4 h-4" /> {tab === 'customers' ? 'Add Customer' : tab === 'suppliers' ? 'Add Supplier' : tab === 'rawMaterials' ? 'Add Raw Material' : 'Add Finished Good'}
               </Button>
             )}
           </div>
@@ -1053,13 +1214,161 @@ export function MasterDataModule() {
           </div>
         </div>
       ) : (
-        <LiveTable columns={columnsMap[tab]} rows={rows} loading={loading} error={error} onRefresh={load} />
+        <div className="space-y-4">
+          <div className="bg-white rounded-xl border border-[#DCE5E1] p-3.5 shadow-[0_1px_3px_rgba(15,30,54,0.03)] flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+            <div className="relative flex-1 max-w-md">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={fgSearch}
+                onChange={(e) => setFgSearch(e.target.value)}
+                placeholder="Search Finished Goods..."
+                className={`${inputClass} pl-10 py-2`}
+              />
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <select
+                value={fgStatusFilter}
+                onChange={(e) => setFgStatusFilter(e.target.value)}
+                className={`${selectClass} w-40 py-2`}
+              >
+                <option value="ALL">All Statuses</option>
+                <option value="ACTIVE">Active</option>
+                <option value="INACTIVE">Inactive</option>
+              </select>
+              <Button variant="secondary" size="sm" onClick={exportFinishedGoodsCsv}>
+                <Download className="w-3.5 h-3.5" /> Export CSV
+              </Button>
+            </div>
+          </div>
+
+          {error && (
+            <div className="bg-red-50 border border-red-200 rounded-xl p-4 text-[14px] text-red-700">{error}</div>
+          )}
+
+          <div className="bg-white rounded-xl border border-[#DCE5E1] shadow-[0_1px_3px_rgba(15,30,54,0.03)] overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-[#F5F9F7] border-b border-[#DCE5E1] text-slate-500">
+                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider">Item Code</th>
+                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider">Product Name</th>
+                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider">Description</th>
+                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider">Category</th>
+                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider">Size</th>
+                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider">UOM</th>
+                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider text-right">Stock</th>
+                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider text-right">Price / Unit</th>
+                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider">BOM</th>
+                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider">Status</th>
+                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#EDF2F0]">
+                  {filteredFinishedGoods.length === 0 ? (
+                    <tr>
+                      <td colSpan={11} className="px-5 py-12 text-center">
+                        <PackageCheck className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+                        <p className="text-[14.5px] font-semibold text-[#0F1E36]">
+                          {loading ? 'Loading finished goods...' : 'No finished goods found'}
+                        </p>
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredFinishedGoods.map((p, idx) => {
+                      const inactive = String(p.status || 'ACTIVE').toUpperCase() === 'INACTIVE';
+                      return (
+                        <tr key={p.product_id} className={`hover:bg-[#F7FAF8] transition-colors ${inactive ? 'opacity-65' : ''}`}>
+                          <td className="px-4 py-3.5 font-mono text-[13px] font-bold text-[#174236] whitespace-nowrap">
+                            {p.item_code || `FG-${String(idx + 1).padStart(3, '0')}`}
+                          </td>
+                          <td className="px-4 py-3.5 text-[14px] font-bold text-[#0F1E36] whitespace-nowrap">
+                            {p.product_name}
+                          </td>
+                          <td className="px-4 py-3.5 text-[13px] text-slate-600 max-w-[180px] truncate">
+                            {p.description || '—'}
+                          </td>
+                          <td className="px-4 py-3.5 text-[13.5px] text-slate-700 whitespace-nowrap">
+                            {p.category}
+                          </td>
+                          <td className="px-4 py-3.5 text-[13px] text-slate-600 whitespace-nowrap">
+                            {p.size || '—'}
+                          </td>
+                          <td className="px-4 py-3.5 text-[13px] font-semibold text-slate-600 whitespace-nowrap">
+                            {p.unit}
+                          </td>
+                          <td className="px-4 py-3.5 text-[13.5px] font-bold text-[#0F1E36] text-right tabular-nums whitespace-nowrap">
+                            {p.current_stock ?? 0}
+                          </td>
+                          <td className="px-4 py-3.5 text-[13.5px] font-bold text-[#17523F] text-right tabular-nums whitespace-nowrap">
+                            {formatINR(p.price_per_unit || 0)}
+                          </td>
+                          <td className="px-4 py-3.5 whitespace-nowrap">
+                            {can('finished_goods:update') ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setBomModal(p);
+                                  setBomForm({
+                                    material_id: rawMaterials[0]?.material_id || '',
+                                    quantity_per_unit: '',
+                                    unit: rawMaterials[0]?.unit || 'KG',
+                                    wastage_percent: 0,
+                                  });
+                                }}
+                                className="px-2.5 py-1 text-[12px] font-semibold rounded-md bg-[#F2F7F5] text-[#1E5345] hover:bg-[#E2EFE9] border border-[#CFE2DA] cursor-pointer whitespace-nowrap"
+                              >
+                                {(p.BOM_embedded || []).length} items · Manage
+                              </button>
+                            ) : (
+                              <span className="text-[12.5px] text-slate-500">{(p.BOM_embedded || []).length} items</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <SupplierStatusPill status={p.status || 'ACTIVE'} />
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <div className="flex items-center justify-end gap-1">
+                              {can('finished_goods:update') && (
+                                <button
+                                  type="button"
+                                  onClick={() => openEditFinishedGood(p, idx)}
+                                  title="Edit finished good"
+                                  className="p-1.5 rounded-lg text-slate-500 hover:text-[#174236] hover:bg-[#EAF4EF] transition-colors cursor-pointer"
+                                >
+                                  <Pencil className="w-4 h-4" />
+                                </button>
+                              )}
+                              {can('finished_goods:delete') && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteFinishedGood(p)}
+                                  title="Delete finished good"
+                                  className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <div className="px-5 py-3 border-t border-[#E6ECE9] bg-[#F8FBFA] text-[13px] text-slate-500 font-medium">
+              Showing <strong className="text-[#0F1E36]">{filteredFinishedGoods.length}</strong> record{filteredFinishedGoods.length === 1 ? '' : 's'}
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Add / Edit Record Modal */}
       <Modal
         open={modalOpen}
-        onClose={() => { setModalOpen(false); setEditingCustomer(null); setEditingSupplier(null); setEditingMaterial(null); }}
+        onClose={() => { setModalOpen(false); setEditingCustomer(null); setEditingSupplier(null); setEditingMaterial(null); setEditingFinishedGood(null); }}
         title={
           tab === 'customers'
             ? (editingCustomer ? `Edit Customer — ${editingCustomer.customer_name}` : 'Add New Customers Record')
@@ -1067,10 +1376,10 @@ export function MasterDataModule() {
               ? (editingSupplier ? `Edit Supplier — ${editingSupplier.supplier_name}` : 'Add New Suppliers Record')
               : tab === 'rawMaterials'
                 ? (editingMaterial ? `Edit Raw Material — ${editingMaterial.material_name}` : 'Add New Raw Materials Record')
-                : `Create ${tab}`
+                : (editingFinishedGood ? `Edit Finished Good — ${editingFinishedGood.product_name}` : 'Add New Finished Goods Record')
         }
-        subtitle={tab === 'customers' || tab === 'suppliers' || tab === 'rawMaterials' ? 'PaperFlow ERP Master Data Entry' : undefined}
-        width={tab === 'customers' || tab === 'suppliers' || tab === 'rawMaterials' ? 'max-w-2xl' : 'max-w-lg'}
+        subtitle="PaperFlow ERP Master Data Entry"
+        width="max-w-2xl"
       >
         <form onSubmit={handleSave} className="space-y-4">
           {tab === 'customers' && (
@@ -1589,12 +1898,210 @@ export function MasterDataModule() {
           )}
           {tab === 'finishedGoods' && (
             <>
-              <Field label="Product Name" required><input className={inputClass} required value={form.product_name || ''} onChange={(e) => setForm({ ...form, product_name: e.target.value })} /></Field>
-              <Field label="Category" required><input className={inputClass} required value={form.category || ''} onChange={(e) => setForm({ ...form, category: e.target.value })} /></Field>
-              <Field label="Size"><input className={inputClass} value={form.size || ''} onChange={(e) => setForm({ ...form, size: e.target.value })} /></Field>
-              <Field label="Unit" required><input className={inputClass} required value={form.unit || ''} onChange={(e) => setForm({ ...form, unit: e.target.value })} /></Field>
-              <Field label="HSN"><input className={inputClass} value={form.HSN || ''} onChange={(e) => setForm({ ...form, HSN: e.target.value })} /></Field>
-              <Field label="GST Rate %"><input type="number" step="0.01" className={inputClass} value={form.GST_rate ?? 12} onChange={(e) => setForm({ ...form, GST_rate: Number(e.target.value) })} /></Field>
+              <Field label="Item Code (Auto-Suggested)">
+                <input
+                  className={`${inputClass} font-mono font-bold`}
+                  placeholder="FG-001"
+                  value={form.item_code || ''}
+                  onChange={(e) => setForm({ ...form, item_code: e.target.value.toUpperCase() })}
+                />
+              </Field>
+
+              <Field label="Product Name" required>
+                <input
+                  className={inputClass}
+                  required
+                  placeholder="e.g. 12 Inch Silver Laminated Paper Plate"
+                  value={form.product_name || ''}
+                  onChange={(e) => setForm({ ...form, product_name: e.target.value })}
+                />
+              </Field>
+
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <label className="text-[13.5px] font-semibold text-slate-700">
+                    Category <span className="text-red-600">*</span>
+                  </label>
+                  <div className="flex items-center gap-2.5 text-[12.5px] font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => { setFgCatMode('add'); setFgCatInput(''); }}
+                      className="inline-flex items-center gap-1 text-[#1E5345] hover:text-[#174236] cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Add New
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!form.category}
+                      onClick={() => { setFgCatMode('edit'); setFgCatInput(form.category || ''); }}
+                      className="inline-flex items-center gap-1 text-slate-600 hover:text-[#0F1E36] cursor-pointer disabled:opacity-40"
+                    >
+                      <Pencil className="w-3.5 h-3.5" /> Edit
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!form.category}
+                      onClick={() => {
+                        const target = form.category;
+                        if (!target) return;
+                        const remaining = fgCategories.filter((c) => c !== target);
+                        setFgCategories(remaining);
+                        setForm({ ...form, category: remaining[0] || '' });
+                        setFgCatMode('none');
+                        toast(`Removed category "${target}".`, 'info');
+                      }}
+                      className="inline-flex items-center gap-1 text-red-600 hover:text-red-700 cursor-pointer disabled:opacity-40"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Delete
+                    </button>
+                  </div>
+                </div>
+
+                <select
+                  className={selectClass}
+                  required
+                  value={form.category || ''}
+                  onChange={(e) => setForm({ ...form, category: e.target.value })}
+                >
+                  {fgCategories.length === 0 ? (
+                    <option value="">No categories — click + Add New</option>
+                  ) : (
+                    fgCategories.map((cat) => (
+                      <option key={cat} value={cat}>{cat}</option>
+                    ))
+                  )}
+                </select>
+
+                {fgCatMode !== 'none' && (
+                  <div className="mt-2 flex items-center gap-2 bg-[#F2F8F5] border border-[#CBE2D7] rounded-lg p-2">
+                    <input
+                      type="text"
+                      autoFocus
+                      placeholder={fgCatMode === 'add' ? 'New category name...' : 'Rename category...'}
+                      value={fgCatInput}
+                      onChange={(e) => setFgCatInput(e.target.value)}
+                      className={`${inputClass} py-1.5 text-[13.5px] flex-1`}
+                    />
+                    <Button
+                      type="button"
+                      variant="accent"
+                      size="sm"
+                      onClick={() => {
+                        const clean = fgCatInput.trim();
+                        if (!clean) return;
+                        if (fgCatMode === 'add') {
+                          setFgCategories((prev) => (prev.includes(clean) ? prev : [...prev, clean]));
+                          setForm({ ...form, category: clean });
+                        } else {
+                          const old = form.category;
+                          setFgCategories((prev) =>
+                            Array.from(new Set(prev.map((c) => (c === old ? clean : c))))
+                          );
+                          setForm({ ...form, category: clean });
+                        }
+                        setFgCatMode('none');
+                        setFgCatInput('');
+                      }}
+                    >
+                      Save
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => { setFgCatMode('none'); setFgCatInput(''); }}
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <Field label="Size">
+                  <input
+                    className={inputClass}
+                    placeholder="e.g. 12 Inch / 750ml"
+                    value={form.size || ''}
+                    onChange={(e) => setForm({ ...form, size: e.target.value })}
+                  />
+                </Field>
+                <Field label="Unit of Measure (UOM)" required>
+                  <select
+                    className={selectClass}
+                    required
+                    value={form.unit || 'PACK'}
+                    onChange={(e) => setForm({ ...form, unit: e.target.value })}
+                  >
+                    {DEFAULT_FG_UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
+                  </select>
+                </Field>
+              </div>
+
+              <Field label="Product Description">
+                <input
+                  className={inputClass}
+                  placeholder="GSM, packing count, lamination details..."
+                  value={form.description || ''}
+                  onChange={(e) => setForm({ ...form, description: e.target.value })}
+                />
+              </Field>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                <Field label="Price / Unit (₹)">
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    className={inputClass}
+                    value={form.price_per_unit ?? 0}
+                    onChange={(e) => setForm({ ...form, price_per_unit: e.target.value })}
+                  />
+                </Field>
+                <Field label="HSN Code">
+                  <input
+                    className={`${inputClass} font-mono`}
+                    placeholder="4823"
+                    value={form.HSN || ''}
+                    onChange={(e) => setForm({ ...form, HSN: e.target.value })}
+                  />
+                </Field>
+                <Field label="GST Rate %">
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step="0.01"
+                    className={inputClass}
+                    value={form.GST_rate ?? 12}
+                    onChange={(e) => setForm({ ...form, GST_rate: e.target.value })}
+                  />
+                </Field>
+              </div>
+
+              <div className="flex items-center justify-between pt-3 border-t border-[#E6ECE9]">
+                <div>
+                  <p className="text-[13px] font-bold uppercase tracking-wide text-[#0F1E36]">Record Activation Status</p>
+                  <p className="text-[12.5px] text-slate-500">
+                    {form.status === 'INACTIVE' ? 'Inactive (Record is disabled)' : 'Active (Record is enabled)'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={form.status !== 'INACTIVE'}
+                  onClick={() => setForm({ ...form, status: form.status === 'INACTIVE' ? 'ACTIVE' : 'INACTIVE' })}
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                    form.status !== 'INACTIVE' ? 'bg-[#1E5345]' : 'bg-slate-300'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4.5 w-4.5 transform rounded-full bg-white shadow-xs transition-transform ${
+                      form.status !== 'INACTIVE' ? 'translate-x-[22px]' : 'translate-x-[3px]'
+                    }`}
+                  />
+                </button>
+              </div>
             </>
           )}
           <div className="flex justify-end gap-2.5 pt-3 border-t border-[#E6ECE9]">

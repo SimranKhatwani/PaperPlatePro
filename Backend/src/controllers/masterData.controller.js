@@ -82,6 +82,9 @@ export const getFinishedGoodById = asyncHandler(async (req, res) =>
 export const updateFinishedGood = asyncHandler(async (req, res) =>
   ApiResponse.ok(res, 'Finished good updated.', await master.updateFinishedGoodService(req.tenantId, req.params.id, req.body, req.auth.user_id))
 );
+export const deleteFinishedGood = asyncHandler(async (req, res) =>
+  ApiResponse.ok(res, 'Finished good deleted.', await master.deleteFinishedGoodService(req.tenantId, req.params.id, req.auth.user_id))
+);
 export const upsertBomComponent = asyncHandler(async (req, res) =>
   ApiResponse.ok(res, 'BOM component saved.', await master.upsertBomComponentService(req.tenantId, req.params.id, req.body, req.auth.user_id))
 );

@@ -44,6 +44,7 @@ router.post('/finished-goods', authorizePermission(PERMISSIONS.FINISHED_GOODS_CR
 router.get('/finished-goods', authorizePermission(PERMISSIONS.FINISHED_GOODS_READ), ctrl.listFinishedGoods);
 router.get('/finished-goods/:id', authorizePermission(PERMISSIONS.FINISHED_GOODS_READ), ctrl.getFinishedGoodById);
 router.put('/finished-goods/:id', authorizePermission(PERMISSIONS.FINISHED_GOODS_UPDATE), validateRequest(v.updateFinishedGoodSchema), ctrl.updateFinishedGood);
+router.delete('/finished-goods/:id', authorizePermission(PERMISSIONS.FINISHED_GOODS_DELETE), ctrl.deleteFinishedGood);
 router.post('/finished-goods/:id/bom', authorizePermission(PERMISSIONS.FINISHED_GOODS_UPDATE), validateRequest(v.upsertBomSchema), ctrl.upsertBomComponent);
 router.delete('/finished-goods/:id/bom/:materialId', authorizePermission(PERMISSIONS.FINISHED_GOODS_UPDATE), ctrl.removeBomComponent);
 

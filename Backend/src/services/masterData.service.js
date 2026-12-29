@@ -494,20 +494,43 @@ const validateAndNormalizeBom = async (tenantId, bomInput = []) => {
   return normalized;
 };
 
+const generateNextFinishedGoodCode = async (tenantId) => {
+  const existing = await FinishedGood.find({ tenant_id: tenantId })
+    .select('item_code -_id')
+    .lean();
+  let maxNum = 0;
+  for (const row of existing) {
+    const match = String(row.item_code || '').match(/(\d+)$/);
+    if (match) {
+      const n = Number(match[1]);
+      if (Number.isFinite(n) && n > maxNum) maxNum = n;
+    }
+  }
+  return `FG-${String(maxNum + 1).padStart(3, '0')}`;
+};
+
 export const createFinishedGoodService = async (tenantId, payload, actorUserId) => {
   const existing = await FinishedGood.findOne({ tenant_id: tenantId, product_name: payload.product_name.trim() }).lean();
   if (existing) throw new ApiError(409, 'A finished good with this name already exists.');
 
+  const code = payload.item_code?.trim()
+    ? payload.item_code.trim().toUpperCase()
+    : await generateNextFinishedGoodCode(tenantId);
+
   const bom = await validateAndNormalizeBom(tenantId, payload.BOM_embedded || []);
   const product = await FinishedGood.create({
     product_id: generateId('FG'),
+    item_code: code,
     tenant_id: tenantId,
     product_name: payload.product_name.trim(),
+    description: payload.description ? payload.description.trim() : '',
     category: payload.category.trim(),
     unit: payload.unit.trim().toUpperCase(),
     size: payload.size ? payload.size.trim() : '',
     HSN: payload.HSN ? payload.HSN.trim() : '',
     GST_rate: String(payload.GST_rate ?? 0),
+    price_per_unit: payload.price_per_unit !== undefined ? Number(payload.price_per_unit) : 0,
+    status: payload.status || 'ACTIVE',
     BOM_embedded: bom,
   });
 
@@ -518,10 +541,11 @@ export const createFinishedGoodService = async (tenantId, payload, actorUserId) 
 export const listFinishedGoodsService = async (tenantId, query = {}) => {
   const { page, limit, skip, sort } = parsePagination(query);
   const filter = { tenant_id: tenantId };
+  if (query.status) filter.status = String(query.status).toUpperCase();
   if (query.category) filter.category = new RegExp(escapeRegex(query.category.trim()), 'i');
   if (query.search) {
     const rx = new RegExp(escapeRegex(query.search.trim()), 'i');
-    filter.$or = [{ product_name: rx }, { HSN: rx }, { category: rx }, { size: rx }];
+    filter.$or = [{ item_code: rx }, { product_name: rx }, { description: rx }, { HSN: rx }, { category: rx }, { size: rx }];
   }
 
   const [items, total, stockMap] = await Promise.all([
@@ -549,12 +573,16 @@ export const updateFinishedGoodService = async (tenantId, productId, payload, ac
   const product = await FinishedGood.findOne({ tenant_id: tenantId, product_id: productId });
   if (!product) throw new ApiError(404, 'Finished good not found.');
 
+  if (payload.item_code !== undefined) product.item_code = String(payload.item_code).trim().toUpperCase();
   if (payload.product_name !== undefined) product.product_name = payload.product_name.trim();
+  if (payload.description !== undefined) product.description = String(payload.description).trim();
   if (payload.category !== undefined) product.category = payload.category.trim();
   if (payload.unit !== undefined) product.unit = payload.unit.trim().toUpperCase();
   if (payload.size !== undefined) product.size = payload.size.trim();
   if (payload.HSN !== undefined) product.HSN = payload.HSN.trim();
   if (payload.GST_rate !== undefined) product.GST_rate = String(payload.GST_rate);
+  if (payload.price_per_unit !== undefined) product.price_per_unit = Number(payload.price_per_unit);
+  if (payload.status !== undefined) product.status = String(payload.status).toUpperCase();
   if (payload.BOM_embedded !== undefined) {
     product.BOM_embedded = await validateAndNormalizeBom(tenantId, payload.BOM_embedded);
   }
@@ -563,6 +591,18 @@ export const updateFinishedGoodService = async (tenantId, productId, payload, ac
   await logAudit({ tenantId, userId: actorUserId, action: 'UPDATE', module: 'FINISHED_GOOD', recordId: productId });
   const currentStock = await getStockBalance({ tenantId, itemType: 'FINISHED_GOOD', itemId: productId });
   return { ...product.toJSON(), current_stock: currentStock };
+};
+
+export const deleteFinishedGoodService = async (tenantId, productId, actorUserId) => {
+  const product = await FinishedGood.findOne({ tenant_id: tenantId, product_id: productId });
+  if (!product) throw new ApiError(404, 'Finished good not found.');
+  const stock = await getStockBalance({ tenantId, itemType: 'FINISHED_GOOD', itemId: productId });
+  if (stock > 0) {
+    throw new ApiError(409, 'Cannot delete finished good with remaining stock. Set status to INACTIVE instead.');
+  }
+  await FinishedGood.deleteOne({ tenant_id: tenantId, product_id: productId });
+  await logAudit({ tenantId, userId: actorUserId, action: 'DELETE', module: 'FINISHED_GOOD', recordId: productId });
+  return { product_id: productId, deleted: true };
 };
 
 export const upsertBomComponentService = async (tenantId, productId, component, actorUserId) => {
