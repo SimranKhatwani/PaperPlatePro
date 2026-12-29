@@ -38,6 +38,14 @@ const subscriptionSchema = new mongoose.Schema(
       uppercase: true,
       trim: true,
     },
+    payment_status: {
+      type: String,
+      required: true,
+      enum: ['PAID', 'PENDING', 'UNPAID'],
+      default: 'PENDING',
+      uppercase: true,
+      trim: true,
+    },
   },
   {
     collection: 'subscriptions',

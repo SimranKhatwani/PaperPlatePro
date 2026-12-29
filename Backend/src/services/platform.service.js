@@ -366,6 +366,7 @@ export const createPlatformTenantService = async (payload, actor) => {
       start_date: startDate,
       end_date: endDate,
       status: 'ACTIVE',
+      payment_status: payload.payment_status ? String(payload.payment_status).toUpperCase() : 'PAID',
     });
     subscription = createdSub.toJSON();
   }
@@ -744,6 +745,7 @@ export const createPlatformSubscriptionService = async (payload, actor) => {
     start_date: startDate,
     end_date: endDate,
     status: payload.status || 'ACTIVE',
+    payment_status: payload.payment_status ? String(payload.payment_status).toUpperCase() : 'PAID',
   });
 
   await logPlatformAudit({
@@ -751,7 +753,57 @@ export const createPlatformSubscriptionService = async (payload, actor) => {
     action: 'CREATE_SUBSCRIPTION',
     targetType: 'SUBSCRIPTION',
     targetId: sub.subscription_id,
-    details: `Assigned ${plan.plan_id} to ${tenant.tenant_id}`,
+    details: `Assigned ${plan.plan_name} to ${tenant.business_name} (${sub.status}, payment: ${sub.payment_status})`,
+  });
+
+  return sub.toJSON();
+};
+
+export const upgradeSubscriptionService = async (subscriptionId, payload, actor) => {
+  const sub = await Subscription.findOne({ subscription_id: subscriptionId });
+  if (!sub) throw new ApiError(404, 'Subscription not found.');
+
+  const newPlan = await Plan.findOne({ plan_id: payload.plan_id, status: 'ACTIVE' }).lean();
+  if (!newPlan) throw new ApiError(404, 'Active target SaaS plan not found.');
+
+  const prevPlanId = sub.plan_id;
+  sub.plan_id = newPlan.plan_id;
+  sub.status = 'ACTIVE';
+  if (payload.payment_status) {
+    sub.payment_status = String(payload.payment_status).toUpperCase();
+  }
+  const base = sub.end_date && new Date(sub.end_date) > new Date() ? new Date(sub.end_date) : new Date();
+  base.setMonth(
+    base.getMonth() + (newPlan.billing_cycle === 'YEARLY' ? 12 : newPlan.billing_cycle === 'QUARTERLY' ? 3 : 1)
+  );
+  sub.end_date = base;
+  await sub.save();
+
+  await logPlatformAudit({
+    actor,
+    action: 'UPGRADE_SUBSCRIPTION',
+    targetType: 'SUBSCRIPTION',
+    targetId: subscriptionId,
+    details: `${prevPlanId} -> ${newPlan.plan_id} (payment: ${sub.payment_status})`,
+  });
+
+  return sub.toJSON();
+};
+
+export const updateSubscriptionPaymentStatusService = async (subscriptionId, paymentStatus, actor) => {
+  const sub = await Subscription.findOne({ subscription_id: subscriptionId });
+  if (!sub) throw new ApiError(404, 'Subscription not found.');
+
+  const prev = sub.payment_status || 'PENDING';
+  sub.payment_status = String(paymentStatus).toUpperCase();
+  await sub.save();
+
+  await logPlatformAudit({
+    actor,
+    action: 'SUBSCRIPTION_PAYMENT_UPDATE',
+    targetType: 'SUBSCRIPTION',
+    targetId: subscriptionId,
+    details: `Payment: ${prev} -> ${sub.payment_status}`,
   });
 
   return sub.toJSON();
@@ -778,11 +830,14 @@ export const renewSubscriptionService = async (subscriptionId, months, actor) =>
   return sub.toJSON();
 };
 
-export const updateSubscriptionStatusService = async (subscriptionId, status, actor) => {
+export const updateSubscriptionStatusService = async (subscriptionId, status, actor, paymentStatus = undefined) => {
   const sub = await Subscription.findOne({ subscription_id: subscriptionId });
   if (!sub) throw new ApiError(404, 'Subscription not found.');
   const prev = sub.status;
   sub.status = status;
+  if (paymentStatus) {
+    sub.payment_status = String(paymentStatus).toUpperCase();
+  }
   await sub.save();
 
   await logPlatformAudit({
@@ -790,7 +845,7 @@ export const updateSubscriptionStatusService = async (subscriptionId, status, ac
     action: 'SUBSCRIPTION_STATUS_UPDATE',
     targetType: 'SUBSCRIPTION',
     targetId: subscriptionId,
-    details: `${prev} -> ${status}`,
+    details: `${prev} -> ${status}${paymentStatus ? ` (payment: ${sub.payment_status})` : ''}`,
   });
 
   return sub.toJSON();

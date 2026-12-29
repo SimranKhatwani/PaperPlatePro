@@ -36,12 +36,29 @@ const createTenantSchema = {
     GSTIN: z.string().trim().max(15).optional(),
     PAN: z.string().trim().max(10).optional(),
     plan_id: z.string().trim().optional(),
+    payment_status: z.enum(['PAID', 'PENDING', 'UNPAID']).optional(),
   }),
 };
 const statusTenantSchema = { body: z.object({ status: z.enum(['ACTIVE', 'INACTIVE', 'SUSPENDED']) }) };
 const statusActiveSchema = { body: z.object({ status: z.enum(['ACTIVE', 'INACTIVE']) }) };
 const resetUserPasswordSchema = { body: z.object({ password: z.string().min(8, 'Password must be at least 8 characters').max(128) }) };
-const statusSubSchema = { body: z.object({ status: z.enum(['ACTIVE', 'PENDING', 'EXPIRED', 'CANCELLED']) }) };
+const statusSubSchema = {
+  body: z.object({
+    status: z.enum(['ACTIVE', 'PENDING', 'EXPIRED', 'CANCELLED']),
+    payment_status: z.enum(['PAID', 'PENDING', 'UNPAID']).optional(),
+  }),
+};
+const paymentSubSchema = {
+  body: z.object({
+    payment_status: z.enum(['PAID', 'PENDING', 'UNPAID']),
+  }),
+};
+const upgradeSubSchema = {
+  body: z.object({
+    plan_id: z.string().trim().min(1),
+    payment_status: z.enum(['PAID', 'PENDING', 'UNPAID']).optional(),
+  }),
+};
 const createPlanSchema = {
   body: z.object({
     plan_id: z.string().trim().optional(),
@@ -74,6 +91,7 @@ const createSubSchema = {
     start_date: z.string().optional(),
     end_date: z.string().optional(),
     status: z.enum(['ACTIVE', 'PENDING']).optional(),
+    payment_status: z.enum(['PAID', 'PENDING', 'UNPAID']).optional(),
   }),
 };
 const renewSubSchema = { body: z.object({ months: z.coerce.number().int().min(1).max(60) }) };
@@ -110,6 +128,8 @@ router.delete('/plans/:id', ctrl.deletePlatformPlan);
 router.get('/subscriptions', ctrl.listPlatformSubscriptions);
 router.post('/subscriptions', validateRequest(createSubSchema), ctrl.createPlatformSubscription);
 router.post('/subscriptions/:id/renew', validateRequest(renewSubSchema), ctrl.renewSubscription);
+router.post('/subscriptions/:id/upgrade', validateRequest(upgradeSubSchema), ctrl.upgradeSubscription);
+router.patch('/subscriptions/:id/payment', validateRequest(paymentSubSchema), ctrl.updateSubscriptionPaymentStatus);
 router.patch('/subscriptions/:id/status', validateRequest(statusSubSchema), ctrl.updateSubscriptionStatus);
 
 router.get('/audit-logs', ctrl.listPlatformAuditLogs);

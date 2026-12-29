@@ -47,6 +47,7 @@ const INITIAL_ONBOARD_FORM = {
   GSTIN: '',
   PAN: '',
   plan_id: '',
+  payment_status: 'PAID',
 };
 
 function StatusPill({ status }) {
@@ -125,6 +126,7 @@ export function TenantManagement() {
         GSTIN: onboardForm.GSTIN.trim().toUpperCase(),
         PAN: onboardForm.PAN.trim().toUpperCase(),
         plan_id: onboardForm.plan_id || undefined,
+        payment_status: onboardForm.plan_id ? onboardForm.payment_status : undefined,
       });
       toast('Tenant workspace created successfully.');
       setOnboardOpen(false);
@@ -703,20 +705,35 @@ export function TenantManagement() {
             </Field>
           </div>
 
-          <Field label="Assign Initial SaaS Plan (Optional)">
-            <select
-              className={selectClass}
-              value={onboardForm.plan_id}
-              onChange={(e) => setOnboardForm({ ...onboardForm, plan_id: e.target.value })}
-            >
-              <option value="">No plan initially</option>
-              {plans.map((p) => (
-                <option key={p.plan_id} value={p.plan_id}>
-                  {p.plan_name} — ₹{p.price} / {p.billing_cycle} (Up to {p.branch_limit} branches, {p.user_limit} users)
-                </option>
-              ))}
-            </select>
-          </Field>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Field label="Assign Initial SaaS Plan (Optional)">
+              <select
+                className={selectClass}
+                value={onboardForm.plan_id}
+                onChange={(e) => setOnboardForm({ ...onboardForm, plan_id: e.target.value })}
+              >
+                <option value="">No plan initially</option>
+                {plans.map((p) => (
+                  <option key={p.plan_id} value={p.plan_id}>
+                    {p.plan_name} — ₹{p.price} / {p.billing_cycle}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            {onboardForm.plan_id && (
+              <Field label="Initial Payment Status">
+                <select
+                  className={selectClass}
+                  value={onboardForm.payment_status}
+                  onChange={(e) => setOnboardForm({ ...onboardForm, payment_status: e.target.value })}
+                >
+                  <option value="PAID">Paid</option>
+                  <option value="PENDING">Pending</option>
+                  <option value="UNPAID">Unpaid</option>
+                </select>
+              </Field>
+            )}
+          </div>
 
           <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[#E6ECE9]">
             <Button variant="secondary" type="button" onClick={() => setOnboardOpen(false)}>

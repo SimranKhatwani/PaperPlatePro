@@ -113,7 +113,15 @@ export const renewSubscription = asyncHandler(async (req, res) =>
 );
 
 export const updateSubscriptionStatus = asyncHandler(async (req, res) =>
-  ApiResponse.ok(res, 'Subscription status updated.', await platform.updateSubscriptionStatusService(req.params.id, req.body.status, req.superAdmin))
+  ApiResponse.ok(res, 'Subscription status updated.', await platform.updateSubscriptionStatusService(req.params.id, req.body.status, req.superAdmin, req.body.payment_status))
+);
+
+export const updateSubscriptionPaymentStatus = asyncHandler(async (req, res) =>
+  ApiResponse.ok(res, 'Subscription payment status updated.', await platform.updateSubscriptionPaymentStatusService(req.params.id, req.body.payment_status, req.superAdmin))
+);
+
+export const upgradeSubscription = asyncHandler(async (req, res) =>
+  ApiResponse.ok(res, 'Subscription upgraded.', await platform.upgradeSubscriptionService(req.params.id, req.body, req.superAdmin))
 );
 
 export const listPlatformAuditLogs = asyncHandler(async (req, res) =>
