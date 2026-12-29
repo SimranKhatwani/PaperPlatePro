@@ -65,6 +65,9 @@ export const getRawMaterialById = asyncHandler(async (req, res) =>
 export const updateRawMaterial = asyncHandler(async (req, res) =>
   ApiResponse.ok(res, 'Raw material updated.', await master.updateRawMaterialService(req.tenantId, req.params.id, req.body, req.auth.user_id))
 );
+export const deleteRawMaterial = asyncHandler(async (req, res) =>
+  ApiResponse.ok(res, 'Raw material deleted.', await master.deleteRawMaterialService(req.tenantId, req.params.id, req.auth.user_id))
+);
 
 // Finished Goods & BOM
 export const createFinishedGood = asyncHandler(async (req, res) =>

@@ -37,6 +37,7 @@ router.post('/raw-materials', authorizePermission(PERMISSIONS.RAW_MATERIALS_CREA
 router.get('/raw-materials', authorizePermission(PERMISSIONS.RAW_MATERIALS_READ), ctrl.listRawMaterials);
 router.get('/raw-materials/:id', authorizePermission(PERMISSIONS.RAW_MATERIALS_READ), ctrl.getRawMaterialById);
 router.put('/raw-materials/:id', authorizePermission(PERMISSIONS.RAW_MATERIALS_UPDATE), validateRequest(v.updateRawMaterialSchema), ctrl.updateRawMaterial);
+router.delete('/raw-materials/:id', authorizePermission(PERMISSIONS.RAW_MATERIALS_DELETE), ctrl.deleteRawMaterial);
 
 // Finished Goods & Embedded BOM
 router.post('/finished-goods', authorizePermission(PERMISSIONS.FINISHED_GOODS_CREATE), validateRequest(v.createFinishedGoodSchema), ctrl.createFinishedGood);

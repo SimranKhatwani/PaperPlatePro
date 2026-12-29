@@ -3,7 +3,7 @@
  * Payment Terms, Status Filter, CSV Export, Edit & Delete), Suppliers, Raw Materials, and Finished Goods (+ BOM).
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Plus, RefreshCw, Search, Download, Pencil, Trash2, Users, Truck } from 'lucide-react';
+import { Plus, RefreshCw, Search, Download, Pencil, Trash2, Users, Truck, Layers } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { Button, Field, inputClass, Modal, PageHeader, sanitizePhone, SectionTabs, selectClass, StatusText } from '../ui/Primitives.jsx';
@@ -75,23 +75,55 @@ function SupplierStatusPill({ status }) {
   );
 }
 
+function suggestNextRmCode(materials) {
+  let maxNum = 0;
+  for (const m of materials) {
+    const match = String(m.item_code || '').match(/(\d+)$/);
+    if (match) {
+      const n = Number(match[1]);
+      if (Number.isFinite(n) && n > maxNum) maxNum = n;
+    }
+  }
+  return `RM-${String(Math.max(maxNum, materials.length) + 1).padStart(3, '0')}`;
+}
+
+const DEFAULT_RM_CATEGORIES = [
+  'Kraft Paper Reel',
+  'PE Laminated Paper',
+  'Silver Paper Roll',
+  'Duplex Board',
+  'Packaging Poly Bag',
+  'Corrugated Box',
+  'Printing Ink',
+  'Raw Materials',
+];
+
+const DEFAULT_RM_UNITS = ['KG', 'ROLL', 'SHEET', 'PACK', 'BOX', 'PCS', 'LTR'];
+
 export function MasterDataModule() {
   const { activeBranchId, can, toast, askConfirm } = useAuth();
   const [tab, setTab] = useState('customers');
   const [rows, setRows] = useState([]);
   const [rawMaterials, setRawMaterials] = useState([]);
+  const [locations, setLocations] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  // Customers & Suppliers search / status filter
+  // Customers, Suppliers & Raw Materials search / status filter
   const [custSearch, setCustSearch] = useState('');
   const [custStatusFilter, setCustStatusFilter] = useState('ALL');
   const [supSearch, setSupSearch] = useState('');
   const [supStatusFilter, setSupStatusFilter] = useState('ALL');
+  const [rmSearch, setRmSearch] = useState('');
+  const [rmStatusFilter, setRmStatusFilter] = useState('ALL');
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingCustomer, setEditingCustomer] = useState(null);
   const [editingSupplier, setEditingSupplier] = useState(null);
+  const [editingMaterial, setEditingMaterial] = useState(null);
+  const [rmCategories, setRmCategories] = useState(DEFAULT_RM_CATEGORIES);
+  const [catMode, setCatMode] = useState('none'); // 'none' | 'add' | 'edit'
+  const [catInput, setCatInput] = useState('');
   const [form, setForm] = useState({});
   const [bomModal, setBomModal] = useState(null);
   const [bomForm, setBomForm] = useState({ material_id: '', quantity_per_unit: '', unit: 'KG', wastage_percent: 0 });
@@ -107,12 +139,19 @@ export function MasterDataModule() {
     setLoading(true);
     setError('');
     try {
-      const [res, rmRes] = await Promise.all([
+      const [res, rmRes, locRes] = await Promise.all([
         api.get(endpointMap[tab], { params: { branch_id: activeBranchId || undefined, limit: 100 } }),
         tab === 'finishedGoods' ? api.get('/raw-materials', { params: { limit: 100 } }) : Promise.resolve(null),
+        tab === 'rawMaterials' ? api.get('/stock-locations', { params: { branch_id: activeBranchId || undefined, limit: 100 } }).catch(() => null) : Promise.resolve(null),
       ]);
-      setRows(extractItems(res));
+      const items = extractItems(res);
+      setRows(items);
+      if (tab === 'rawMaterials') {
+        const dbCats = items.map((m) => String(m.category || '').trim()).filter(Boolean);
+        setRmCategories((prev) => Array.from(new Set([...prev, ...dbCats])));
+      }
       if (rmRes) setRawMaterials(extractItems(rmRes));
+      if (locRes) setLocations(extractItems(locRes));
     } catch (err) {
       setError(err.message);
       setRows([]);
@@ -161,9 +200,27 @@ export function MasterDataModule() {
     });
   }, [tab, rows, supSearch, supStatusFilter]);
 
+  const filteredRawMaterials = useMemo(() => {
+    if (tab !== 'rawMaterials') return [];
+    const q = rmSearch.trim().toLowerCase();
+    return rows.filter((m) => {
+      if (rmStatusFilter !== 'ALL' && String(m.status || 'ACTIVE').toUpperCase() !== rmStatusFilter) return false;
+      if (!q) return true;
+      return (
+        String(m.item_code || m.material_id || '').toLowerCase().includes(q) ||
+        String(m.material_name || '').toLowerCase().includes(q) ||
+        String(m.description || '').toLowerCase().includes(q) ||
+        String(m.category || '').toLowerCase().includes(q) ||
+        String(m.default_location || '').toLowerCase().includes(q) ||
+        String(m.HSN || '').toLowerCase().includes(q)
+      );
+    });
+  }, [tab, rows, rmSearch, rmStatusFilter]);
+
   const openCreate = () => {
     setEditingCustomer(null);
     setEditingSupplier(null);
+    setEditingMaterial(null);
     if (tab === 'customers') {
       setForm({
         customer_code: suggestNextCode(rows),
@@ -199,7 +256,23 @@ export function MasterDataModule() {
         status: 'ACTIVE',
       });
     }
-    if (tab === 'rawMaterials') setForm({ material_name: '', category: '', unit: 'KG', HSN: '', GST_rate: 12, reorder_level: 0 });
+    if (tab === 'rawMaterials') {
+      setCatMode('none');
+      setCatInput('');
+      setForm({
+        item_code: suggestNextRmCode(rows),
+        material_name: '',
+        description: '',
+        category: rmCategories[0] || DEFAULT_RM_CATEGORIES[0],
+        unit: 'KG',
+        default_location: '',
+        HSN: '',
+        GST_rate: 12,
+        reorder_level: 0,
+        price_per_unit: 0,
+        status: 'ACTIVE',
+      });
+    }
     if (tab === 'finishedGoods') setForm({ product_name: '', category: '', unit: 'PACK', size: '', HSN: '', GST_rate: 12 });
     setModalOpen(true);
   };
@@ -244,6 +317,79 @@ export function MasterDataModule() {
       status: s.status || 'ACTIVE',
     });
     setModalOpen(true);
+  };
+
+  const openEditMaterial = (m, idx = 0) => {
+    setEditingCustomer(null);
+    setEditingSupplier(null);
+    setEditingMaterial(m);
+    setCatMode('none');
+    setCatInput('');
+    if (m.category && !rmCategories.includes(m.category)) {
+      setRmCategories((prev) => [...prev, m.category]);
+    }
+    setForm({
+      item_code: m.item_code || `RM-${String(idx + 1).padStart(3, '0')}`,
+      material_name: m.material_name || '',
+      description: m.description || '',
+      category: m.category || '',
+      unit: m.unit || 'KG',
+      default_location: m.default_location || '',
+      HSN: m.HSN || '',
+      GST_rate: m.GST_rate ?? 12,
+      reorder_level: m.reorder_level ?? 0,
+      price_per_unit: m.price_per_unit ?? 0,
+      status: m.status || 'ACTIVE',
+    });
+    setModalOpen(true);
+  };
+
+  const handleDeleteMaterial = async (m) => {
+    const ok = await askConfirm({
+      title: 'Delete Raw Material?',
+      message: `Permanently delete "${m.material_name}" (${m.item_code || m.material_id})?`,
+      confirmLabel: 'Delete',
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await api.delete(`/raw-materials/${m.material_id}`);
+      toast('Raw material deleted.');
+      load();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  };
+
+  const exportMaterialsCsv = () => {
+    const headers = ['Item Code', 'Material Name', 'Description', 'Category', 'UOM', 'Location', 'Reorder Level', 'Stock', 'Price/Unit', 'HSN', 'GST %', 'Status'];
+    const escape = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const csvRows = [
+      headers.join(','),
+      ...filteredRawMaterials.map((m) =>
+        [
+          m.item_code || m.material_id,
+          m.material_name,
+          m.description || '',
+          m.category,
+          m.unit,
+          m.default_location || '',
+          m.reorder_level ?? 0,
+          m.current_stock ?? 0,
+          m.price_per_unit ?? 0,
+          m.HSN || '',
+          m.GST_rate ?? 0,
+          m.status || 'ACTIVE',
+        ].map(escape).join(',')
+      ),
+    ];
+    const blob = new Blob([csvRows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'raw_materials.csv';
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const handleSave = async (e) => {
@@ -306,6 +452,27 @@ export function MasterDataModule() {
           await api.post('/suppliers', payload);
           toast('Supplier created successfully.');
         }
+      } else if (tab === 'rawMaterials') {
+        const payload = {
+          item_code: String(form.item_code || '').trim().toUpperCase(),
+          material_name: String(form.material_name || '').trim(),
+          description: String(form.description || '').trim(),
+          category: String(form.category || '').trim(),
+          unit: String(form.unit || 'KG').trim().toUpperCase(),
+          default_location: String(form.default_location || '').trim(),
+          HSN: String(form.HSN || '').trim(),
+          GST_rate: Number(form.GST_rate ?? 0),
+          reorder_level: Number(form.reorder_level ?? 0),
+          price_per_unit: Number(form.price_per_unit ?? 0),
+          status: form.status || 'ACTIVE',
+        };
+        if (editingMaterial) {
+          await api.put(`/raw-materials/${editingMaterial.material_id}`, payload);
+          toast('Raw material updated successfully.');
+        } else {
+          await api.post('/raw-materials', payload);
+          toast('Raw material created successfully.');
+        }
       } else {
         await api.post(endpointMap[tab], form);
         toast('Record created successfully.');
@@ -313,6 +480,7 @@ export function MasterDataModule() {
       setModalOpen(false);
       setEditingCustomer(null);
       setEditingSupplier(null);
+      setEditingMaterial(null);
       load();
     } catch (err) {
       toast(err.message, 'error');
@@ -487,7 +655,7 @@ export function MasterDataModule() {
             </Button>
             {canCreate && (
               <Button variant="accent" size="sm" onClick={openCreate}>
-                <Plus className="w-4 h-4" /> {tab === 'customers' ? 'Add Customer' : tab === 'suppliers' ? 'Add Supplier' : 'Add New'}
+                <Plus className="w-4 h-4" /> {tab === 'customers' ? 'Add Customer' : tab === 'suppliers' ? 'Add Supplier' : tab === 'rawMaterials' ? 'Add Raw Material' : 'Add New'}
               </Button>
             )}
           </div>
@@ -752,6 +920,138 @@ export function MasterDataModule() {
             </div>
           </div>
         </div>
+      ) : tab === 'rawMaterials' ? (
+        <div className="space-y-4">
+          <div className="bg-white rounded-xl border border-[#DCE5E1] p-3.5 shadow-[0_1px_3px_rgba(15,30,54,0.03)] flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+            <div className="relative flex-1 max-w-md">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={rmSearch}
+                onChange={(e) => setRmSearch(e.target.value)}
+                placeholder="Search Raw Materials..."
+                className={`${inputClass} pl-10 py-2`}
+              />
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <select
+                value={rmStatusFilter}
+                onChange={(e) => setRmStatusFilter(e.target.value)}
+                className={`${selectClass} w-40 py-2`}
+              >
+                <option value="ALL">All Statuses</option>
+                <option value="ACTIVE">Active</option>
+                <option value="INACTIVE">Inactive</option>
+              </select>
+              <Button variant="secondary" size="sm" onClick={exportMaterialsCsv}>
+                <Download className="w-3.5 h-3.5" /> Export CSV
+              </Button>
+            </div>
+          </div>
+
+          {error && (
+            <div className="bg-red-50 border border-red-200 rounded-xl p-4 text-[14px] text-red-700">{error}</div>
+          )}
+
+          <div className="bg-white rounded-xl border border-[#DCE5E1] shadow-[0_1px_3px_rgba(15,30,54,0.03)] overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-[#F5F9F7] border-b border-[#DCE5E1] text-slate-500">
+                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider">Item Code</th>
+                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider">Material Name</th>
+                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider">Description</th>
+                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider">Category</th>
+                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider">UOM</th>
+                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider">Location</th>
+                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider text-right">Reorder</th>
+                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider text-right">Stock</th>
+                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider text-right">Price / Unit</th>
+                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider">Status</th>
+                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#EDF2F0]">
+                  {filteredRawMaterials.length === 0 ? (
+                    <tr>
+                      <td colSpan={11} className="px-5 py-12 text-center">
+                        <Layers className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+                        <p className="text-[14.5px] font-semibold text-[#0F1E36]">
+                          {loading ? 'Loading raw materials...' : 'No raw materials found'}
+                        </p>
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredRawMaterials.map((m, idx) => {
+                      const inactive = String(m.status || 'ACTIVE').toUpperCase() === 'INACTIVE';
+                      return (
+                        <tr key={m.material_id} className={`hover:bg-[#F7FAF8] transition-colors ${inactive ? 'opacity-65' : ''}`}>
+                          <td className="px-4 py-3.5 font-mono text-[13px] font-bold text-[#174236] whitespace-nowrap">
+                            {m.item_code || `RM-${String(idx + 1).padStart(3, '0')}`}
+                          </td>
+                          <td className="px-4 py-3.5 text-[14px] font-bold text-[#0F1E36] whitespace-nowrap">
+                            {m.material_name}
+                          </td>
+                          <td className="px-4 py-3.5 text-[13px] text-slate-600 max-w-[180px] truncate">
+                            {m.description || '—'}
+                          </td>
+                          <td className="px-4 py-3.5 text-[13.5px] text-slate-700 whitespace-nowrap">
+                            {m.category}
+                          </td>
+                          <td className="px-4 py-3.5 text-[13px] font-semibold text-slate-600 whitespace-nowrap">
+                            {m.unit}
+                          </td>
+                          <td className="px-4 py-3.5 text-[13px] text-slate-600 whitespace-nowrap">
+                            {m.default_location || '—'}
+                          </td>
+                          <td className="px-4 py-3.5 text-[13.5px] text-slate-700 text-right tabular-nums whitespace-nowrap">
+                            {m.reorder_level ?? 0}
+                          </td>
+                          <td className="px-4 py-3.5 text-[13.5px] font-bold text-[#0F1E36] text-right tabular-nums whitespace-nowrap">
+                            {m.current_stock ?? 0}
+                          </td>
+                          <td className="px-4 py-3.5 text-[13.5px] font-bold text-[#17523F] text-right tabular-nums whitespace-nowrap">
+                            {formatINR(m.price_per_unit || 0)}
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <SupplierStatusPill status={m.status || 'ACTIVE'} />
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <div className="flex items-center justify-end gap-1">
+                              {can('raw_materials:update') && (
+                                <button
+                                  type="button"
+                                  onClick={() => openEditMaterial(m, idx)}
+                                  title="Edit raw material"
+                                  className="p-1.5 rounded-lg text-slate-500 hover:text-[#174236] hover:bg-[#EAF4EF] transition-colors cursor-pointer"
+                                >
+                                  <Pencil className="w-4 h-4" />
+                                </button>
+                              )}
+                              {can('raw_materials:delete') && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteMaterial(m)}
+                                  title="Delete raw material"
+                                  className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <div className="px-5 py-3 border-t border-[#E6ECE9] bg-[#F8FBFA] text-[13px] text-slate-500 font-medium">
+              Showing <strong className="text-[#0F1E36]">{filteredRawMaterials.length}</strong> record{filteredRawMaterials.length === 1 ? '' : 's'}
+            </div>
+          </div>
+        </div>
       ) : (
         <LiveTable columns={columnsMap[tab]} rows={rows} loading={loading} error={error} onRefresh={load} />
       )}
@@ -759,16 +1059,18 @@ export function MasterDataModule() {
       {/* Add / Edit Record Modal */}
       <Modal
         open={modalOpen}
-        onClose={() => { setModalOpen(false); setEditingCustomer(null); setEditingSupplier(null); }}
+        onClose={() => { setModalOpen(false); setEditingCustomer(null); setEditingSupplier(null); setEditingMaterial(null); }}
         title={
           tab === 'customers'
             ? (editingCustomer ? `Edit Customer — ${editingCustomer.customer_name}` : 'Add New Customers Record')
             : tab === 'suppliers'
               ? (editingSupplier ? `Edit Supplier — ${editingSupplier.supplier_name}` : 'Add New Suppliers Record')
-              : `Create ${tab}`
+              : tab === 'rawMaterials'
+                ? (editingMaterial ? `Edit Raw Material — ${editingMaterial.material_name}` : 'Add New Raw Materials Record')
+                : `Create ${tab}`
         }
-        subtitle={tab === 'customers' || tab === 'suppliers' ? 'PaperFlow ERP Master Data Entry' : undefined}
-        width={tab === 'customers' || tab === 'suppliers' ? 'max-w-2xl' : 'max-w-lg'}
+        subtitle={tab === 'customers' || tab === 'suppliers' || tab === 'rawMaterials' ? 'PaperFlow ERP Master Data Entry' : undefined}
+        width={tab === 'customers' || tab === 'suppliers' || tab === 'rawMaterials' ? 'max-w-2xl' : 'max-w-lg'}
       >
         <form onSubmit={handleSave} className="space-y-4">
           {tab === 'customers' && (
@@ -1065,12 +1367,224 @@ export function MasterDataModule() {
           )}
           {tab === 'rawMaterials' && (
             <>
-              <Field label="Material Name" required><input className={inputClass} required value={form.material_name || ''} onChange={(e) => setForm({ ...form, material_name: e.target.value })} /></Field>
-              <Field label="Category" required><input className={inputClass} required value={form.category || ''} onChange={(e) => setForm({ ...form, category: e.target.value })} /></Field>
-              <Field label="Unit" required><input className={inputClass} required value={form.unit || ''} onChange={(e) => setForm({ ...form, unit: e.target.value })} /></Field>
-              <Field label="HSN"><input className={inputClass} value={form.HSN || ''} onChange={(e) => setForm({ ...form, HSN: e.target.value })} /></Field>
-              <Field label="GST Rate %"><input type="number" step="0.01" className={inputClass} value={form.GST_rate ?? 12} onChange={(e) => setForm({ ...form, GST_rate: Number(e.target.value) })} /></Field>
-              <Field label="Reorder Level"><input type="number" step="0.01" className={inputClass} value={form.reorder_level ?? 0} onChange={(e) => setForm({ ...form, reorder_level: Number(e.target.value) })} /></Field>
+              <Field label="Item Code (Auto-Suggested)">
+                <input
+                  className={`${inputClass} font-mono font-bold`}
+                  placeholder="RM-001"
+                  value={form.item_code || ''}
+                  onChange={(e) => setForm({ ...form, item_code: e.target.value.toUpperCase() })}
+                />
+              </Field>
+
+              <Field label="Raw Material Name / Base Label" required>
+                <input
+                  className={inputClass}
+                  required
+                  placeholder="e.g. 180 GSM Kraft Paper Roll, PE Coated Sheet"
+                  value={form.material_name || ''}
+                  onChange={(e) => setForm({ ...form, material_name: e.target.value })}
+                />
+              </Field>
+
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <label className="text-[13.5px] font-semibold text-slate-700">
+                    Category <span className="text-red-600">*</span>
+                  </label>
+                  <div className="flex items-center gap-2.5 text-[12.5px] font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => { setCatMode('add'); setCatInput(''); }}
+                      className="inline-flex items-center gap-1 text-[#1E5345] hover:text-[#174236] cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Add New
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!form.category}
+                      onClick={() => { setCatMode('edit'); setCatInput(form.category || ''); }}
+                      className="inline-flex items-center gap-1 text-slate-600 hover:text-[#0F1E36] cursor-pointer disabled:opacity-40"
+                    >
+                      <Pencil className="w-3.5 h-3.5" /> Edit
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!form.category}
+                      onClick={() => {
+                        const target = form.category;
+                        if (!target) return;
+                        const remaining = rmCategories.filter((c) => c !== target);
+                        setRmCategories(remaining);
+                        setForm({ ...form, category: remaining[0] || '' });
+                        setCatMode('none');
+                        toast(`Removed category "${target}".`, 'info');
+                      }}
+                      className="inline-flex items-center gap-1 text-red-600 hover:text-red-700 cursor-pointer disabled:opacity-40"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Delete
+                    </button>
+                  </div>
+                </div>
+
+                <select
+                  className={selectClass}
+                  required
+                  value={form.category || ''}
+                  onChange={(e) => setForm({ ...form, category: e.target.value })}
+                >
+                  {rmCategories.length === 0 ? (
+                    <option value="">No categories — click + Add New</option>
+                  ) : (
+                    rmCategories.map((cat) => (
+                      <option key={cat} value={cat}>{cat}</option>
+                    ))
+                  )}
+                </select>
+
+                {catMode !== 'none' && (
+                  <div className="mt-2 flex items-center gap-2 bg-[#F2F8F5] border border-[#CBE2D7] rounded-lg p-2">
+                    <input
+                      type="text"
+                      autoFocus
+                      placeholder={catMode === 'add' ? 'New category name...' : 'Rename category...'}
+                      value={catInput}
+                      onChange={(e) => setCatInput(e.target.value)}
+                      className={`${inputClass} py-1.5 text-[13.5px] flex-1`}
+                    />
+                    <Button
+                      type="button"
+                      variant="accent"
+                      size="sm"
+                      onClick={() => {
+                        const clean = catInput.trim();
+                        if (!clean) return;
+                        if (catMode === 'add') {
+                          setRmCategories((prev) => (prev.includes(clean) ? prev : [...prev, clean]));
+                          setForm({ ...form, category: clean });
+                        } else {
+                          const old = form.category;
+                          setRmCategories((prev) =>
+                            Array.from(new Set(prev.map((c) => (c === old ? clean : c))))
+                          );
+                          setForm({ ...form, category: clean });
+                        }
+                        setCatMode('none');
+                        setCatInput('');
+                      }}
+                    >
+                      Save
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => { setCatMode('none'); setCatInput(''); }}
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <Field label="Unit of Measure (UOM)" required>
+                  <select
+                    className={selectClass}
+                    required
+                    value={form.unit || 'KG'}
+                    onChange={(e) => setForm({ ...form, unit: e.target.value })}
+                  >
+                    {DEFAULT_RM_UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
+                  </select>
+                </Field>
+                <Field label="Default Storage Location">
+                  <input
+                    list="pf-rm-locations"
+                    className={inputClass}
+                    placeholder="-- Select or type location --"
+                    value={form.default_location || ''}
+                    onChange={(e) => setForm({ ...form, default_location: e.target.value })}
+                  />
+                  <datalist id="pf-rm-locations">
+                    {locations.map((loc) => <option key={loc.location_id} value={loc.location_name} />)}
+                  </datalist>
+                </Field>
+              </div>
+
+              <Field label="Material Description">
+                <input
+                  className={inputClass}
+                  placeholder="GSM, thickness, grade, coating specs..."
+                  value={form.description || ''}
+                  onChange={(e) => setForm({ ...form, description: e.target.value })}
+                />
+              </Field>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
+                <Field label="Price / Unit (₹)">
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    className={inputClass}
+                    value={form.price_per_unit ?? 0}
+                    onChange={(e) => setForm({ ...form, price_per_unit: e.target.value })}
+                  />
+                </Field>
+                <Field label="Reorder Level">
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    className={inputClass}
+                    value={form.reorder_level ?? 0}
+                    onChange={(e) => setForm({ ...form, reorder_level: e.target.value })}
+                  />
+                </Field>
+                <Field label="HSN Code">
+                  <input
+                    className={`${inputClass} font-mono`}
+                    placeholder="4804"
+                    value={form.HSN || ''}
+                    onChange={(e) => setForm({ ...form, HSN: e.target.value })}
+                  />
+                </Field>
+                <Field label="GST Rate %">
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step="0.01"
+                    className={inputClass}
+                    value={form.GST_rate ?? 12}
+                    onChange={(e) => setForm({ ...form, GST_rate: e.target.value })}
+                  />
+                </Field>
+              </div>
+
+              <div className="flex items-center justify-between pt-3 border-t border-[#E6ECE9]">
+                <div>
+                  <p className="text-[13px] font-bold uppercase tracking-wide text-[#0F1E36]">Record Activation Status</p>
+                  <p className="text-[12.5px] text-slate-500">
+                    {form.status === 'INACTIVE' ? 'Inactive (Record is disabled)' : 'Active (Record is enabled)'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={form.status !== 'INACTIVE'}
+                  onClick={() => setForm({ ...form, status: form.status === 'INACTIVE' ? 'ACTIVE' : 'INACTIVE' })}
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                    form.status !== 'INACTIVE' ? 'bg-[#1E5345]' : 'bg-slate-300'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4.5 w-4.5 transform rounded-full bg-white shadow-xs transition-transform ${
+                      form.status !== 'INACTIVE' ? 'translate-x-[22px]' : 'translate-x-[3px]'
+                    }`}
+                  />
+                </button>
+              </div>
             </>
           )}
           {tab === 'finishedGoods' && (

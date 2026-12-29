@@ -355,19 +355,43 @@ export const deleteSupplierService = async (tenantId, supplierId, actorUserId) =
 };
 
 // ---------------- Raw Materials ----------------
+const generateNextMaterialCode = async (tenantId) => {
+  const existing = await RawMaterial.find({ tenant_id: tenantId })
+    .select('item_code -_id')
+    .lean();
+  let maxNum = 0;
+  for (const row of existing) {
+    const match = String(row.item_code || '').match(/(\d+)$/);
+    if (match) {
+      const n = Number(match[1]);
+      if (Number.isFinite(n) && n > maxNum) maxNum = n;
+    }
+  }
+  return `RM-${String(maxNum + 1).padStart(3, '0')}`;
+};
+
 export const createRawMaterialService = async (tenantId, payload, actorUserId) => {
   const existing = await RawMaterial.findOne({ tenant_id: tenantId, material_name: payload.material_name.trim() }).lean();
   if (existing) throw new ApiError(409, 'A raw material with this name already exists.');
 
+  const code = payload.item_code?.trim()
+    ? payload.item_code.trim().toUpperCase()
+    : await generateNextMaterialCode(tenantId);
+
   const material = await RawMaterial.create({
     material_id: generateId('RM'),
+    item_code: code,
     tenant_id: tenantId,
     material_name: payload.material_name.trim(),
+    description: payload.description ? payload.description.trim() : '',
     category: payload.category.trim(),
     unit: payload.unit.trim().toUpperCase(),
+    default_location: payload.default_location ? payload.default_location.trim() : '',
     HSN: payload.HSN ? payload.HSN.trim() : '',
     GST_rate: String(payload.GST_rate ?? 0),
     reorder_level: String(payload.reorder_level ?? 0),
+    price_per_unit: payload.price_per_unit !== undefined ? Number(payload.price_per_unit) : 0,
+    status: payload.status || 'ACTIVE',
   });
   await logAudit({ tenantId, userId: actorUserId, action: 'CREATE', module: 'RAW_MATERIAL', recordId: material.material_id });
   return { ...material.toJSON(), current_stock: 0, is_low_stock: toNumber(material.reorder_level) > 0 };
@@ -376,10 +400,11 @@ export const createRawMaterialService = async (tenantId, payload, actorUserId) =
 export const listRawMaterialsService = async (tenantId, query = {}) => {
   const { page, limit, skip, sort } = parsePagination(query);
   const filter = { tenant_id: tenantId };
+  if (query.status) filter.status = String(query.status).toUpperCase();
   if (query.category) filter.category = new RegExp(escapeRegex(query.category.trim()), 'i');
   if (query.search) {
     const rx = new RegExp(escapeRegex(query.search.trim()), 'i');
-    filter.$or = [{ material_name: rx }, { HSN: rx }, { category: rx }];
+    filter.$or = [{ item_code: rx }, { material_name: rx }, { description: rx }, { HSN: rx }, { category: rx }];
   }
 
   const [items, total, stockMap] = await Promise.all([
@@ -413,18 +438,32 @@ export const updateRawMaterialService = async (tenantId, materialId, payload, ac
   const material = await RawMaterial.findOne({ tenant_id: tenantId, material_id: materialId });
   if (!material) throw new ApiError(404, 'Raw material not found.');
 
+  if (payload.item_code !== undefined) material.item_code = String(payload.item_code).trim().toUpperCase();
   if (payload.material_name !== undefined) material.material_name = payload.material_name.trim();
+  if (payload.description !== undefined) material.description = String(payload.description).trim();
   if (payload.category !== undefined) material.category = payload.category.trim();
   if (payload.unit !== undefined) material.unit = payload.unit.trim().toUpperCase();
+  if (payload.default_location !== undefined) material.default_location = String(payload.default_location).trim();
   if (payload.HSN !== undefined) material.HSN = payload.HSN.trim();
   if (payload.GST_rate !== undefined) material.GST_rate = String(payload.GST_rate);
   if (payload.reorder_level !== undefined) material.reorder_level = String(payload.reorder_level);
-
+  if (payload.price_per_unit !== undefined) material.price_per_unit = Number(payload.price_per_unit);
+  if (payload.status !== undefined) material.status = String(payload.status).toUpperCase();
   await material.save();
   await logAudit({ tenantId, userId: actorUserId, action: 'UPDATE', module: 'RAW_MATERIAL', recordId: materialId });
-  const currentStock = await getStockBalance({ tenantId, itemType: 'RAW_MATERIAL', itemId: materialId });
-  const json = material.toJSON();
-  return { ...json, current_stock: currentStock, is_low_stock: currentStock <= json.reorder_level };
+  return material.toJSON();
+};
+
+export const deleteRawMaterialService = async (tenantId, materialId, actorUserId) => {
+  const material = await RawMaterial.findOne({ tenant_id: tenantId, material_id: materialId });
+  if (!material) throw new ApiError(404, 'Raw material not found.');
+  const stock = await getStockBalance({ tenantId, itemType: 'RAW_MATERIAL', itemId: materialId });
+  if (stock > 0) {
+    throw new ApiError(409, 'Cannot delete raw material with remaining stock. Set status to INACTIVE instead.');
+  }
+  await RawMaterial.deleteOne({ tenant_id: tenantId, material_id: materialId });
+  await logAudit({ tenantId, userId: actorUserId, action: 'DELETE', module: 'RAW_MATERIAL', recordId: materialId });
+  return { material_id: materialId, deleted: true };
 };
 
 // ---------------- Finished Goods & Embedded BOM ----------------

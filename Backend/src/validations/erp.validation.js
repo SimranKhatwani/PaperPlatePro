@@ -61,12 +61,17 @@ export const updateSupplierSchema = {
 // Raw Materials
 export const createRawMaterialSchema = {
   body: z.object({
+    item_code: z.string().trim().max(30).optional(),
     material_name: z.string().trim().min(2).max(160),
+    description: z.string().trim().max(300).optional(),
     category: z.string().trim().min(1).max(80),
     unit: z.string().trim().min(1).max(20),
+    default_location: z.string().trim().max(120).optional(),
     HSN: z.string().trim().max(20).optional(),
     GST_rate: nonNegNum.max(100).optional(),
     reorder_level: nonNegNum.optional(),
+    price_per_unit: nonNegNum.optional(),
+    status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
   }),
 };
 
