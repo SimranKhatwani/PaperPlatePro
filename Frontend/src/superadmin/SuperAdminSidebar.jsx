@@ -43,9 +43,8 @@ export const SA_NAV_ITEMS = SA_NAV_GROUPS.flatMap((g) => g.items);
 export function SuperAdminSidebar({ activePage, onNavigate, onLogout, mobileOpen, onClose }) {
   return (
     <aside
-      className={`fixed top-0 left-0 z-40 h-screen w-[278px] bg-white border-r border-[#DCE5E1] text-[#0F1E36] flex flex-col shrink-0 shadow-[1px_0_12px_rgba(15,30,54,0.03)] transition-transform duration-200 ${
-        mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
-      }`}
+      className={`fixed top-0 left-0 z-40 h-screen w-[278px] bg-white border-r border-[#DCE5E1] text-[#0F1E36] flex flex-col shrink-0 shadow-[1px_0_12px_rgba(15,30,54,0.03)] transition-transform duration-200 ${mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
+        }`}
     >
       {/* Brand Header */}
       <div className="h-[68px] px-4 flex items-center justify-between border-b border-[#E6ECE9] shrink-0">
@@ -92,16 +91,14 @@ export function SuperAdminSidebar({ activePage, onNavigate, onLogout, mobileOpen
                     key={item.id}
                     type="button"
                     onClick={() => { onNavigate(item.id); onClose?.(); }}
-                    className={`group w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-left transition-all duration-150 cursor-pointer ${
-                      active
-                        ? 'bg-gradient-to-r from-[#174236] via-[#21594A] to-[#2F6F5E] text-white shadow-[0_6px_14px_-6px_rgba(23,66,54,0.5)]'
-                        : 'text-[#334155] hover:bg-[#EFF5F2] hover:text-[#174236]'
-                    }`}
+                    className={`group w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-left transition-all duration-150 cursor-pointer ${active
+                      ? 'bg-gradient-to-r from-[#174236] via-[#21594A] to-[#2F6F5E] text-white shadow-[0_6px_14px_-6px_rgba(23,66,54,0.5)]'
+                      : 'text-[#334155] hover:bg-[#EFF5F2] hover:text-[#174236]'
+                      }`}
                   >
                     <Icon
-                      className={`w-[20px] h-[20px] shrink-0 transition-colors ${
-                        active ? 'text-[#AEE6D2]' : 'text-slate-400 group-hover:text-[#2F6F5E]'
-                      }`}
+                      className={`w-[20px] h-[20px] shrink-0 transition-colors ${active ? 'text-[#AEE6D2]' : 'text-slate-400 group-hover:text-[#2F6F5E]'
+                        }`}
                     />
                     <span className={`text-[15.5px] truncate ${active ? 'font-bold' : 'font-medium'}`}>
                       {item.label}
@@ -119,7 +116,7 @@ export function SuperAdminSidebar({ activePage, onNavigate, onLogout, mobileOpen
         <button
           type="button"
           onClick={onLogout}
-          className="w-full inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-lg text-[14px] font-semibold text-red-600 hover:text-red-700 bg-white hover:bg-red-50 border border-red-200/80 hover:border-red-300 transition-colors cursor-pointer"
+          className="w-full inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-lg text-[14px] font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 hover:border-red-300 transition-colors cursor-pointer"
         >
           <LogOut className="w-4 h-4 shrink-0" />
           <span>Logout</span>

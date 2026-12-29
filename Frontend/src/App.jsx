@@ -212,9 +212,8 @@ function ErpShell() {
 
       {/* Sidebar — fixed to full viewport height on desktop so it never leaves blank space when scrolling */}
       <aside
-        className={`fixed top-0 left-0 z-40 h-screen bg-white border-r border-[#DCE5E1] flex flex-col shrink-0 transition-all duration-200 shadow-[1px_0_12px_rgba(15,30,54,0.03)] ${
-          collapsed ? 'lg:w-[80px]' : 'lg:w-[278px]'
-        } ${mobileOpen ? 'translate-x-0 w-[280px]' : '-translate-x-full lg:translate-x-0'}`}
+        className={`fixed top-0 left-0 z-40 h-screen bg-white border-r border-[#DCE5E1] flex flex-col shrink-0 transition-all duration-200 shadow-[1px_0_12px_rgba(15,30,54,0.03)] ${collapsed ? 'lg:w-[80px]' : 'lg:w-[278px]'
+          } ${mobileOpen ? 'translate-x-0 w-[280px]' : '-translate-x-full lg:translate-x-0'}`}
       >
         {/* Brand */}
         <div className="h-[64px] border-b border-[#E6ECE9] flex items-center justify-between px-4 shrink-0">
@@ -264,18 +263,15 @@ function ErpShell() {
                       type="button"
                       onClick={() => navigate(item.id)}
                       title={!expanded ? item.label : undefined}
-                      className={`group w-full flex items-center rounded-xl transition-all duration-150 cursor-pointer ${
-                        !expanded ? 'justify-center p-2.5' : 'gap-3 px-3.5 py-2 text-left'
-                      } ${
-                        isActive
+                      className={`group w-full flex items-center rounded-xl transition-all duration-150 cursor-pointer ${!expanded ? 'justify-center p-2.5' : 'gap-3 px-3.5 py-2 text-left'
+                        } ${isActive
                           ? 'bg-gradient-to-r from-[#174236] via-[#21594A] to-[#2F6F5E] text-white shadow-[0_6px_14px_-6px_rgba(23,66,54,0.5)]'
                           : 'text-[#334155] hover:bg-[#EFF5F2] hover:text-[#174236]'
-                      }`}
+                        }`}
                     >
                       <Icon
-                        className={`w-[20px] h-[20px] shrink-0 transition-colors ${
-                          isActive ? 'text-[#AEE6D2]' : 'text-slate-400 group-hover:text-[#2F6F5E]'
-                        }`}
+                        className={`w-[20px] h-[20px] shrink-0 transition-colors ${isActive ? 'text-[#AEE6D2]' : 'text-slate-400 group-hover:text-[#2F6F5E]'
+                          }`}
                       />
                       {expanded && (
                         <span className={`text-[15.5px] leading-snug truncate ${isActive ? 'font-bold' : 'font-medium'}`}>
@@ -297,9 +293,8 @@ function ErpShell() {
               type="button"
               onClick={logout}
               title={!expanded ? 'Logout' : undefined}
-              className={`inline-flex items-center justify-center gap-2 rounded-lg text-[13.5px] font-semibold text-red-600 hover:text-red-700 bg-white hover:bg-red-50 border border-red-200/80 hover:border-red-300 transition-colors cursor-pointer ${
-                !expanded ? 'p-2.5 w-full' : 'px-3.5 py-2 flex-1'
-              }`}
+              className={`inline-flex items-center justify-center gap-2 rounded-lg text-[13.5px] font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 hover:border-red-300 transition-colors cursor-pointer ${!expanded ? 'p-2.5 w-full' : 'px-3.5 py-2 flex-1'
+                }`}
             >
               <LogOut className="w-4 h-4 shrink-0" />
               {expanded && <span>Logout</span>}
@@ -373,7 +368,7 @@ function ErpShell() {
             <button
               type="button"
               onClick={logout}
-              className="inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-slate-600 hover:text-red-700 bg-white hover:bg-red-50 border border-[#DCE5E1] hover:border-red-200 px-3.5 py-2 rounded-lg transition-colors cursor-pointer shrink-0"
+              className="inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 hover:border-red-300 px-3.5 py-2 rounded-lg transition-colors cursor-pointer shrink-0"
             >
               <LogOut className="w-4 h-4 shrink-0" />
               <span className="hidden sm:inline">Logout</span>

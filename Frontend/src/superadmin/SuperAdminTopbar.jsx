@@ -52,7 +52,7 @@ export function SuperAdminTopbar({ title, groupLabel, onOpenMenu, onLogout }) {
         <button
           type="button"
           onClick={onLogout}
-          className="inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-slate-600 hover:text-red-700 bg-white hover:bg-red-50 border border-[#DCE5E1] hover:border-red-200 px-3.5 py-2 rounded-lg transition-colors cursor-pointer shrink-0"
+          className="inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 hover:border-red-300 px-3.5 py-2 rounded-lg transition-colors cursor-pointer shrink-0"
         >
           <LogOut className="w-4 h-4 shrink-0" />
           <span className="hidden sm:inline">Logout</span>
