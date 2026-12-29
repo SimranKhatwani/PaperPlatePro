@@ -40,6 +40,7 @@ const createTenantSchema = {
 };
 const statusTenantSchema = { body: z.object({ status: z.enum(['ACTIVE', 'INACTIVE', 'SUSPENDED']) }) };
 const statusActiveSchema = { body: z.object({ status: z.enum(['ACTIVE', 'INACTIVE']) }) };
+const resetUserPasswordSchema = { body: z.object({ password: z.string().min(8, 'Password must be at least 8 characters').max(128) }) };
 const statusSubSchema = { body: z.object({ status: z.enum(['ACTIVE', 'PENDING', 'EXPIRED', 'CANCELLED']) }) };
 const createPlanSchema = {
   body: z.object({
@@ -89,6 +90,9 @@ router.patch('/tenants/:id/status', validateRequest(statusTenantSchema), ctrl.up
 
 router.get('/users', ctrl.listPlatformUsers);
 router.get('/tenant-users', ctrl.listAllTenantUsers);
+router.patch('/tenant-users/:id/status', validateRequest(statusTenantSchema), ctrl.updateTenantUserStatus);
+router.patch('/tenant-users/:id/password', validateRequest(resetUserPasswordSchema), ctrl.resetTenantUserPassword);
+router.get('/tenant-users/:id/reveal-password', ctrl.revealTenantUserPassword);
 router.post('/users', validateRequest(createAdminSchema), ctrl.createPlatformUser);
 router.patch('/users/:id/status', validateRequest(statusActiveSchema), ctrl.updatePlatformUserStatus);
 

@@ -8,6 +8,7 @@ import { Branch } from '../models/Branch.model.js';
 import { ROLES, ROLE_DEFINITIONS } from '../rbac/roles.js';
 import { ApiError } from '../utils/ApiError.js';
 import { generateId } from '../utils/generateId.js';
+import { encryptCredential, decryptCredential } from '../utils/credentialCrypto.js';
 
 const normalizeRoleAssignment = async (tenantId, input) => {
   const normalizedRoleName = String(input.role_name || '')
@@ -80,6 +81,7 @@ export const createUserService = async (tenantId, payload) => {
   }
 
   const passwordHash = await bcrypt.hash(payload.password, 12);
+  const passwordEnc = encryptCredential(payload.password);
 
   const user = await User.create({
     user_id: generateId('USR'),
@@ -89,6 +91,7 @@ export const createUserService = async (tenantId, payload) => {
     phone: (payload.phone || '').trim(),
     address: (payload.address || '').trim(),
     password_hash: passwordHash,
+    password_enc: passwordEnc,
     status: payload.status || 'ACTIVE',
     role_assignments_embedded: normalizedAssignments,
   });
@@ -148,6 +151,7 @@ export const updateUserService = async (tenantId, userId, payload) => {
 
   if (payload.password) {
     user.password_hash = await bcrypt.hash(payload.password, 12);
+    user.password_enc = encryptCredential(payload.password);
   }
 
   if (payload.email !== undefined) {
@@ -217,4 +221,42 @@ export const assignRoleService = async (tenantId, userId, roleInput) => {
   user.markModified('role_assignments_embedded');
   await user.save();
   return user.toJSON();
+};
+
+export const revealUserPasswordService = async (tenantId, userId, authContext) => {
+  if (!authContext?.is_tenant_admin) {
+    throw new ApiError(403, 'Only Tenant Administrators are authorized to reveal user passwords.');
+  }
+
+  const user = await User.findOne({
+    tenant_id: tenantId,
+    user_id: userId,
+  }).select('+password_enc');
+
+  if (!user) {
+    throw new ApiError(404, 'User not found.');
+  }
+
+  if (!user.password_enc) {
+    return {
+      user_id: user.user_id,
+      email: user.email,
+      has_recoverable_password: false,
+      password: null,
+    };
+  }
+
+  let decrypted;
+  try {
+    decrypted = decryptCredential(user.password_enc);
+  } catch {
+    throw new ApiError(500, 'Unable to decrypt stored credential.');
+  }
+
+  return {
+    user_id: user.user_id,
+    email: user.email,
+    has_recoverable_password: true,
+    password: decrypted,
+  };
 };

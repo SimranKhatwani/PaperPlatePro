@@ -10,6 +10,13 @@ export function SuperAdminProvider({ children }) {
   const [admin, setAdmin] = useState(null);
   const [loading, setLoading] = useState(true);
   const [toasts, setToasts] = useState([]);
+  // In-memory only: tracks passwords just reset during this Super Admin session (cleared on logout/reload)
+  const [sessionPasswords, setSessionPasswords] = useState({});
+
+  const rememberSessionPassword = useCallback((userId, password) => {
+    if (!userId || !password) return;
+    setSessionPasswords((prev) => ({ ...prev, [userId]: password }));
+  }, []);
 
   const toast = useCallback((message, type = 'success') => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -58,12 +65,13 @@ export function SuperAdminProvider({ children }) {
     }
     setPlatformToken('');
     setAdmin(null);
+    setSessionPasswords({});
     toast('Signed out.', 'info');
   }, [toast]);
 
   const value = useMemo(
-    () => ({ admin, loading, login, logout, toasts, toast, dismissToast }),
-    [admin, loading, login, logout, toasts, toast, dismissToast]
+    () => ({ admin, loading, login, logout, toasts, toast, dismissToast, sessionPasswords, rememberSessionPassword }),
+    [admin, loading, login, logout, toasts, toast, dismissToast, sessionPasswords, rememberSessionPassword]
   );
 
   return <SuperAdminContext.Provider value={value}>{children}</SuperAdminContext.Provider>;

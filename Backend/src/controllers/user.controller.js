@@ -10,6 +10,7 @@ import {
   createUserService,
   getUserByIdService,
   listUsersService,
+  revealUserPasswordService,
   updateUserService,
   updateUserStatusService,
 } from '../services/user.service.js';
@@ -75,4 +76,16 @@ export const assignRole = asyncHandler(async (req, res) => {
     recordId: user.user_id,
   });
   return ApiResponse.ok(res, 'Role assigned successfully.', user);
+});
+
+export const revealUserPassword = asyncHandler(async (req, res) => {
+  const result = await revealUserPasswordService(req.tenantId, req.params.id, req.auth);
+  await logAudit({
+    tenantId: req.tenantId,
+    userId: req.auth.user_id,
+    action: 'PASSWORD_REVEAL',
+    module: 'USER',
+    recordId: req.params.id,
+  });
+  return ApiResponse.ok(res, 'Credential lookup completed.', result);
 });

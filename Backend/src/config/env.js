@@ -14,6 +14,9 @@ const envSchema = z.object({
   JWT_SECRET: z
     .string()
     .min(32, 'JWT_SECRET must be at least 32 characters long'),
+  CREDENTIAL_ENCRYPTION_KEY: z
+    .string()
+    .regex(/^[0-9a-fA-F]{64}$/, 'CREDENTIAL_ENCRYPTION_KEY must be a 64-character hex string (32 bytes for AES-256-GCM)'),
   JWT_EXPIRES_IN: z.string().min(1).default('1d'),
   FRONTEND_URL: z.string().min(1, 'FRONTEND_URL is required'),
   SEED_DEMO_DATA: z

@@ -15,6 +15,7 @@ import {
   isTenantAdmin,
 } from '../rbac/rolePermissions.js';
 import { ApiError } from '../utils/ApiError.js';
+import { encryptCredential } from '../utils/credentialCrypto.js';
 
 const signToken = ({ user, tenant }) => {
   return jwt.sign(
@@ -148,6 +149,7 @@ export const changePasswordService = async ({
   }
 
   user.password_hash = await bcrypt.hash(newPassword, 12);
+  user.password_enc = encryptCredential(newPassword);
   await user.save();
 
   return { user_id: user.user_id, updated: true };

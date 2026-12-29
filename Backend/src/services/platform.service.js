@@ -22,6 +22,7 @@ import {
 import { ApiError } from '../utils/ApiError.js';
 import { generateId } from '../utils/generateId.js';
 import { escapeRegex, toNumber } from '../utils/pagination.js';
+import { encryptCredential, decryptCredential } from '../utils/credentialCrypto.js';
 
 const logPlatformAudit = async ({ actor, action, targetType, targetId, details = '' }) => {
   await PlatformAuditLog.create({
@@ -328,6 +329,7 @@ export const createPlatformTenantService = async (payload, actor) => {
   });
 
   const passwordHash = await bcrypt.hash(payload.password, 12);
+  const passwordEnc = encryptCredential(payload.password);
   const adminUser = await User.create({
     user_id: generateId('USR'),
     tenant_id: tenantId,
@@ -336,6 +338,7 @@ export const createPlatformTenantService = async (payload, actor) => {
     phone,
     address: composedAddress,
     password_hash: passwordHash,
+    password_enc: passwordEnc,
     status: 'ACTIVE',
     role_assignments_embedded: [
       {
@@ -417,12 +420,14 @@ export const listAllTenantUsersService = async (query = {}) => {
     filter.$or = [{ name: rx }, { email: rx }, { phone: rx }, { user_id: rx }, { tenant_id: rx }];
   }
 
-  const [users, tenants] = await Promise.all([
+  const [users, tenants, branches] = await Promise.all([
     User.find(filter).sort({ createdAt: -1 }),
     Tenant.find().select('tenant_id business_name status -_id').lean(),
+    Branch.find().select('branch_id branch_name -_id').lean(),
   ]);
 
   const tenantMap = new Map(tenants.map((t) => [t.tenant_id, t]));
+  const branchMap = new Map(branches.map((b) => [b.branch_id, b.branch_name]));
 
   return users.map((u) => {
     const json = u.toJSON(); // password_hash stripped automatically
@@ -431,8 +436,84 @@ export const listAllTenantUsersService = async (query = {}) => {
       ...json,
       tenant_name: tenant?.business_name || json.tenant_id,
       tenant_status: tenant?.status || 'UNKNOWN',
+      role_assignments_embedded: (json.role_assignments_embedded || []).map((ra) => ({
+        ...ra,
+        branch_name: ra.branch_scope === 'ALL' ? 'All Branches' : (branchMap.get(ra.branch_id) || ra.branch_id || '—'),
+      })),
     };
   });
+};
+
+export const updateTenantUserStatusService = async (userId, status, actor) => {
+  const user = await User.findOne({ user_id: userId });
+  if (!user) throw new ApiError(404, 'Tenant user not found.');
+  const prev = user.status;
+  user.status = status;
+  await user.save();
+
+  await logPlatformAudit({
+    actor,
+    action: 'TENANT_USER_STATUS_UPDATE',
+    targetType: 'USER',
+    targetId: userId,
+    details: `${user.email} (${user.tenant_id}): ${prev} -> ${status}`,
+  });
+
+  return user.toJSON();
+};
+
+export const resetTenantUserPasswordService = async (userId, password, actor) => {
+  const user = await User.findOne({ user_id: userId });
+  if (!user) throw new ApiError(404, 'Tenant user not found.');
+  user.password_hash = await bcrypt.hash(password, 12);
+  user.password_enc = encryptCredential(password);
+  await user.save();
+
+  await logPlatformAudit({
+    actor,
+    action: 'TENANT_USER_PASSWORD_RESET',
+    targetType: 'USER',
+    targetId: userId,
+    details: `Password reset for ${user.email} (${user.tenant_id})`,
+  });
+
+  return { user_id: user.user_id, email: user.email, updated: true };
+};
+
+export const revealTenantUserPasswordService = async (userId, actor) => {
+  const user = await User.findOne({ user_id: userId }).select('+password_enc');
+  if (!user) throw new ApiError(404, 'Tenant user not found.');
+
+  await logPlatformAudit({
+    actor,
+    action: 'TENANT_USER_PASSWORD_REVEAL',
+    targetType: 'USER',
+    targetId: userId,
+    details: `Credential reveal checked for ${user.email} (${user.tenant_id})`,
+  });
+
+  if (!user.password_enc) {
+    return {
+      user_id: user.user_id,
+      email: user.email,
+      has_recoverable_password: false,
+      password: null,
+    };
+  }
+
+  let decrypted;
+  try {
+    decrypted = decryptCredential(user.password_enc);
+  } catch {
+    throw new ApiError(500, 'Unable to decrypt stored credential.');
+  }
+
+  return {
+    user_id: user.user_id,
+    email: user.email,
+    has_recoverable_password: true,
+    password: decrypted,
+  };
 };
 
 export const createPlatformUserService = async (payload, actor) => {

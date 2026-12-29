@@ -77,6 +77,12 @@ const userSchema = new mongoose.Schema(
       required: true,
       select: false,
     },
+    // Separate AES-256-GCM encrypted credential for authorized admin recovery (never returned in normal APIs)
+    password_enc: {
+      type: String,
+      default: null,
+      select: false,
+    },
     status: {
       type: String,
       required: true,
@@ -97,6 +103,7 @@ const userSchema = new mongoose.Schema(
     toJSON: {
       transform(_doc, ret) {
         delete ret.password_hash;
+        delete ret.password_enc;
         delete ret._id;
         return ret;
       },
@@ -104,6 +111,7 @@ const userSchema = new mongoose.Schema(
     toObject: {
       transform(_doc, ret) {
         delete ret.password_hash;
+        delete ret.password_enc;
         return ret;
       },
     },

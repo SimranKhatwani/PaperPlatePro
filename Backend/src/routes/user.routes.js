@@ -13,6 +13,7 @@ import {
   createUser,
   getUserById,
   listUsers,
+  revealUserPassword,
   updateUser,
   updateUserStatus,
 } from '../controllers/user.controller.js';
@@ -63,6 +64,13 @@ router.post(
   authorizePermission(PERMISSIONS.USERS_ASSIGN_ROLE),
   validateRequest(assignRoleSchema),
   assignRole
+);
+
+router.get(
+  '/:id/reveal-password',
+  authorizePermission(PERMISSIONS.USERS_UPDATE),
+  validateRequest(userIdParamSchema),
+  revealUserPassword
 );
 
 export default router;

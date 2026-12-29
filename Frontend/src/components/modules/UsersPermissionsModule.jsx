@@ -209,6 +209,10 @@ export function UsersPermissionsModule() {
 
   const [viewUser, setViewUser] = useState(null);
   const [showViewPassword, setShowViewPassword] = useState(false);
+  const [revealedPassword, setRevealedPassword] = useState(null);
+  const [revealLoading, setRevealLoading] = useState(false);
+  const [revealUnavailable, setRevealUnavailable] = useState(false);
+  const [revealError, setRevealError] = useState('');
   const [editUser, setEditUser] = useState(null);
   const [editForm, setEditForm] = useState({ name: '', email: '', phone: '', address: '', password: '' });
 
@@ -379,12 +383,42 @@ export function UsersPermissionsModule() {
 
   const openViewUser = async (u) => {
     setShowViewPassword(false);
+    setRevealedPassword(null);
+    setRevealUnavailable(false);
+    setRevealError('');
     setViewUser(u);
     try {
       const res = await api.get(`/users/${u.user_id}`);
       if (res?.data) setViewUser(res.data);
     } catch {
       // keep existing row snapshot
+    }
+  };
+
+  const toggleViewPassword = async () => {
+    if (!viewUser) return;
+    if (showViewPassword) {
+      setShowViewPassword(false);
+      return;
+    }
+    setRevealError('');
+    setRevealUnavailable(false);
+    setRevealLoading(true);
+    try {
+      const res = await api.get(`/users/${viewUser.user_id}/reveal-password`);
+      if (res?.data?.has_recoverable_password && res.data.password) {
+        setRevealedPassword(res.data.password);
+        setShowViewPassword(true);
+      } else {
+        setRevealedPassword(null);
+        setRevealUnavailable(true);
+        setShowViewPassword(true);
+      }
+    } catch (err) {
+      setRevealError(err.message || 'Not authorized to view password.');
+      setShowViewPassword(false);
+    } finally {
+      setRevealLoading(false);
     }
   };
 
@@ -924,27 +958,39 @@ export function UsersPermissionsModule() {
                     type="text"
                     readOnly
                     value={
-                      showViewPassword && sessionPasswords[viewUser.user_id]
-                        ? sessionPasswords[viewUser.user_id]
-                        : '••••••••••••'
+                      revealLoading
+                        ? 'Loading...'
+                        : showViewPassword && revealedPassword
+                          ? revealedPassword
+                          : '••••••••••••'
                     }
                     aria-label="User password"
                     className={`${inputClass} pr-11 bg-white font-mono text-[13.5px]`}
                   />
                   <button
                     type="button"
-                    onClick={() => setShowViewPassword((v) => !v)}
+                    disabled={revealLoading}
+                    onClick={toggleViewPassword}
                     aria-label={showViewPassword ? 'Hide password' : 'Show password'}
                     title={showViewPassword ? 'Hide password' : 'Show password'}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-400 hover:text-[#174236] hover:bg-[#EFF5F2] transition-colors cursor-pointer"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-400 hover:text-[#174236] hover:bg-[#EFF5F2] transition-colors cursor-pointer disabled:opacity-50"
                   >
-                    {showViewPassword ? <Eye className="w-4.5 h-4.5" /> : <EyeOff className="w-4.5 h-4.5" />}
+                    {revealLoading ? (
+                      <RefreshCw className="w-4 h-4 animate-spin" />
+                    ) : showViewPassword ? (
+                      <Eye className="w-4.5 h-4.5" />
+                    ) : (
+                      <EyeOff className="w-4.5 h-4.5" />
+                    )}
                   </button>
                 </div>
-                {showViewPassword && !sessionPasswords[viewUser.user_id] && (
+                {revealError && (
+                  <p className="text-[12.5px] text-red-600 font-medium">{revealError}</p>
+                )}
+                {showViewPassword && revealUnavailable && !revealError && (
                   <p className="text-[12.5px] text-amber-700 flex items-center gap-1.5">
                     <Lock className="w-3.5 h-3.5 shrink-0" />
-                    The original password cannot be retrieved because it is stored as a one-way bcrypt hash. Use Reset in Edit to set a new password.
+                    No recoverable credential exists for this older account yet. Use Reset in Edit once to set a new password.
                   </p>
                 )}
               </div>

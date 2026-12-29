@@ -60,6 +60,18 @@ export const listAllTenantUsers = asyncHandler(async (req, res) =>
   ApiResponse.ok(res, 'All tenant users fetched.', await platform.listAllTenantUsersService(req.query))
 );
 
+export const updateTenantUserStatus = asyncHandler(async (req, res) =>
+  ApiResponse.ok(res, 'Tenant user status updated.', await platform.updateTenantUserStatusService(req.params.id, req.body.status, req.superAdmin))
+);
+
+export const resetTenantUserPassword = asyncHandler(async (req, res) =>
+  ApiResponse.ok(res, 'Tenant user password updated.', await platform.resetTenantUserPasswordService(req.params.id, req.body.password, req.superAdmin))
+);
+
+export const revealTenantUserPassword = asyncHandler(async (req, res) =>
+  ApiResponse.ok(res, 'Credential lookup completed.', await platform.revealTenantUserPasswordService(req.params.id, req.superAdmin))
+);
+
 export const createPlatformUser = asyncHandler(async (req, res) =>
   ApiResponse.created(res, 'Platform user created.', await platform.createPlatformUserService(req.body, req.superAdmin))
 );
