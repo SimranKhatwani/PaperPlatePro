@@ -70,6 +70,7 @@ router.get('/tenants/:id', ctrl.getPlatformTenantDetail);
 router.patch('/tenants/:id/status', validateRequest(statusTenantSchema), ctrl.updateTenantStatus);
 
 router.get('/users', ctrl.listPlatformUsers);
+router.get('/tenant-users', ctrl.listAllTenantUsers);
 router.post('/users', validateRequest(createAdminSchema), ctrl.createPlatformUser);
 router.patch('/users/:id/status', validateRequest(statusActiveSchema), ctrl.updatePlatformUserStatus);
 

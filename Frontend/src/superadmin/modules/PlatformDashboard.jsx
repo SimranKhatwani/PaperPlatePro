@@ -144,7 +144,7 @@ export function PlatformDashboard() {
         <KpiCard
           label="Total Platform Users"
           value={k.total_platform_users ?? '—'}
-          subtext="Super Admin accounts"
+          subtext={`Tenants: ${k.total_tenant_users ?? 0} · Admins: ${k.total_super_admins ?? 0}`}
           icon={Users}
         />
       </section>
@@ -233,7 +233,7 @@ export function PlatformDashboard() {
           <div className="px-5 py-4 border-b border-[#E6ECE9] flex items-center justify-between">
             <div>
               <h3 className="text-[16.5px] font-bold text-[#0F1E36]">Platform Audit Activity</h3>
-              <p className="text-[12.5px] text-slate-500">Recent Super Admin events</p>
+              <p className="text-[12.5px] text-slate-500">All subscribed tenant users &amp; Super Admin events</p>
             </div>
             <History className="w-4.5 h-4.5 text-[#2F6F5E]" />
           </div>
@@ -241,17 +241,34 @@ export function PlatformDashboard() {
             {(data?.recent_audit_logs || []).length === 0 ? (
               <p className="px-5 py-10 text-center text-[13.5px] text-slate-500">No audit activity yet.</p>
             ) : (
-              data.recent_audit_logs.map((l) => (
-                <div key={l.log_id} className="px-5 py-3.5 flex items-start justify-between gap-3 hover:bg-[#F7FAF8] transition-colors">
-                  <div className="min-w-0">
-                    <p className="text-[13.5px] font-bold text-[#0F1E36]">{l.action} · {l.target_type}</p>
-                    <p className="text-[12.5px] text-slate-500 mt-0.5 leading-snug">{l.actor_email} — {l.details}</p>
+              data.recent_audit_logs.map((l) => {
+                const isTenantUser = l.source === 'TENANT_USER';
+                return (
+                  <div key={l.log_id} className="px-5 py-3.5 flex items-start justify-between gap-3 hover:bg-[#F7FAF8] transition-colors">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-[13.5px] font-bold text-[#0F1E36]">{l.action} · {l.target_type || l.module}</p>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold border ${
+                            isTenantUser
+                              ? 'bg-[#EAF5F0] text-[#17523F] border-[#C6E2D6]'
+                              : 'bg-slate-100 text-slate-600 border-slate-200'
+                          }`}
+                        >
+                          {isTenantUser ? 'Tenant User' : 'Platform Admin'}
+                        </span>
+                      </div>
+                      <p className="text-[12.5px] text-slate-500 mt-0.5 leading-snug">
+                        {l.actor_name ? `${l.actor_name}` : ''}
+                        {l.actor_email ? ` (${l.actor_email})` : ''} — {l.details}
+                      </p>
+                    </div>
+                    <span className="text-[12px] font-medium text-slate-400 shrink-0 whitespace-nowrap pt-0.5">
+                      {formatDate(l.created_at)}
+                    </span>
                   </div>
-                  <span className="text-[12px] font-medium text-slate-400 shrink-0 whitespace-nowrap pt-0.5">
-                    {formatDate(l.created_at)}
-                  </span>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         </div>

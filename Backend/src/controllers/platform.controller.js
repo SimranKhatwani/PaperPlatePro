@@ -52,6 +52,10 @@ export const listPlatformUsers = asyncHandler(async (_req, res) =>
   ApiResponse.ok(res, 'Platform users fetched.', await platform.listPlatformUsersService())
 );
 
+export const listAllTenantUsers = asyncHandler(async (req, res) =>
+  ApiResponse.ok(res, 'All tenant users fetched.', await platform.listAllTenantUsersService(req.query))
+);
+
 export const createPlatformUser = asyncHandler(async (req, res) =>
   ApiResponse.created(res, 'Platform user created.', await platform.createPlatformUserService(req.body, req.superAdmin))
 );

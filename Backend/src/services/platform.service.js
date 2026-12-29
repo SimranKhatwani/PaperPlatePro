@@ -8,6 +8,7 @@ import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
 import { SuperAdmin } from '../models/SuperAdmin.model.js';
 import { PlatformAuditLog } from '../models/PlatformAuditLog.model.js';
+import { AuditLog } from '../models/AuditLog.model.js';
 import { Tenant } from '../models/Tenant.model.js';
 import { Branch } from '../models/Branch.model.js';
 import { User } from '../models/User.model.js';
@@ -100,10 +101,14 @@ export const getPlatformDashboardService = async () => {
     expiredSubscriptions,
     availablePlans,
     totalPlatformUsers,
+    totalTenantUsers,
     monthlyGrowth,
     recentTenants,
     recentSubscriptions,
-    recentAuditLogs,
+    recentPlatformAuditLogs,
+    recentTenantAuditLogs,
+    allTenants,
+    allUsersBrief,
   ] = await Promise.all([
     Tenant.countDocuments(),
     Tenant.countDocuments({ status: 'ACTIVE' }),
@@ -114,6 +119,7 @@ export const getPlatformDashboardService = async () => {
     }),
     Plan.countDocuments({ status: 'ACTIVE' }),
     SuperAdmin.countDocuments(),
+    User.countDocuments(),
     Tenant.aggregate([
       {
         $group: {
@@ -129,8 +135,38 @@ export const getPlatformDashboardService = async () => {
     ]),
     Tenant.find().sort({ createdAt: -1 }).limit(6),
     Subscription.find().sort({ createdAt: -1 }).limit(6),
-    PlatformAuditLog.find().sort({ created_at: -1 }).limit(10),
+    PlatformAuditLog.find().sort({ created_at: -1 }).limit(15),
+    AuditLog.find().sort({ created_at: -1 }).limit(15),
+    Tenant.find().select('tenant_id business_name -_id').lean(),
+    User.find().select('user_id name email tenant_id -_id').lean(),
   ]);
+
+  const tenantMap = new Map(allTenants.map((t) => [t.tenant_id, t.business_name]));
+  const userMap = new Map(allUsersBrief.map((u) => [u.user_id, u]));
+
+  const combinedAuditLogs = [
+    ...recentTenantAuditLogs.map((l) => {
+      const json = l.toJSON();
+      const actor = userMap.get(json.user_id);
+      return {
+        ...json,
+        source: 'TENANT_USER',
+        tenant_name: tenantMap.get(json.tenant_id) || json.tenant_id,
+        actor_name: actor?.name || json.user_id,
+        actor_email: actor?.email || '',
+        target_type: json.module,
+        details: `${tenantMap.get(json.tenant_id) || json.tenant_id} · Record: ${json.record_id}`,
+      };
+    }),
+    ...recentPlatformAuditLogs.map((l) => ({
+      ...l.toJSON(),
+      source: 'PLATFORM_ADMIN',
+      tenant_name: 'Platform',
+      actor_name: 'Super Admin',
+    })),
+  ]
+    .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+    .slice(0, 12);
 
   return {
     kpis: {
@@ -140,7 +176,9 @@ export const getPlatformDashboardService = async () => {
       active_subscriptions: activeSubscriptions,
       expired_subscriptions: expiredSubscriptions,
       available_plans: availablePlans,
-      total_platform_users: totalPlatformUsers,
+      total_platform_users: totalPlatformUsers + totalTenantUsers,
+      total_super_admins: totalPlatformUsers,
+      total_tenant_users: totalTenantUsers,
     },
     monthly_tenant_growth: monthlyGrowth.map((g) => ({
       period: `${g._id.year}-${String(g._id.month).padStart(2, '0')}`,
@@ -148,7 +186,7 @@ export const getPlatformDashboardService = async () => {
     })),
     recent_tenants: recentTenants.map((t) => t.toJSON()),
     recent_subscriptions: recentSubscriptions.map((s) => s.toJSON()),
-    recent_audit_logs: recentAuditLogs.map((l) => l.toJSON()),
+    recent_audit_logs: combinedAuditLogs,
   };
 };
 
@@ -221,10 +259,37 @@ export const updateTenantStatusService = async (tenantId, status, actor) => {
   return tenant.toJSON();
 };
 
-// ---------------- Platform Users (Super Admins) ----------------
+// ---------------- Platform Users (Super Admins & All Tenant Users) ----------------
 export const listPlatformUsersService = async () => {
   const users = await SuperAdmin.find().sort({ createdAt: -1 });
   return users.map((u) => u.toJSON());
+};
+
+export const listAllTenantUsersService = async (query = {}) => {
+  const filter = {};
+  if (query.tenant_id) filter.tenant_id = String(query.tenant_id).trim();
+  if (query.status) filter.status = String(query.status).toUpperCase();
+  if (query.search) {
+    const rx = new RegExp(escapeRegex(String(query.search).trim()), 'i');
+    filter.$or = [{ name: rx }, { email: rx }, { phone: rx }, { user_id: rx }, { tenant_id: rx }];
+  }
+
+  const [users, tenants] = await Promise.all([
+    User.find(filter).sort({ createdAt: -1 }),
+    Tenant.find().select('tenant_id business_name status -_id').lean(),
+  ]);
+
+  const tenantMap = new Map(tenants.map((t) => [t.tenant_id, t]));
+
+  return users.map((u) => {
+    const json = u.toJSON(); // password_hash stripped automatically
+    const tenant = tenantMap.get(json.tenant_id);
+    return {
+      ...json,
+      tenant_name: tenant?.business_name || json.tenant_id,
+      tenant_status: tenant?.status || 'UNKNOWN',
+    };
+  });
 };
 
 export const createPlatformUserService = async (payload, actor) => {
