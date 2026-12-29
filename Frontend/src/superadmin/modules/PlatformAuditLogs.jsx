@@ -74,7 +74,7 @@ export function PlatformAuditLogs() {
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         <span
-                          className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                          className={`inline-flex px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
                             isTenantUser
                               ? 'bg-[#EAF5F0] text-[#17523F] border-[#C6E2D6]'
                               : 'bg-slate-100 text-slate-600 border-slate-200'
@@ -82,6 +82,9 @@ export function PlatformAuditLogs() {
                         >
                           {isTenantUser ? 'Tenant User' : 'Platform Admin'}
                         </span>
+                        {isTenantUser && l.tenant_name && (
+                          <p className="mt-1 text-[12px] font-semibold text-[#174236]">{l.tenant_name}</p>
+                        )}
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         <p className="text-[13px] font-semibold text-[#0F1E36]">{l.actor_name || '—'}</p>
