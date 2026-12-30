@@ -117,6 +117,59 @@ export const listSalesOrdersService = async (tenantId, query = {}, authContext =
     SalesOrder.find(filter).sort(sort).skip(skip).limit(limit),
     SalesOrder.countDocuments(filter),
   ]);
+
+  // Auto-reconcile any CONFIRMED / IN_PRODUCTION orders whose Work Orders are already completed or packed
+  const candidateIds = items
+    .filter((d) => ['CONFIRMED', 'IN_PRODUCTION'].includes(d.status))
+    .map((d) => d.sales_order_id);
+
+  if (candidateIds.length > 0) {
+    const wos = await WorkOrder.find({
+      tenant_id: tenantId,
+      sales_order_id: { $in: candidateIds },
+      status: { $ne: 'CANCELLED' },
+    }).lean();
+
+    const wosBySo = new Map();
+    for (const w of wos) {
+      if (!wosBySo.has(w.sales_order_id)) wosBySo.set(w.sales_order_id, []);
+      wosBySo.get(w.sales_order_id).push(w);
+    }
+
+    const toFinish = [];
+    for (const so of items) {
+      if (!['CONFIRMED', 'IN_PRODUCTION'].includes(so.status)) continue;
+      const linked = wosBySo.get(so.sales_order_id) || [];
+      if (linked.length === 0) continue;
+
+      const totalOrdered = round3(
+        (so.items_embedded || []).reduce((s, i) => s + toNumber(i.ordered_qty), 0)
+      );
+      const totalPacked = round3(
+        linked.reduce(
+          (s, w) =>
+            s + (w.production_items_embedded || []).reduce((ps, pi) => ps + toNumber(pi.packed_qty), 0),
+          0
+        )
+      );
+      const hasCompleted = linked.some((w) => w.status === 'COMPLETED');
+      const allPackedOrCompleted =
+        totalPacked > 0 && linked.every((w) => ['PACKAGING', 'COMPLETED'].includes(w.status));
+
+      if (hasCompleted || (totalOrdered > 0 && totalPacked >= totalOrdered - 0.001) || allPackedOrCompleted) {
+        so.status = 'FINISHED';
+        toFinish.push(so.sales_order_id);
+      }
+    }
+
+    if (toFinish.length > 0) {
+      await SalesOrder.updateMany(
+        { tenant_id: tenantId, sales_order_id: { $in: toFinish }, status: { $in: ['CONFIRMED', 'IN_PRODUCTION'] } },
+        { $set: { status: 'FINISHED' } }
+      );
+    }
+  }
+
   return buildPaginatedResult(items.map((d) => d.toJSON()), total, { page, limit });
 };
 
@@ -510,6 +563,21 @@ export const getSalesInvoiceByIdService = async (tenantId, invoiceId, authContex
   const invoice = await SalesInvoice.findOne({ tenant_id: tenantId, invoice_id: invoiceId });
   if (!invoice) throw new ApiError(404, 'Sales invoice not found.');
   if (authContext) assertBranchAccess(authContext, invoice.branch_id, 'sales invoice');
-  const balance = await getInvoiceOutstanding(tenantId, invoiceId);
-  return { invoice: invoice.toJSON(), balance };
+  const [balance, customer, branch, tenant, salesOrder] = await Promise.all([
+    getInvoiceOutstanding(tenantId, invoiceId),
+    Customer.findOne({ tenant_id: tenantId, customer_id: invoice.customer_id }).select('-_id').lean(),
+    Branch.findOne({ tenant_id: tenantId, branch_id: invoice.branch_id }).select('-_id').lean(),
+    Tenant.findOne({ tenant_id: tenantId }).select('tenant_id business_name phone GSTIN PAN status -_id').lean(),
+    invoice.sales_order_id
+      ? SalesOrder.findOne({ tenant_id: tenantId, sales_order_id: invoice.sales_order_id }).select('sales_order_id order_number order_date status -_id').lean()
+      : null,
+  ]);
+  return {
+    invoice: invoice.toJSON(),
+    balance,
+    customer: customer || null,
+    branch: branch || null,
+    seller: tenant || null,
+    sales_order: salesOrder || null,
+  };
 };

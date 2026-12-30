@@ -727,6 +727,18 @@ export const createPackagingService = async (tenantId, branchId, payload, actorU
       await prod.save(sessionOpt(session));
     }
 
+    if (wo.sales_order_id && (wo.status === 'COMPLETED' || (totalPacked > 0 && wo.status === 'PACKAGING'))) {
+      await SalesOrder.updateOne(
+        {
+          tenant_id: tenantId,
+          sales_order_id: wo.sales_order_id,
+          status: { $in: ['CONFIRMED', 'IN_PRODUCTION'] },
+        },
+        { $set: { status: 'FINISHED' } },
+        sessionOpt(session)
+      );
+    }
+
     await logAudit({ tenantId, userId: actorUserId, action: 'CREATE', module: 'PACKAGING', recordId: packagingId, session });
     return { packaging: pkg.toJSON(), stock_ledger_entry: ledgerEntry, work_order_status: wo.status };
   });

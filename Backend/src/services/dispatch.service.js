@@ -39,8 +39,8 @@ const syncSalesOrderDeliveryStatus = async (tenantId, dispatchId, deliveryStatus
 
   const eligibleStatuses =
     deliveryStatus === 'DELIVERED'
-      ? ['DRAFT', 'CONFIRMED', 'IN_PRODUCTION', 'PARTIALLY_DELIVERED']
-      : ['DRAFT', 'CONFIRMED', 'IN_PRODUCTION'];
+      ? ['DRAFT', 'CONFIRMED', 'IN_PRODUCTION', 'FINISHED', 'PARTIALLY_DELIVERED']
+      : ['DRAFT', 'CONFIRMED', 'IN_PRODUCTION', 'FINISHED'];
 
   await SalesOrder.updateMany(
     {

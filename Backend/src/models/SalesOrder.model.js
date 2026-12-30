@@ -44,7 +44,7 @@ const salesOrderSchema = new mongoose.Schema(
     status: {
       type: String,
       required: true,
-      enum: ['DRAFT', 'CONFIRMED', 'IN_PRODUCTION', 'PARTIALLY_DELIVERED', 'DELIVERED', 'CANCELLED'],
+      enum: ['DRAFT', 'CONFIRMED', 'IN_PRODUCTION', 'FINISHED', 'PARTIALLY_DELIVERED', 'DELIVERED', 'CANCELLED'],
       default: 'DRAFT',
       uppercase: true,
       trim: true,

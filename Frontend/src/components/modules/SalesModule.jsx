@@ -3,20 +3,23 @@
  * Customer Outstanding & Customer Receipt Payments.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { Eye, Pencil, Plus, RefreshCw } from 'lucide-react';
+import { Download, Eye, Pencil, Plus, Printer, RefreshCw } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { Button, Field, inputClass, Modal, PageHeader, SectionTabs, selectClass, StatusText } from '../ui/Primitives.jsx';
 import { extractItems, LiveTable } from '../ui/LiveTable.jsx';
 import { formatDate, formatINR } from '../../utils/calculations.js';
 import { shortId } from '../../utils/formatId.js';
+import { downloadInvoicePdf, printInvoice } from '../../utils/invoiceDocument.js';
+import { InvoicePreviewModal } from '../ui/InvoicePreviewModal.jsx';
 
 export function SalesModule() {
-  const { activeBranchId, can, toast, askConfirm } = useAuth();
+  const { activeBranchId, tenant, branches, can, toast, askConfirm } = useAuth();
   const [tab, setTab] = useState('orders');
   const [rows, setRows] = useState([]);
   const [customers, setCustomers] = useState([]);
   const [products, setProducts] = useState([]);
+  const [orders, setOrders] = useState([]);
   const [invoices, setInvoices] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -26,24 +29,27 @@ export function SalesModule() {
   const [soForm, setSoForm] = useState({ customer_id: '', product_id: '', ordered_qty: '', unit_price: '', gst_rate: 12, expected_delivery_date: '' });
 
   const [invOpen, setInvOpen] = useState(false);
-  const [invForm, setInvForm] = useState({ customer_id: '', product_id: '', quantity: '', unit_price: '', gst_rate: 12, post_immediately: true });
+  const [invForm, setInvForm] = useState({ sales_order_id: '', customer_id: '', product_id: '', quantity: '', unit_price: '', gst_rate: 12, post_immediately: true });
 
   const [rcpOpen, setRcpOpen] = useState(false);
   const [rcpForm, setRcpForm] = useState({ customer_id: '', amount: '', payment_mode: 'UPI', invoice_id: '', allocated_amount: '' });
 
   const [viewSo, setViewSo] = useState(null);
   const [viewInv, setViewInv] = useState(null);
+  const [viewInvDetails, setViewInvDetails] = useState(null);
   const [viewPay, setViewPay] = useState(null);
 
   const loadRefs = useCallback(async () => {
     try {
-      const [cRes, pRes, iRes] = await Promise.all([
+      const [cRes, pRes, oRes, iRes] = await Promise.all([
         api.get('/customers', { params: { limit: 100 } }),
         api.get('/finished-goods', { params: { limit: 100 } }),
+        api.get('/sales-orders', { params: { branch_id: activeBranchId || undefined, limit: 100 } }),
         api.get('/sales-invoices', { params: { branch_id: activeBranchId || undefined, limit: 100 } }),
       ]);
       setCustomers(extractItems(cRes));
       setProducts(extractItems(pRes));
+      setOrders(extractItems(oRes));
       setInvoices(extractItems(iRes));
     } catch {
       // handled per tab
@@ -118,6 +124,79 @@ export function SalesModule() {
     }
   };
 
+  const openInvoicePreview = useCallback(async (inv) => {
+    setViewInv(inv);
+    setViewInvDetails(null);
+    if (!inv?.invoice_id) return;
+    try {
+      const res = await api.get(`/sales-invoices/${inv.invoice_id}`);
+      if (res?.data?.invoice) setViewInv(res.data.invoice);
+      setViewInvDetails({
+        balance: res?.data?.balance || null,
+        customer: res?.data?.customer || null,
+        branch: res?.data?.branch || null,
+        seller: res?.data?.seller || null,
+        salesOrder: res?.data?.sales_order || null,
+      });
+    } catch {
+      // keep existing invoice payload if detail fetch fails
+    }
+  }, []);
+
+  const invoiceContext = (inv, details = null) => ({
+    customer: details?.customer || customers.find((c) => c.customer_id === inv?.customer_id) || null,
+    seller: details?.seller || tenant || null,
+    branch: details?.branch || (branches || []).find((b) => b.branch_id === inv?.branch_id) || null,
+    salesOrder: details?.salesOrder || orders.find((o) => o.sales_order_id === inv?.sales_order_id) || null,
+    balance: details?.balance || null,
+  });
+
+  const findInvoiceForSo = (salesOrderId) =>
+    invoices.find((i) => i.sales_order_id === salesOrderId && i.status !== 'CANCELLED') || null;
+
+  const convertSoToInvoice = async (so) => {
+    const existing = findInvoiceForSo(so.sales_order_id);
+    if (existing) {
+      setViewSo(null);
+      setViewInv(existing);
+      return;
+    }
+    const ok = await askConfirm({
+      title: `Convert ${so.order_number} to Invoice?`,
+      message: 'This will generate and post a GST Tax Invoice using this sales order\'s items.',
+      confirmLabel: 'Convert to Invoice',
+    });
+    if (!ok) return;
+    try {
+      const items = (so.items_embedded || []).map((i) => ({
+        product_id: i.product_id,
+        quantity: Number(i.ordered_qty),
+        unit_price: Number(i.unit_price),
+        gst_rate: Number(i.gst_rate ?? 12),
+      }));
+      if (items.length === 0) {
+        toast('Sales order has no items to invoice.', 'error');
+        return;
+      }
+      const res = await api.post('/sales-invoices', {
+        branch_id: so.branch_id || activeBranchId,
+        customer_id: so.customer_id,
+        sales_order_id: so.sales_order_id,
+        post_immediately: true,
+        items_embedded: items,
+      });
+      const created = res?.data?.invoice || res?.data || null;
+      const invNum = created?.invoice_number || '';
+      toast(`Converted to Tax Invoice${invNum ? ` (${invNum})` : ''}!`);
+      setViewSo(null);
+      setTab('invoices');
+      if (created) openInvoicePreview(created);
+      await Promise.all([load(), loadRefs()]);
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  };
+
   const confirmOrder = async (id) => {
     const ok = await askConfirm({ title: 'Confirm Sales Order?', message: 'Proceed to confirm this order?', confirmLabel: 'Confirm' });
     if (!ok) return;
@@ -133,16 +212,37 @@ export function SalesModule() {
   const createInv = async (e) => {
     e.preventDefault();
     try {
-      await api.post('/sales-invoices', {
-        branch_id: activeBranchId,
+      const linkedSo = invForm.sales_order_id
+        ? orders.find((o) => o.sales_order_id === invForm.sales_order_id)
+        : null;
+      const payloadItems =
+        linkedSo && Array.isArray(linkedSo.items_embedded) && linkedSo.items_embedded.length > 1
+          ? linkedSo.items_embedded.map((i) => ({
+            product_id: i.product_id,
+            quantity: Number(i.ordered_qty),
+            unit_price: Number(i.unit_price),
+            gst_rate: Number(i.gst_rate ?? 12),
+          }))
+          : [
+            {
+              product_id: invForm.product_id,
+              quantity: Number(invForm.quantity),
+              unit_price: Number(invForm.unit_price),
+              gst_rate: Number(invForm.gst_rate),
+            },
+          ];
+      const res = await api.post('/sales-invoices', {
+        branch_id: linkedSo?.branch_id || activeBranchId,
         customer_id: invForm.customer_id,
+        sales_order_id: invForm.sales_order_id || undefined,
         post_immediately: invForm.post_immediately,
-        items_embedded: [{ product_id: invForm.product_id, quantity: Number(invForm.quantity), unit_price: Number(invForm.unit_price), gst_rate: Number(invForm.gst_rate) }],
+        items_embedded: payloadItems,
       });
-      toast('Tax invoice created with backend-calculated GST.');
+      const created = res?.data?.invoice || res?.data || null;
+      toast(`Tax invoice ${created?.invoice_number ? `(${created.invoice_number}) ` : ''}created with backend-calculated GST.`);
       setInvOpen(false);
-      load();
-      loadRefs();
+      if (created) openInvoicePreview(created);
+      await Promise.all([load(), loadRefs()]);
     } catch (err) {
       toast(err.message, 'error');
     }
@@ -246,6 +346,29 @@ export function SalesModule() {
                 <Pencil className="w-3 h-3 text-[#2F6F5E]" /> Edit
               </button>
             )}
+            {r.status === 'FINISHED' && (() => {
+              const linkedInv = findInvoiceForSo(r.sales_order_id);
+              if (linkedInv) {
+                return (
+                  <button
+                    type="button"
+                    onClick={() => openInvoicePreview(linkedInv)}
+                    className="inline-flex items-center gap-1 h-[28px] px-2.5 py-1 text-[12px] font-semibold leading-none rounded-md bg-[#174236] hover:bg-[#1E5345] text-white cursor-pointer whitespace-nowrap"
+                  >
+                    <Eye className="w-3 h-3" /> View Invoice
+                  </button>
+                );
+              }
+              return can('invoices:create') ? (
+                <button
+                  type="button"
+                  onClick={() => convertSoToInvoice(r)}
+                  className="inline-flex items-center justify-center h-[28px] px-2.5 py-1 text-[12px] font-semibold leading-none rounded-md bg-[#174236] hover:bg-[#1E5345] text-white cursor-pointer whitespace-nowrap"
+                >
+                  Convert to Invoice
+                </button>
+              ) : null;
+            })()}
             {r.status === 'DRAFT' && can('sales_orders:approve') && (
               <button type="button" onClick={() => confirmOrder(r.sales_order_id)} className="inline-flex items-center justify-center h-[28px] px-2.5 py-1 text-[12px] font-semibold leading-none rounded-md bg-[#174236] hover:bg-[#1E5345] text-white cursor-pointer whitespace-nowrap">
                 Confirm
@@ -261,21 +384,54 @@ export function SalesModule() {
       },
     ],
     invoices: [
-      { key: 'invoice_number', label: 'Invoice #', render: (r) => <span className="font-mono text-[12.5px] font-semibold text-[#174236]" title={r.invoice_id}>{shortId(r.invoice_id, r.invoice_number)}</span> },
-      { key: 'invoice_date', label: 'Date', render: (r) => formatDate(r.invoice_date) },
-      { key: 'taxable_amount', label: 'Taxable', render: (r) => formatINR(r.taxable_amount) },
-      { key: 'CGST', label: 'CGST', render: (r) => formatINR(r.CGST) },
-      { key: 'SGST', label: 'SGST', render: (r) => formatINR(r.SGST) },
-      { key: 'IGST', label: 'IGST', render: (r) => formatINR(r.IGST) },
-      { key: 'grand_total', label: 'Total', render: (r) => formatINR(r.grand_total) },
+      {
+        key: 'invoice_number',
+        label: 'Invoice #',
+        render: (r) => <span className="font-mono text-[12.5px] font-semibold text-[#174236] whitespace-nowrap" title={r.invoice_id}>{shortId(r.invoice_id, r.invoice_number)}</span>,
+      },
+      {
+        key: 'sales_order_id',
+        label: 'Sales Order',
+        render: (r) => {
+          const so = orders.find((o) => o.sales_order_id === r.sales_order_id);
+          return r.sales_order_id ? (
+            <span className="font-mono text-[12px] text-slate-700 whitespace-nowrap">{shortId(r.sales_order_id, so?.order_number)}</span>
+          ) : '—';
+        },
+      },
+      { key: 'invoice_date', label: 'Date', render: (r) => <span className="whitespace-nowrap">{formatDate(r.invoice_date)}</span> },
+      { key: 'taxable_amount', label: 'Taxable', render: (r) => <span className="tabular-nums whitespace-nowrap">{formatINR(r.taxable_amount)}</span> },
+      {
+        key: 'tax_amount',
+        label: 'GST Tax',
+        render: (r) => {
+          const cgst = Number(r.CGST || 0);
+          const sgst = Number(r.SGST || 0);
+          const igst = Number(r.IGST || 0);
+          const totalTax = cgst + sgst + igst;
+          const tip = igst > 0 ? `IGST: ${formatINR(igst)}` : `CGST: ${formatINR(cgst)} | SGST: ${formatINR(sgst)}`;
+          return (
+            <span className="tabular-nums whitespace-nowrap" title={tip}>
+              {formatINR(totalTax)}
+            </span>
+          );
+        },
+      },
+      { key: 'grand_total', label: 'Total', render: (r) => <span className="font-bold text-[#0F1E36] tabular-nums whitespace-nowrap">{formatINR(r.grand_total)}</span> },
       { key: 'status', label: 'Status', render: (r) => <StatusText status={r.status} /> },
       {
         key: 'actions',
         label: 'Actions',
         render: (r) => (
-          <div className="flex items-center gap-1">
-            <button type="button" onClick={() => setViewInv(r)} className="inline-flex items-center gap-1 h-[28px] px-2.5 py-1 text-[12px] font-semibold leading-none rounded-md bg-white text-[#0F1E36] hover:bg-[#F4F8F6] border border-[#D4DFDA] cursor-pointer whitespace-nowrap">
+          <div className="flex items-center gap-1 whitespace-nowrap">
+            <button type="button" onClick={() => openInvoicePreview(r)} className="inline-flex items-center gap-1 h-[28px] px-2.5 py-1 text-[12px] font-semibold leading-none rounded-md bg-white text-[#0F1E36] hover:bg-[#F4F8F6] border border-[#D4DFDA] cursor-pointer whitespace-nowrap">
               <Eye className="w-3 h-3 text-[#2F6F5E]" /> View
+            </button>
+            <button type="button" onClick={() => printInvoice(r, invoiceContext(r))} title="Print Invoice" aria-label="Print Invoice" className="inline-flex items-center justify-center w-[28px] h-[28px] rounded-md bg-white text-[#0F1E36] hover:bg-[#F4F8F6] border border-[#D4DFDA] cursor-pointer">
+              <Printer className="w-3.5 h-3.5 text-[#2F6F5E]" />
+            </button>
+            <button type="button" onClick={() => downloadInvoicePdf(r, invoiceContext(r))} title="Download PDF" aria-label="Download PDF" className="inline-flex items-center justify-center w-[28px] h-[28px] rounded-md bg-white text-[#0F1E36] hover:bg-[#F4F8F6] border border-[#D4DFDA] cursor-pointer">
+              <Download className="w-3.5 h-3.5 text-[#2F6F5E]" />
             </button>
             {r.status === 'DRAFT' && can('invoices:post') && (
               <button type="button" onClick={() => postInvoice(r.invoice_id)} className="inline-flex items-center justify-center h-[28px] px-2.5 py-1 text-[12px] font-semibold leading-none rounded-md bg-[#174236] hover:bg-[#1E5345] text-white cursor-pointer whitespace-nowrap">
@@ -344,7 +500,7 @@ export function SalesModule() {
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" size="sm" onClick={() => { load(); loadRefs(); }}><RefreshCw className="w-3.5 h-3.5" /> Refresh</Button>
             {tab === 'orders' && can('sales_orders:create') && <Button variant="primary" size="sm" onClick={() => { setEditingSo(null); setSoForm({ customer_id: customers[0]?.customer_id || '', product_id: products[0]?.product_id || '', ordered_qty: '', unit_price: '', gst_rate: 12, expected_delivery_date: '' }); setSoOpen(true); }}><Plus className="w-3.5 h-3.5" /> New Order</Button>}
-            {tab === 'invoices' && can('invoices:create') && <Button variant="primary" size="sm" onClick={() => { setInvForm({ customer_id: customers[0]?.customer_id || '', product_id: products[0]?.product_id || '', quantity: '', unit_price: '', gst_rate: 12, post_immediately: true }); setInvOpen(true); }}><Plus className="w-3.5 h-3.5" /> New Invoice</Button>}
+            {tab === 'invoices' && can('invoices:create') && <Button variant="primary" size="sm" onClick={() => { setInvForm({ sales_order_id: '', customer_id: customers[0]?.customer_id || '', product_id: products[0]?.product_id || '', quantity: '', unit_price: '', gst_rate: 12, post_immediately: true }); setInvOpen(true); }}><Plus className="w-3.5 h-3.5" /> New Invoice</Button>}
             {(tab === 'payments' || tab === 'outstanding') && can('payments:create') && <Button variant="primary" size="sm" onClick={() => { setRcpForm({ customer_id: customers[0]?.customer_id || '', amount: '', payment_mode: 'UPI', invoice_id: '', allocated_amount: '' }); setRcpOpen(true); }}><Plus className="w-3.5 h-3.5" /> Record Receipt</Button>}
           </div>
         }
@@ -367,6 +523,39 @@ export function SalesModule() {
 
       <Modal open={invOpen} onClose={() => setInvOpen(false)} title="Create GST Tax Invoice">
         <form onSubmit={createInv} className="space-y-3">
+          <Field label="Against Sales Order (optional)">
+            <select
+              className={selectClass}
+              value={invForm.sales_order_id}
+              onChange={(e) => {
+                const soId = e.target.value;
+                const so = orders.find((o) => o.sales_order_id === soId);
+                const first = so?.items_embedded?.[0];
+                setInvForm({
+                  ...invForm,
+                  sales_order_id: soId,
+                  ...(so ? { customer_id: so.customer_id } : {}),
+                  ...(first
+                    ? {
+                      product_id: first.product_id,
+                      quantity: String(first.ordered_qty),
+                      unit_price: String(first.unit_price),
+                      gst_rate: first.gst_rate ?? 12,
+                    }
+                    : {}),
+                });
+              }}
+            >
+              <option value="">Standalone Invoice</option>
+              {orders
+                .filter((o) => o.status !== 'CANCELLED')
+                .map((o) => (
+                  <option key={o.sales_order_id} value={o.sales_order_id}>
+                    {o.order_number} — {customerLabel(o.customer_id)} ({o.status})
+                  </option>
+                ))}
+            </select>
+          </Field>
           <Field label="Customer" required><select className={selectClass} required value={invForm.customer_id} onChange={(e) => setInvForm({ ...invForm, customer_id: e.target.value })}>{customers.map((c) => <option key={c.customer_id} value={c.customer_id}>{c.customer_name}</option>)}</select></Field>
           <Field label="Finished Good" required><select className={selectClass} required value={invForm.product_id} onChange={(e) => setInvForm({ ...invForm, product_id: e.target.value })}>{products.map((p) => <option key={p.product_id} value={p.product_id}>{p.product_name}</option>)}</select></Field>
           <Field label="Quantity" required><input type="number" step="0.001" required className={inputClass} value={invForm.quantity} onChange={(e) => setInvForm({ ...invForm, quantity: e.target.value })} /></Field>
@@ -418,6 +607,19 @@ export function SalesModule() {
               <div><p className="text-[11px] font-bold uppercase text-slate-400">Total Amount</p><p className="font-extrabold text-[#17523F] mt-0.5 tabular-nums">{formatINR(viewSo.total_amount)}</p></div>
             </div>
             <div className="flex justify-end gap-2">
+              {viewSo.status === 'FINISHED' && (() => {
+                const linkedInv = findInvoiceForSo(viewSo.sales_order_id);
+                if (linkedInv) {
+                  return (
+                    <Button size="sm" variant="primary" onClick={() => { setViewSo(null); setViewInv(linkedInv); }}>
+                      <Eye className="w-3.5 h-3.5" /> View Invoice
+                    </Button>
+                  );
+                }
+                return can('invoices:create') ? (
+                  <Button size="sm" variant="primary" onClick={() => convertSoToInvoice(viewSo)}>Convert to Invoice</Button>
+                ) : null;
+              })()}
               {viewSo.status === 'DRAFT' && can('sales_orders:approve') && <Button size="sm" variant="primary" onClick={() => { setViewSo(null); confirmOrder(viewSo.sales_order_id); }}>Confirm</Button>}
               {['DRAFT', 'CONFIRMED'].includes(viewSo.status) && can('sales_orders:cancel') && <Button size="sm" variant="dangerOutline" onClick={() => cancelOrder(viewSo.sales_order_id)}>Cancel Order</Button>}
               <Button size="sm" variant="secondary" onClick={() => setViewSo(null)}>Close</Button>
@@ -426,21 +628,13 @@ export function SalesModule() {
         )}
       </Modal>
 
-      <Modal open={Boolean(viewInv)} onClose={() => setViewInv(null)} title={`Tax Invoice — ${viewInv ? shortId(viewInv.invoice_id, viewInv.invoice_number) : ''}`} width="max-w-lg">
-        {viewInv && (
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-3 bg-[#F7FAF9] border border-[#DCE5E1] rounded-xl p-4 text-[13px]">
-              <div><p className="text-[11px] font-bold uppercase text-slate-400">Date</p><p className="font-semibold text-slate-700 mt-0.5">{formatDate(viewInv.invoice_date)}</p></div>
-              <div><p className="text-[11px] font-bold uppercase text-slate-400">Status</p><div className="mt-1"><StatusText status={viewInv.status} /></div></div>
-              <div><p className="text-[11px] font-bold uppercase text-slate-400">Taxable</p><p className="font-semibold text-slate-700 mt-0.5 tabular-nums">{formatINR(viewInv.taxable_amount)}</p></div>
-              <div><p className="text-[11px] font-bold uppercase text-slate-400">CGST / SGST</p><p className="font-semibold text-slate-700 mt-0.5 tabular-nums">{formatINR(viewInv.CGST)} / {formatINR(viewInv.SGST)}</p></div>
-              <div><p className="text-[11px] font-bold uppercase text-slate-400">IGST</p><p className="font-semibold text-slate-700 mt-0.5 tabular-nums">{formatINR(viewInv.IGST)}</p></div>
-              <div><p className="text-[11px] font-bold uppercase text-slate-400">Grand Total</p><p className="font-extrabold text-[#17523F] mt-0.5 tabular-nums">{formatINR(viewInv.grand_total)}</p></div>
-            </div>
-            <div className="flex justify-end"><Button size="sm" variant="secondary" onClick={() => setViewInv(null)}>Close</Button></div>
-          </div>
-        )}
-      </Modal>
+      <InvoicePreviewModal
+        invoice={viewInv}
+        context={viewInv ? invoiceContext(viewInv, viewInvDetails) : {}}
+        onClose={() => { setViewInv(null); setViewInvDetails(null); }}
+        onPost={async (id) => { await postInvoice(id); setViewInv(null); setViewInvDetails(null); }}
+        canPost={can('invoices:post')}
+      />
 
       <Modal open={Boolean(viewPay)} onClose={() => setViewPay(null)} title={`Payment — ${viewPay ? shortId(viewPay.payment_id) : ''}`} width="max-w-lg">
         {viewPay && (

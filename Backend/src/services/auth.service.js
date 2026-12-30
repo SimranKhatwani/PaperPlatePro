@@ -68,7 +68,10 @@ const buildSessionResponse = async (user, tenant) => {
     tenant: {
       tenant_id: tenant.tenant_id,
       business_name: tenant.business_name,
+      phone: tenant.phone || '',
       email: tenant.email,
+      GSTIN: tenant.GSTIN || '',
+      PAN: tenant.PAN || '',
       status: tenant.status,
     },
     accessible_branches: accessibleBranches,
