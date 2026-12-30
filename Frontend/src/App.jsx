@@ -24,6 +24,7 @@ import {
   PanelLeftOpen,
   Building2,
   ChevronRight,
+  CheckSquare,
 } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext.jsx';
 import { LoginPage } from './components/auth/LoginPage.jsx';
@@ -36,6 +37,7 @@ import { PurchaseModule } from './components/modules/PurchaseModule.jsx';
 import { QualityControlModule } from './components/modules/QualityControlModule.jsx';
 import { InventoryModule } from './components/modules/InventoryModule.jsx';
 import { SalesModule } from './components/modules/SalesModule.jsx';
+import { ApprovalsModule } from './components/modules/ApprovalsModule.jsx';
 import { ProductionModule } from './components/modules/ProductionModule.jsx';
 import { DispatchModule } from './components/modules/DispatchModule.jsx';
 import { ReturnsModule } from './components/modules/ReturnsModule.jsx';
@@ -64,6 +66,7 @@ const NAV_GROUPS = [
     label: 'Sales & Finance',
     items: [
       { id: 'sales', path: '/sales', label: 'Sales & Billing', icon: FileSpreadsheet, perms: ['sales_orders:read', 'invoices:read'] },
+      { id: 'approvals', path: '/approvals', label: 'Approvals', icon: CheckSquare, perms: ['sales_orders:read', 'sales_orders:approve'] },
       { id: 'dispatch', path: '/dispatch', label: 'Delivery & Dispatch', icon: Truck, perms: ['dispatch:read', 'delivery:read'] },
       { id: 'returns', path: '/returns', label: 'Returns', icon: Undo2, perms: ['returns:read'] },
       { id: 'financial-adjustments', path: '/financial-adjustments', label: 'Financial Adjustments', icon: Scale, perms: ['financial_adjustments:read'] },
@@ -192,6 +195,7 @@ function ErpShell() {
       case 'qc': return <QualityControlModule />;
       case 'inventory': return <InventoryModule />;
       case 'sales': return <SalesModule />;
+      case 'approvals': return <ApprovalsModule />;
       case 'production': return <ProductionModule />;
       case 'dispatch': return <DispatchModule />;
       case 'returns': return <ReturnsModule />;
