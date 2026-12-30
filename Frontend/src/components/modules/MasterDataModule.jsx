@@ -2151,13 +2151,57 @@ export function MasterDataModule() {
       <Modal open={Boolean(bomModal)} onClose={() => setBomModal(null)} title={`Add/Update BOM — ${bomModal?.product_name || ''}`}>
         <form onSubmit={handleSaveBom} className="space-y-3">
           <Field label="Raw Material" required>
-            <select className={selectClass} required value={bomForm.material_id} onChange={(e) => setBomForm({ ...bomForm, material_id: e.target.value })}>
+            <select
+              className={selectClass}
+              required
+              value={bomForm.material_id}
+              onChange={(e) => {
+                const mat = rawMaterials.find((m) => m.material_id === e.target.value);
+                setBomForm({
+                  ...bomForm,
+                  material_id: e.target.value,
+                  unit: (mat?.unit || bomForm.unit || 'KG').toUpperCase(),
+                });
+              }}
+            >
               <option value="">Select material</option>
               {rawMaterials.map((m) => <option key={m.material_id} value={m.material_id}>{m.material_name} ({m.unit})</option>)}
             </select>
           </Field>
-          <Field label="Qty Per Unit" required><input type="number" step="0.001" required className={inputClass} value={bomForm.quantity_per_unit} onChange={(e) => setBomForm({ ...bomForm, quantity_per_unit: e.target.value })} /></Field>
-          <Field label="Wastage %"><input type="number" step="0.01" className={inputClass} value={bomForm.wastage_percent} onChange={(e) => setBomForm({ ...bomForm, wastage_percent: e.target.value })} /></Field>
+          <Field label="Qty Per Unit & Unit" required>
+            <div className="flex items-center gap-2">
+              <input
+                type="number"
+                step="0.001"
+                min="0.001"
+                required
+                placeholder="e.g. 0.008"
+                className="flex-1 min-w-0 px-3.5 py-2.5 text-[14.5px] bg-white border border-[#CED9D4] rounded-lg text-[#0F1E36] placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2F6F5E]/25 focus:border-[#2F6F5E]"
+                value={bomForm.quantity_per_unit}
+                onChange={(e) => setBomForm({ ...bomForm, quantity_per_unit: e.target.value })}
+              />
+              <input
+                list="pf-bom-units"
+                required
+                placeholder="UNIT"
+                className="w-[110px] shrink-0 px-3 py-2.5 text-[14px] font-semibold uppercase bg-white border border-[#CED9D4] rounded-lg text-[#0F1E36] focus:outline-none focus:ring-2 focus:ring-[#2F6F5E]/25 focus:border-[#2F6F5E]"
+                value={bomForm.unit}
+                onChange={(e) => setBomForm({ ...bomForm, unit: e.target.value.toUpperCase() })}
+              />
+              <datalist id="pf-bom-units">
+                <option value="KG" />
+                <option value="GRAM" />
+                <option value="ROLL" />
+                <option value="SHEET" />
+                <option value="PCS" />
+                <option value="PACK" />
+                <option value="BOX" />
+                <option value="MTR" />
+                <option value="LTR" />
+              </datalist>
+            </div>
+          </Field>
+          <Field label="Wastage %"><input type="number" step="0.01" min="0" className={inputClass} value={bomForm.wastage_percent} onChange={(e) => setBomForm({ ...bomForm, wastage_percent: e.target.value })} /></Field>
           <div className="flex justify-end gap-2 pt-2">
             <Button variant="secondary" type="button" onClick={() => setBomModal(null)}>Cancel</Button>
             <Button variant="primary" type="submit">Save Component</Button>
