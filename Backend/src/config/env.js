@@ -25,6 +25,7 @@ const envSchema = z.object({
     .optional()
     .default('false'),
   SEED_TENANT_NAME: z.string().optional(),
+  SEED_TENANT_CODE: z.string().optional(),
   SEED_TENANT_EMAIL: z.string().optional(),
   SEED_TENANT_PHONE: z.string().optional(),
   SEED_TENANT_GSTIN: z.string().optional(),
@@ -34,6 +35,13 @@ const envSchema = z.object({
   SEED_ADMIN_NAME: z.string().optional(),
   SEED_ADMIN_EMAIL: z.string().optional(),
   SEED_ADMIN_PASSWORD: z.string().optional(),
+  SUPERADMIN_NAME: z.string().optional(),
+  SUPERADMIN_EMAIL: z.string().optional(),
+  SUPERADMIN_PASSWORD: z.string().optional(),
+  SUPERADMIN_SEED_ENABLED: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false'),
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -79,10 +87,17 @@ const parseAllowedOrigins = (rawFrontendUrl) => {
   return Array.from(new Set(origins));
 };
 
+const DEFAULT_PRODUCTION_ORIGINS = [
+  'https://paper-plate-pro.vercel.app',
+];
+
 export const env = {
   ...data,
   isProduction: data.NODE_ENV === 'production',
   isDevelopment: data.NODE_ENV === 'development',
   isTest: data.NODE_ENV === 'test',
-  allowedOrigins: parseAllowedOrigins(data.FRONTEND_URL),
+  allowedOrigins: Array.from(new Set([
+    ...parseAllowedOrigins(data.FRONTEND_URL),
+    ...DEFAULT_PRODUCTION_ORIGINS,
+  ])),
 };

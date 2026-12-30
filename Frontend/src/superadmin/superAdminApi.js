@@ -2,7 +2,10 @@
  * @file Isolated API client for Platform Super Admin (/api/v1/platform/*).
  * Never shares storage keys or tokens with the Tenant ERP client.
  */
-const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api/v1').replace(/\/+$/, '');
+const DEFAULT_API_URL = import.meta.env.PROD
+  ? 'https://paperplatepro.onrender.com/api/v1'
+  : 'http://localhost:5000/api/v1';
+const API_BASE_URL = (import.meta.env.VITE_API_URL || DEFAULT_API_URL).replace(/\/+$/, '');
 const PLATFORM_TOKEN_KEY = 'paperflow_superadmin_jwt';
 
 export const getPlatformToken = () => {

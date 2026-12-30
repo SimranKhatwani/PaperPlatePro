@@ -6,7 +6,10 @@
  *  - HTTP 429 Retry-After cooldown protection (never immediately retries rate-limited calls)
  *  - Bearer JWT + x-branch-id header + credentials: 'include'
  */
-const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api/v1').replace(/\/+$/, '');
+const DEFAULT_API_URL = import.meta.env.PROD
+  ? 'https://paperplatepro.onrender.com/api/v1'
+  : 'http://localhost:5000/api/v1';
+const API_BASE_URL = (import.meta.env.VITE_API_URL || DEFAULT_API_URL).replace(/\/+$/, '');
 const TOKEN_KEY = 'paperflow_jwt_token';
 const DEFAULT_GET_TTL_MS = 10 * 1000;
 
