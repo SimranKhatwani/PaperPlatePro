@@ -3,7 +3,7 @@
  * Payment Terms, Status Filter, CSV Export, Edit & Delete), Suppliers, Raw Materials, and Finished Goods (+ BOM).
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Plus, RefreshCw, Search, Download, Pencil, Trash2, Users, Truck, Layers, PackageCheck } from 'lucide-react';
+import { Eye, Plus, RefreshCw, Search, Download, Pencil, Trash2, Users, Truck, Layers, PackageCheck } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { Button, Field, inputClass, Modal, PageHeader, sanitizePhone, SectionTabs, selectClass, StatusText } from '../ui/Primitives.jsx';
@@ -144,6 +144,7 @@ export function MasterDataModule() {
   const [fgStatusFilter, setFgStatusFilter] = useState('ALL');
 
   const [modalOpen, setModalOpen] = useState(false);
+  const [viewRecord, setViewRecord] = useState(null); // { type, data, index }
   const [editingCustomer, setEditingCustomer] = useState(null);
   const [editingSupplier, setEditingSupplier] = useState(null);
   const [editingMaterial, setEditingMaterial] = useState(null);
@@ -924,6 +925,14 @@ export function MasterDataModule() {
                         </td>
                         <td className="px-4 py-3.5">
                           <div className="flex items-center justify-end gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setViewRecord({ type: 'customers', data: c, index: idx })}
+                              title="View customer"
+                              className="p-1.5 rounded-lg text-slate-500 hover:text-[#174236] hover:bg-[#EAF4EF] transition-colors cursor-pointer"
+                            >
+                              <Eye className="w-4 h-4" />
+                            </button>
                             {can('customers:update') && (
                               <button
                                 type="button"
@@ -1047,6 +1056,14 @@ export function MasterDataModule() {
                           </td>
                           <td className="px-4 py-3.5">
                             <div className="flex items-center justify-end gap-1">
+                              <button
+                                type="button"
+                                onClick={() => setViewRecord({ type: 'suppliers', data: s, index: idx })}
+                                title="View supplier"
+                                className="p-1.5 rounded-lg text-slate-500 hover:text-[#174236] hover:bg-[#EAF4EF] transition-colors cursor-pointer"
+                              >
+                                <Eye className="w-4 h-4" />
+                              </button>
                               {can('suppliers:update') && (
                                 <button
                                   type="button"
@@ -1179,6 +1196,14 @@ export function MasterDataModule() {
                           </td>
                           <td className="px-4 py-3.5">
                             <div className="flex items-center justify-end gap-1">
+                              <button
+                                type="button"
+                                onClick={() => setViewRecord({ type: 'rawMaterials', data: m, index: idx })}
+                                title="View raw material"
+                                className="p-1.5 rounded-lg text-slate-500 hover:text-[#174236] hover:bg-[#EAF4EF] transition-colors cursor-pointer"
+                              >
+                                <Eye className="w-4 h-4" />
+                              </button>
                               {can('raw_materials:update') && (
                                 <button
                                   type="button"
@@ -1329,6 +1354,14 @@ export function MasterDataModule() {
                           </td>
                           <td className="px-4 py-3.5">
                             <div className="flex items-center justify-end gap-1">
+                              <button
+                                type="button"
+                                onClick={() => setViewRecord({ type: 'finishedGoods', data: p, index: idx })}
+                                title="View finished good"
+                                className="p-1.5 rounded-lg text-slate-500 hover:text-[#174236] hover:bg-[#EAF4EF] transition-colors cursor-pointer"
+                              >
+                                <Eye className="w-4 h-4" />
+                              </button>
                               {can('finished_goods:update') && (
                                 <button
                                   type="button"
@@ -2130,6 +2163,163 @@ export function MasterDataModule() {
             <Button variant="primary" type="submit">Save Component</Button>
           </div>
         </form>
+      </Modal>
+      <Modal
+        open={Boolean(viewRecord)}
+        onClose={() => setViewRecord(null)}
+        title={
+          viewRecord?.type === 'customers'
+            ? `Customer — ${viewRecord.data.customer_name}`
+            : viewRecord?.type === 'suppliers'
+              ? `Supplier — ${viewRecord.data.supplier_name}`
+              : viewRecord?.type === 'rawMaterials'
+                ? `Raw Material — ${viewRecord.data.material_name}`
+                : viewRecord?.type === 'finishedGoods'
+                  ? `Finished Good — ${viewRecord.data.product_name}`
+                  : 'Details'
+        }
+        width="max-w-xl"
+      >
+        {viewRecord?.type === 'customers' && (() => {
+          const c = viewRecord.data;
+          return (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-3 bg-[#F7FAF9] border border-[#DCE5E1] rounded-xl p-4 text-[13px]">
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">Customer Code</p><p className="font-mono font-bold text-[#174236] mt-0.5">{c.customer_code || '—'}</p></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">Status</p><div className="mt-1"><CustomerStatusPill status={c.status} /></div></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">Contact Person</p><p className="font-semibold text-slate-700 mt-0.5">{c.contact_person || '—'}</p></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">Type</p><p className="font-semibold text-slate-700 mt-0.5">{c.customer_type || '—'}</p></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">Phone</p><p className="font-semibold text-slate-700 mt-0.5">{c.phone || '—'}</p></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">Email</p><p className="font-semibold text-slate-700 mt-0.5 break-all">{c.email || '—'}</p></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">GSTIN</p><p className="font-mono font-semibold text-slate-700 mt-0.5">{c.GSTIN || '—'}</p></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">PAN</p><p className="font-mono font-semibold text-slate-700 mt-0.5">{c.PAN || '—'}</p></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">City / State</p><p className="font-semibold text-slate-700 mt-0.5">{[c.city, c.state].filter(Boolean).join(', ') || '—'}</p></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">Credit Limit</p><p className="font-bold text-[#17523F] mt-0.5 tabular-nums">{formatINR(c.credit_limit || 0)}</p></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">Payment Terms</p><p className="font-semibold text-slate-700 mt-0.5">{c.payment_terms || '—'}</p></div>
+                <div className="col-span-2"><p className="text-[11px] font-bold uppercase text-slate-400">Address</p><p className="text-slate-700 mt-0.5">{c.address || '—'}</p></div>
+              </div>
+              <div className="flex justify-end gap-2">
+                {can('customers:update') && (
+                  <Button size="sm" variant="primary" onClick={() => { const idx = viewRecord.index; setViewRecord(null); openEditCustomer(c, idx); }}>
+                    <Pencil className="w-3.5 h-3.5" /> Edit
+                  </Button>
+                )}
+                <Button size="sm" variant="secondary" onClick={() => setViewRecord(null)}>Close</Button>
+              </div>
+            </div>
+          );
+        })()}
+
+        {viewRecord?.type === 'suppliers' && (() => {
+          const s = viewRecord.data;
+          return (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-3 bg-[#F7FAF9] border border-[#DCE5E1] rounded-xl p-4 text-[13px]">
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">Supplier Code</p><p className="font-mono font-bold text-[#174236] mt-0.5">{s.supplier_code || '—'}</p></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">Status</p><div className="mt-1"><SupplierStatusPill status={s.status} /></div></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">Contact Person</p><p className="font-semibold text-slate-700 mt-0.5">{s.contact_person || '—'}</p></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">Phone</p><p className="font-semibold text-slate-700 mt-0.5">{s.phone || '—'}</p></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">Email</p><p className="font-semibold text-slate-700 mt-0.5 break-all">{s.email || '—'}</p></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">GSTIN</p><p className="font-mono font-semibold text-slate-700 mt-0.5">{s.GSTIN || '—'}</p></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">City / State</p><p className="font-semibold text-slate-700 mt-0.5">{[s.city, s.state].filter(Boolean).join(', ') || '—'}</p></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">Payment Terms</p><p className="font-semibold text-slate-700 mt-0.5">{s.payment_terms || '—'}</p></div>
+                <div className="col-span-2"><p className="text-[11px] font-bold uppercase text-slate-400">Address</p><p className="text-slate-700 mt-0.5">{s.address || '—'}</p></div>
+              </div>
+              <div className="flex justify-end gap-2">
+                {can('suppliers:update') && (
+                  <Button size="sm" variant="primary" onClick={() => { const idx = viewRecord.index; setViewRecord(null); openEditSupplier(s, idx); }}>
+                    <Pencil className="w-3.5 h-3.5" /> Edit
+                  </Button>
+                )}
+                <Button size="sm" variant="secondary" onClick={() => setViewRecord(null)}>Close</Button>
+              </div>
+            </div>
+          );
+        })()}
+
+        {viewRecord?.type === 'rawMaterials' && (() => {
+          const m = viewRecord.data;
+          return (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-3 bg-[#F7FAF9] border border-[#DCE5E1] rounded-xl p-4 text-[13px]">
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">Item Code</p><p className="font-mono font-bold text-[#174236] mt-0.5">{m.item_code || '—'}</p></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">Status</p><div className="mt-1"><SupplierStatusPill status={m.status || 'ACTIVE'} /></div></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">Category</p><p className="font-semibold text-slate-700 mt-0.5">{m.category || '—'}</p></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">Unit (UOM)</p><p className="font-semibold text-slate-700 mt-0.5">{m.unit || '—'}</p></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">Price / Unit</p><p className="font-bold text-[#17523F] mt-0.5 tabular-nums">{formatINR(m.price_per_unit || 0)}</p></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">Reorder Level</p><p className="font-semibold text-slate-700 mt-0.5 tabular-nums">{m.reorder_level ?? 0}</p></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">HSN Code</p><p className="font-mono font-semibold text-slate-700 mt-0.5">{m.HSN_code || '—'}</p></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">GST Rate</p><p className="font-semibold text-slate-700 mt-0.5">{m.GST_rate ?? 0}%</p></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">Default Location</p><p className="font-semibold text-slate-700 mt-0.5">{m.default_location || '—'}</p></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">Current Stock</p><p className="font-bold text-[#0F1E36] mt-0.5 tabular-nums">{m.current_stock ?? 0}</p></div>
+                {m.description && (
+                  <div className="col-span-2"><p className="text-[11px] font-bold uppercase text-slate-400">Description</p><p className="text-slate-700 mt-0.5">{m.description}</p></div>
+                )}
+              </div>
+              <div className="flex justify-end gap-2">
+                {can('raw_materials:update') && (
+                  <Button size="sm" variant="primary" onClick={() => { const idx = viewRecord.index; setViewRecord(null); openEditMaterial(m, idx); }}>
+                    <Pencil className="w-3.5 h-3.5" /> Edit
+                  </Button>
+                )}
+                <Button size="sm" variant="secondary" onClick={() => setViewRecord(null)}>Close</Button>
+              </div>
+            </div>
+          );
+        })()}
+
+        {viewRecord?.type === 'finishedGoods' && (() => {
+          const p = viewRecord.data;
+          return (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-3 bg-[#F7FAF9] border border-[#DCE5E1] rounded-xl p-4 text-[13px]">
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">Item Code</p><p className="font-mono font-bold text-[#174236] mt-0.5">{p.item_code || '—'}</p></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">Status</p><div className="mt-1"><SupplierStatusPill status={p.status || 'ACTIVE'} /></div></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">Category</p><p className="font-semibold text-slate-700 mt-0.5">{p.category || '—'}</p></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">Size</p><p className="font-semibold text-slate-700 mt-0.5">{p.size || '—'}</p></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">Unit (UOM)</p><p className="font-semibold text-slate-700 mt-0.5">{p.unit || '—'}</p></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">Selling Price</p><p className="font-bold text-[#17523F] mt-0.5 tabular-nums">{formatINR(p.price_per_unit || 0)}</p></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">HSN Code</p><p className="font-mono font-semibold text-slate-700 mt-0.5">{p.HSN_code || '—'}</p></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">GST Rate</p><p className="font-semibold text-slate-700 mt-0.5">{p.GST_rate ?? 0}%</p></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">Current Stock</p><p className="font-bold text-[#0F1E36] mt-0.5 tabular-nums">{p.current_stock ?? 0}</p></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">BOM Components</p><p className="font-semibold text-slate-700 mt-0.5">{(p.BOM_embedded || []).length} item{(p.BOM_embedded || []).length === 1 ? '' : 's'}</p></div>
+                {p.description && (
+                  <div className="col-span-2"><p className="text-[11px] font-bold uppercase text-slate-400">Description</p><p className="text-slate-700 mt-0.5">{p.description}</p></div>
+                )}
+              </div>
+              {(p.BOM_embedded || []).length > 0 && (
+                <div className="rounded-xl border border-[#DCE5E1] overflow-hidden">
+                  <table className="w-full text-left border-collapse text-[12.5px]">
+                    <thead>
+                      <tr className="bg-[#F5F9F7] border-b border-[#DCE5E1] text-slate-500 text-[11px] uppercase">
+                        <th className="px-3.5 py-2 font-bold">Material</th>
+                        <th className="px-3.5 py-2 font-bold text-right">Qty / Unit</th>
+                        <th className="px-3.5 py-2 font-bold text-right">Wastage %</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#EDF2F0]">
+                      {(p.BOM_embedded || []).map((b, idx) => (
+                        <tr key={idx}>
+                          <td className="px-3.5 py-2 font-semibold text-[#0F1E36]">{b.material_name || b.material_id}</td>
+                          <td className="px-3.5 py-2 text-right tabular-nums">{b.quantity_per_unit} {b.unit || ''}</td>
+                          <td className="px-3.5 py-2 text-right tabular-nums">{b.wastage_percent ?? 0}%</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              <div className="flex justify-end gap-2">
+                {can('finished_goods:update') && (
+                  <Button size="sm" variant="primary" onClick={() => { const idx = viewRecord.index; setViewRecord(null); openEditFinishedGood(p, idx); }}>
+                    <Pencil className="w-3.5 h-3.5" /> Edit
+                  </Button>
+                )}
+                <Button size="sm" variant="secondary" onClick={() => setViewRecord(null)}>Close</Button>
+              </div>
+            </div>
+          );
+        })()}
       </Modal>
     </div>
   );
