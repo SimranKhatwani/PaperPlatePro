@@ -19,6 +19,7 @@ router.use(['/sales-orders', '/sales-invoices'], authenticate, tenantAccess);
 router.post('/sales-orders', validateRequest(v.createSalesOrderSchema), branchAccess(), authorizePermission(PERMISSIONS.SALES_ORDERS_CREATE), ctrl.createSalesOrder);
 router.get('/sales-orders', branchAccess({ required: false }), authorizePermission(PERMISSIONS.SALES_ORDERS_READ), ctrl.listSalesOrders);
 router.get('/sales-orders/:id', authorizePermission(PERMISSIONS.SALES_ORDERS_READ), ctrl.getSalesOrderById);
+router.put('/sales-orders/:id', validateRequest(v.updateSalesOrderSchema), authorizePermission(PERMISSIONS.SALES_ORDERS_CREATE), ctrl.updateSalesOrder);
 router.post('/sales-orders/:id/confirm', authorizePermission(PERMISSIONS.SALES_ORDERS_APPROVE), ctrl.confirmSalesOrder);
 router.post('/sales-orders/:id/cancel', authorizePermission(PERMISSIONS.SALES_ORDERS_CANCEL), ctrl.cancelSalesOrder);
 

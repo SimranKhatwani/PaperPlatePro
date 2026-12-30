@@ -15,6 +15,9 @@ export const listSalesOrders = asyncHandler(async (req, res) =>
 export const getSalesOrderById = asyncHandler(async (req, res) =>
   ApiResponse.ok(res, 'Sales order fetched.', await sales.getSalesOrderByIdService(req.tenantId, req.params.id, req.auth))
 );
+export const updateSalesOrder = asyncHandler(async (req, res) =>
+  ApiResponse.ok(res, 'Sales order updated.', await sales.updateSalesOrderService(req.tenantId, req.params.id, req.body, req.auth.user_id, req.auth))
+);
 export const confirmSalesOrder = asyncHandler(async (req, res) =>
   ApiResponse.ok(res, 'Sales order confirmed.', await sales.confirmSalesOrderService(req.tenantId, req.params.id, req.auth.user_id, req.auth))
 );

@@ -3,7 +3,7 @@
  * Customer Outstanding & Customer Receipt Payments.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { Eye, Plus, RefreshCw } from 'lucide-react';
+import { Eye, Pencil, Plus, RefreshCw } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { Button, Field, inputClass, Modal, PageHeader, SectionTabs, selectClass, StatusText } from '../ui/Primitives.jsx';
@@ -22,6 +22,7 @@ export function SalesModule() {
   const [error, setError] = useState('');
 
   const [soOpen, setSoOpen] = useState(false);
+  const [editingSo, setEditingSo] = useState(null);
   const [soForm, setSoForm] = useState({ customer_id: '', product_id: '', ordered_qty: '', unit_price: '', gst_rate: 12, expected_delivery_date: '' });
 
   const [invOpen, setInvOpen] = useState(false);
@@ -80,17 +81,37 @@ export function SalesModule() {
     loadRefs();
   }, [load, loadRefs]);
 
+  const openEditSo = (r) => {
+    const first = (r.items_embedded || [])[0] || {};
+    setEditingSo(r);
+    setSoForm({
+      customer_id: r.customer_id || customers[0]?.customer_id || '',
+      product_id: first.product_id || products[0]?.product_id || '',
+      ordered_qty: first.ordered_qty !== undefined ? String(first.ordered_qty) : '',
+      unit_price: first.unit_price !== undefined ? String(first.unit_price) : '',
+      gst_rate: first.gst_rate ?? 12,
+      expected_delivery_date: r.expected_delivery_date ? String(r.expected_delivery_date).slice(0, 10) : '',
+    });
+    setSoOpen(true);
+  };
+
   const createSo = async (e) => {
     e.preventDefault();
     try {
-      await api.post('/sales-orders', {
-        branch_id: activeBranchId,
+      const payload = {
         customer_id: soForm.customer_id,
         expected_delivery_date: soForm.expected_delivery_date || null,
         items_embedded: [{ product_id: soForm.product_id, ordered_qty: Number(soForm.ordered_qty), unit_price: Number(soForm.unit_price), gst_rate: Number(soForm.gst_rate) }],
-      });
-      toast('Sales order created.');
+      };
+      if (editingSo) {
+        await api.put(`/sales-orders/${editingSo.sales_order_id}`, payload);
+        toast('Sales order updated.');
+      } else {
+        await api.post('/sales-orders', { branch_id: activeBranchId, ...payload });
+        toast('Sales order created.');
+      }
       setSoOpen(false);
+      setEditingSo(null);
       load();
     } catch (err) {
       toast(err.message, 'error');
@@ -220,6 +241,11 @@ export function SalesModule() {
             <button type="button" onClick={() => setViewSo(r)} className="inline-flex items-center gap-1 h-[28px] px-2.5 py-1 text-[12px] font-semibold leading-none rounded-md bg-white text-[#0F1E36] hover:bg-[#F4F8F6] border border-[#D4DFDA] cursor-pointer whitespace-nowrap">
               <Eye className="w-3 h-3 text-[#2F6F5E]" /> View
             </button>
+            {!['CANCELLED', 'DELIVERED'].includes(r.status) && can('sales_orders:create') && (
+              <button type="button" onClick={() => openEditSo(r)} className="inline-flex items-center gap-1 h-[28px] px-2.5 py-1 text-[12px] font-semibold leading-none rounded-md bg-white text-[#0F1E36] hover:bg-[#F4F8F6] border border-[#D4DFDA] cursor-pointer whitespace-nowrap">
+                <Pencil className="w-3 h-3 text-[#2F6F5E]" /> Edit
+              </button>
+            )}
             {r.status === 'DRAFT' && can('sales_orders:approve') && (
               <button type="button" onClick={() => confirmOrder(r.sales_order_id)} className="inline-flex items-center justify-center h-[28px] px-2.5 py-1 text-[12px] font-semibold leading-none rounded-md bg-[#174236] hover:bg-[#1E5345] text-white cursor-pointer whitespace-nowrap">
                 Confirm
@@ -317,7 +343,7 @@ export function SalesModule() {
         actions={
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" size="sm" onClick={() => { load(); loadRefs(); }}><RefreshCw className="w-3.5 h-3.5" /> Refresh</Button>
-            {tab === 'orders' && can('sales_orders:create') && <Button variant="primary" size="sm" onClick={() => { setSoForm({ customer_id: customers[0]?.customer_id || '', product_id: products[0]?.product_id || '', ordered_qty: '', unit_price: '', gst_rate: 12, expected_delivery_date: '' }); setSoOpen(true); }}><Plus className="w-3.5 h-3.5" /> New Order</Button>}
+            {tab === 'orders' && can('sales_orders:create') && <Button variant="primary" size="sm" onClick={() => { setEditingSo(null); setSoForm({ customer_id: customers[0]?.customer_id || '', product_id: products[0]?.product_id || '', ordered_qty: '', unit_price: '', gst_rate: 12, expected_delivery_date: '' }); setSoOpen(true); }}><Plus className="w-3.5 h-3.5" /> New Order</Button>}
             {tab === 'invoices' && can('invoices:create') && <Button variant="primary" size="sm" onClick={() => { setInvForm({ customer_id: customers[0]?.customer_id || '', product_id: products[0]?.product_id || '', quantity: '', unit_price: '', gst_rate: 12, post_immediately: true }); setInvOpen(true); }}><Plus className="w-3.5 h-3.5" /> New Invoice</Button>}
             {(tab === 'payments' || tab === 'outstanding') && can('payments:create') && <Button variant="primary" size="sm" onClick={() => { setRcpForm({ customer_id: customers[0]?.customer_id || '', amount: '', payment_mode: 'UPI', invoice_id: '', allocated_amount: '' }); setRcpOpen(true); }}><Plus className="w-3.5 h-3.5" /> Record Receipt</Button>}
           </div>
@@ -327,7 +353,7 @@ export function SalesModule() {
       <SectionTabs active={tab} onChange={setTab} tabs={[{ id: 'orders', label: 'Sales Orders' }, { id: 'invoices', label: 'Tax Invoices' }, { id: 'payments', label: 'Receipts' }, { id: 'outstanding', label: 'Customer Outstanding' }]} />
       <LiveTable columns={columnsMap[tab]} rows={rows} loading={loading} error={error} onRefresh={load} />
 
-      <Modal open={soOpen} onClose={() => setSoOpen(false)} title="Create Sales Order">
+      <Modal open={soOpen} onClose={() => { setSoOpen(false); setEditingSo(null); }} title={editingSo ? `Edit Sales Order — ${shortId(editingSo.sales_order_id, editingSo.order_number)}` : 'Create Sales Order'}>
         <form onSubmit={createSo} className="space-y-3">
           <Field label="Customer" required><select className={selectClass} required value={soForm.customer_id} onChange={(e) => setSoForm({ ...soForm, customer_id: e.target.value })}>{customers.map((c) => <option key={c.customer_id} value={c.customer_id}>{c.customer_name}</option>)}</select></Field>
           <Field label="Finished Good" required><select className={selectClass} required value={soForm.product_id} onChange={(e) => setSoForm({ ...soForm, product_id: e.target.value })}>{products.map((p) => <option key={p.product_id} value={p.product_id}>{p.product_name}</option>)}</select></Field>
@@ -335,7 +361,7 @@ export function SalesModule() {
           <Field label="Unit Price" required><input type="number" step="0.01" required className={inputClass} value={soForm.unit_price} onChange={(e) => setSoForm({ ...soForm, unit_price: e.target.value })} /></Field>
           <Field label="GST Rate %"><input type="number" step="0.01" className={inputClass} value={soForm.gst_rate} onChange={(e) => setSoForm({ ...soForm, gst_rate: e.target.value })} /></Field>
           <Field label="Expected Delivery Date"><input type="date" className={inputClass} value={soForm.expected_delivery_date} onChange={(e) => setSoForm({ ...soForm, expected_delivery_date: e.target.value })} /></Field>
-          <div className="flex justify-end gap-2 pt-2"><Button variant="secondary" type="button" onClick={() => setSoOpen(false)}>Cancel</Button><Button variant="primary" type="submit">Create Order</Button></div>
+          <div className="flex justify-end gap-2 pt-2"><Button variant="secondary" type="button" onClick={() => { setSoOpen(false); setEditingSo(null); }}>Cancel</Button><Button variant="primary" type="submit">{editingSo ? 'Update Order' : 'Create Order'}</Button></div>
         </form>
       </Modal>
 

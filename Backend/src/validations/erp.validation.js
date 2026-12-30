@@ -319,6 +319,25 @@ export const createSalesOrderSchema = {
   }),
 };
 
+export const updateSalesOrderSchema = {
+  body: z.object({
+    customer_id: z.string().trim().min(1).optional(),
+    order_date: z.string().optional(),
+    expected_delivery_date: z.string().nullable().optional(),
+    items_embedded: z
+      .array(
+        z.object({
+          product_id: z.string().trim().min(1),
+          ordered_qty: posNum,
+          unit_price: nonNegNum,
+          gst_rate: nonNegNum.max(100).optional(),
+        })
+      )
+      .min(1)
+      .optional(),
+  }),
+};
+
 export const createSalesInvoiceSchema = {
   body: z.object({
     branch_id: z.string().trim().min(1),

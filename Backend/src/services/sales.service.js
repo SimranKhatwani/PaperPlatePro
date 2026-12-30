@@ -137,6 +137,43 @@ export const confirmSalesOrderService = async (tenantId, salesOrderId, actorUser
   return so.toJSON();
 };
 
+export const updateSalesOrderService = async (tenantId, salesOrderId, payload, actorUserId, authContext = null) => {
+  return withTransaction(async (session) => {
+    const so = await SalesOrder.findOne({ tenant_id: tenantId, sales_order_id: salesOrderId }).session(session);
+    if (!so) throw new ApiError(404, 'Sales order not found.');
+    if (authContext) assertBranchAccess(authContext, so.branch_id, 'sales order');
+    if (['CANCELLED', 'DELIVERED'].includes(so.status)) {
+      throw new ApiError(409, `Cannot edit sales order in '${so.status}' status.`);
+    }
+
+    if (payload.customer_id) {
+      const customer = await Customer.findOne({ tenant_id: tenantId, customer_id: payload.customer_id })
+        .session(session)
+        .lean();
+      if (!customer) throw new ApiError(404, 'Customer not found.');
+      so.customer_id = customer.customer_id;
+    }
+
+    if (payload.order_date) so.order_date = new Date(payload.order_date);
+    if (payload.expected_delivery_date !== undefined) {
+      so.expected_delivery_date = payload.expected_delivery_date
+        ? new Date(payload.expected_delivery_date)
+        : null;
+    }
+
+    if (Array.isArray(payload.items_embedded) && payload.items_embedded.length > 0) {
+      const { items, totalAmount } = await buildSalesOrderItems(tenantId, payload.items_embedded, session);
+      so.items_embedded = items;
+      so.total_amount = String(totalAmount);
+      so.markModified('items_embedded');
+    }
+
+    await so.save(sessionOpt(session));
+    await logAudit({ tenantId, userId: actorUserId, action: 'UPDATE', module: 'SALES_ORDER', recordId: salesOrderId, session });
+    return so.toJSON();
+  });
+};
+
 export const cancelSalesOrderService = async (tenantId, salesOrderId, actorUserId, authContext = null) => {
   const so = await SalesOrder.findOne({ tenant_id: tenantId, sales_order_id: salesOrderId });
   if (!so) throw new ApiError(404, 'Sales order not found.');
