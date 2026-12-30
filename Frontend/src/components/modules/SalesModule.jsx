@@ -380,7 +380,28 @@ export function SalesModule() {
       <Modal open={rcpOpen} onClose={() => setRcpOpen(false)} title="Record Customer Receipt">
         <form onSubmit={recordReceipt} className="space-y-3">
           <Field label="Customer" required><select className={selectClass} required value={rcpForm.customer_id} onChange={(e) => setRcpForm({ ...rcpForm, customer_id: e.target.value })}>{customers.map((c) => <option key={c.customer_id} value={c.customer_id}>{c.customer_name}</option>)}</select></Field>
-          <Field label="Amount Received" required><input type="number" step="0.01" required className={inputClass} value={rcpForm.amount} onChange={(e) => setRcpForm({ ...rcpForm, amount: e.target.value })} /></Field>
+          <Field
+            label="Amount Received"
+            required
+            hint={(() => {
+              const inv = invoices.find((i) => i.invoice_id === rcpForm.invoice_id);
+              return inv ? `Max invoice total: ${formatINR(inv.grand_total)}` : undefined;
+            })()}
+          >
+            <input
+              type="number"
+              step="0.01"
+              min="0.01"
+              max={(() => {
+                const inv = invoices.find((i) => i.invoice_id === rcpForm.invoice_id);
+                return inv ? Number(inv.grand_total) : undefined;
+              })()}
+              required
+              className={inputClass}
+              value={rcpForm.amount}
+              onChange={(e) => setRcpForm({ ...rcpForm, amount: e.target.value })}
+            />
+          </Field>
           <Field label="Mode"><select className={selectClass} value={rcpForm.payment_mode} onChange={(e) => setRcpForm({ ...rcpForm, payment_mode: e.target.value })}><option>UPI</option><option>BANK_TRANSFER</option><option>CASH</option><option>CHEQUE</option><option>CARD</option><option>OTHER</option></select></Field>
           <Field label="Allocate to Invoice (optional)"><select className={selectClass} value={rcpForm.invoice_id} onChange={(e) => setRcpForm({ ...rcpForm, invoice_id: e.target.value })}><option value="">Unallocated</option>{invoices.filter((i) => i.status === 'POSTED').map((i) => <option key={i.invoice_id} value={i.invoice_id}>{i.invoice_number} ({formatINR(i.grand_total)})</option>)}</select></Field>
           <div className="flex justify-end gap-2 pt-2"><Button variant="secondary" type="button" onClick={() => setRcpOpen(false)}>Cancel</Button><Button variant="primary" type="submit">Save Receipt</Button></div>

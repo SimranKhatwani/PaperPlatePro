@@ -24,6 +24,9 @@ export const createMaterialIssue = asyncHandler(async (req, res) =>
 export const createProductionEntry = asyncHandler(async (req, res) =>
   ApiResponse.created(res, 'Production entry recorded (pending outbound QC).', await prod.createProductionEntryService(req.tenantId, req.branchId, req.body, req.auth.user_id))
 );
+export const sendToOutboundQc = asyncHandler(async (req, res) =>
+  ApiResponse.created(res, 'Production recorded and sent to Outbound QC.', await prod.sendToOutboundQcService(req.tenantId, req.branchId, req.body, req.auth.user_id))
+);
 export const listProductionEntries = asyncHandler(async (req, res) =>
   ApiResponse.ok(res, 'Production entries fetched.', await prod.listProductionEntriesService(req.tenantId, req.query, req.auth))
 );

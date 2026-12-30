@@ -26,6 +26,7 @@ router.post('/material-issues', validateRequest(v.createMaterialIssueSchema), br
 
 // Production Entries
 router.post('/production-entries', validateRequest(v.createProductionEntrySchema), branchAccess(), authorizePermission(PERMISSIONS.PRODUCTION_CREATE), ctrl.createProductionEntry);
+router.post('/production-entries/send-to-qc', validateRequest(v.sendToOutboundQcSchema), branchAccess(), authorizePermission(PERMISSIONS.PRODUCTION_CREATE), ctrl.sendToOutboundQc);
 router.get('/production-entries', branchAccess({ required: false }), authorizePermission(PERMISSIONS.PRODUCTION_READ), ctrl.listProductionEntries);
 
 // Packaging

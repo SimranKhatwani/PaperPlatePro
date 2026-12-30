@@ -73,6 +73,20 @@ export function ProductionModule() {
     production_notes: '',
   });
 
+  // Send to Outbound QC popup state
+  const [sendQcOpen, setSendQcOpen] = useState(false);
+  const [sendQcSaving, setSendQcSaving] = useState(false);
+  const [sendQcWo, setSendQcWo] = useState(null);
+  const [sendQcForm, setSendQcForm] = useState({
+    actual_produced_qty: '',
+    production_rejected_qty: '0',
+    production_date: todayStr(),
+    production_notes: '',
+    qc_transfer_qty: '',
+    qc_submission_date: todayStr(),
+    qc_remarks: '',
+  });
+
   const loadRefs = useCallback(async () => {
     try {
       const [fgRes, rmRes, lRes, woRes, peRes, soRes, cRes] = await Promise.all([
@@ -501,6 +515,104 @@ export function ProductionModule() {
     }
   };
 
+  // ---------------- Send to Outbound QC Helpers ----------------
+  const getWoQcStats = useCallback(
+    (wo) => {
+      if (!wo) return { planned: 0, alreadyProduced: 0, alreadySentQc: 0, remainingProd: 0 };
+      const planned = Number(wo.planned_qty || 0);
+      const entries = productions.filter((p) => p.work_order_id === wo.work_order_id && p.status !== 'CANCELLED');
+      const alreadyProduced = Number(
+        entries.reduce((s, p) => s + Number(p.produced_qty || 0), 0).toFixed(3)
+      );
+      const alreadySentQc = Number(
+        entries.reduce((s, p) => s + Number(p.sent_to_qc_qty ?? p.produced_qty ?? 0), 0).toFixed(3)
+      );
+      const remainingProd = Math.max(0, Number((planned - alreadyProduced).toFixed(3)));
+      return { planned, alreadyProduced, alreadySentQc, remainingProd };
+    },
+    [productions]
+  );
+
+  const openSendToQc = (wo) => {
+    const stats = getWoQcStats(wo);
+    setSendQcWo(wo);
+    setSendQcForm({
+      actual_produced_qty: stats.remainingProd > 0 ? String(stats.remainingProd) : '',
+      production_rejected_qty: '0',
+      production_date: todayStr(),
+      production_notes: '',
+      qc_transfer_qty: stats.remainingProd > 0 ? String(stats.remainingProd) : '',
+      qc_submission_date: todayStr(),
+      qc_remarks: '',
+    });
+    setSendQcOpen(true);
+  };
+
+  const sendQcStats = useMemo(() => {
+    const base = getWoQcStats(sendQcWo);
+    const actual = Math.max(0, Number(sendQcForm.actual_produced_qty || 0) || 0);
+    const rejected = Math.max(0, Number(sendQcForm.production_rejected_qty || 0) || 0);
+    const goodNow = Math.max(0, Number((actual - rejected).toFixed(3)));
+    const sending = Math.max(0, Number(sendQcForm.qc_transfer_qty || 0) || 0);
+    const remainingGoodNotSent = Math.max(0, Number((goodNow - sending).toFixed(3)));
+    const remainingAfterProd = Math.max(0, Number((base.remainingProd - actual).toFixed(3)));
+    return { ...base, actual, rejected, goodNow, sending, remainingGoodNotSent, remainingAfterProd };
+  }, [getWoQcStats, sendQcWo, sendQcForm]);
+
+  const submitSendToQc = async (e) => {
+    e.preventDefault();
+    if (!sendQcWo) return;
+    const actual = Number(sendQcForm.actual_produced_qty);
+    const rejected = Number(sendQcForm.production_rejected_qty || 0);
+    const transfer = Number(sendQcForm.qc_transfer_qty);
+
+    if (!Number.isFinite(actual) || actual <= 0) {
+      toast('Actual produced quantity must be greater than zero.', 'error');
+      return;
+    }
+    if (actual > sendQcStats.remainingProd + 0.001) {
+      toast(`Actual produced (${actual}) cannot exceed remaining WO quantity (${sendQcStats.remainingProd}).`, 'error');
+      return;
+    }
+    if (rejected < 0 || rejected > actual + 0.001) {
+      toast('Production rejected quantity cannot exceed actual produced quantity.', 'error');
+      return;
+    }
+    const good = Math.max(0, Number((actual - rejected).toFixed(3)));
+    if (!Number.isFinite(transfer) || transfer <= 0) {
+      toast('Quantity sending to QC must be greater than zero.', 'error');
+      return;
+    }
+    if (transfer > good + 0.001) {
+      toast(`QC transfer quantity (${transfer}) cannot exceed good produced quantity (${good}).`, 'error');
+      return;
+    }
+
+    setSendQcSaving(true);
+    try {
+      const res = await api.post('/production-entries/send-to-qc', {
+        branch_id: sendQcWo.branch_id || activeBranchId,
+        work_order_id: sendQcWo.work_order_id,
+        actual_produced_qty: actual,
+        production_rejected_qty: rejected,
+        qc_transfer_qty: transfer,
+        production_date: sendQcForm.production_date,
+        qc_submission_date: sendQcForm.qc_submission_date,
+        production_notes: sendQcForm.production_notes.trim(),
+        qc_remarks: sendQcForm.qc_remarks.trim(),
+      });
+      const qcId = res?.data?.qc_inspection?.qc_id || '';
+      toast(`Sent ${transfer} to Outbound QC${qcId ? ` (${shortId(qcId)})` : ''}.`);
+      setSendQcOpen(false);
+      setSendQcWo(null);
+      await Promise.all([load(), loadRefs()]);
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      setSendQcSaving(false);
+    }
+  };
+
   const submitIssue = async (e) => {
     e.preventDefault();
     try {
@@ -642,6 +754,15 @@ export function ProductionModule() {
               className="inline-flex items-center justify-center h-[28px] px-2.5 py-1 text-[12px] font-semibold leading-none rounded-md bg-[#174236] hover:bg-[#1E5345] text-white cursor-pointer whitespace-nowrap"
             >
               Move to WIP
+            </button>
+          )}
+          {tab === 'wip' && !r._isSalesOrder && can('production:create') && (
+            <button
+              type="button"
+              onClick={() => openSendToQc(r)}
+              className="inline-flex items-center justify-center h-[28px] px-2.5 py-1 text-[12px] font-semibold leading-none rounded-md bg-[#174236] hover:bg-[#1E5345] text-white cursor-pointer whitespace-nowrap"
+            >
+              Send to Outbound QC
             </button>
           )}
         </div>
@@ -1494,6 +1615,162 @@ export function ProductionModule() {
             </div>
           </form>
         )}
+      </Modal>
+      {/* Send to Outbound QC Modal */}
+      <Modal
+        open={sendQcOpen}
+        onClose={() => !sendQcSaving && setSendQcOpen(false)}
+        title="Send to Outbound QC"
+        subtitle={sendQcWo ? `Work Order: ${shortId(sendQcWo.work_order_id, sendQcWo.work_order_number)} — Record manufactured qty & submit to Quality Control` : ''}
+        width="max-w-2xl"
+      >
+        {sendQcWo && (() => {
+          const linkedSo = soById(sendQcWo.sales_order_id);
+          const firstProd = (sendQcWo.production_items_embedded || [])[0];
+          const unit = firstProd?.unit || 'PCS';
+          return (
+            <form onSubmit={submitSendToQc} className="space-y-5">
+              {/* Section A: Work Order Information */}
+              <div className="space-y-2.5">
+                <p className="text-[12px] font-bold uppercase tracking-wider text-[#174236] border-b border-[#E6ECE9] pb-1.5">
+                  Section A — Work Order Information
+                </p>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-[#F4F8F6] border border-[#DCE5E1] rounded-xl p-3.5 text-[12.5px]">
+                  <div>
+                    <p className="text-[10.5px] font-bold uppercase text-slate-400">Work Order #</p>
+                    <p className="font-mono font-bold text-[#174236] mt-0.5">{shortId(sendQcWo.work_order_id, sendQcWo.work_order_number)}</p>
+                  </div>
+                  <div>
+                    <p className="text-[10.5px] font-bold uppercase text-slate-400">Sales Order #</p>
+                    <p className="font-mono font-semibold text-slate-700 mt-0.5">{linkedSo ? linkedSo.order_number : 'Internal'}</p>
+                  </div>
+                  <div className="col-span-2">
+                    <p className="text-[10.5px] font-bold uppercase text-slate-400">Customer Name</p>
+                    <p className="font-bold text-[#0F1E36] mt-0.5">{linkedSo ? customerName(linkedSo.customer_id) : '—'}</p>
+                  </div>
+                  <div className="col-span-2 sm:col-span-4">
+                    <p className="text-[10.5px] font-bold uppercase text-slate-400">Finished Good / Product</p>
+                    <p className="font-semibold text-[#0F1E36] mt-0.5">{firstProd?.product_name || '—'}</p>
+                  </div>
+                  <div>
+                    <p className="text-[10.5px] font-bold uppercase text-slate-400">Planned Qty</p>
+                    <p className="font-bold text-[#0F1E36] mt-0.5 tabular-nums">{sendQcStats.planned} {unit}</p>
+                  </div>
+                  <div>
+                    <p className="text-[10.5px] font-bold uppercase text-slate-400">Already Produced</p>
+                    <p className="font-semibold text-slate-700 mt-0.5 tabular-nums">{sendQcStats.alreadyProduced} {unit}</p>
+                  </div>
+                  <div>
+                    <p className="text-[10.5px] font-bold uppercase text-slate-400">Sent to QC</p>
+                    <p className="font-semibold text-slate-700 mt-0.5 tabular-nums">{sendQcStats.alreadySentQc} {unit}</p>
+                  </div>
+                  <div>
+                    <p className="text-[10.5px] font-bold uppercase text-slate-400">Remaining Qty</p>
+                    <p className="font-extrabold text-amber-700 mt-0.5 tabular-nums">{sendQcStats.remainingProd} {unit}</p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Section B: Production Completion Details */}
+              <div className="space-y-2.5">
+                <p className="text-[12px] font-bold uppercase tracking-wider text-[#174236] border-b border-[#E6ECE9] pb-1.5">
+                  Section B — Production Completion Details
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                  <Field label={`Actual Produced (${unit})`} required hint={`Remaining: ${sendQcStats.remainingProd}`}>
+                    <input
+                      type="number"
+                      step="0.001"
+                      min="0.001"
+                      max={sendQcStats.remainingProd}
+                      required
+                      className={`${inputClass} font-bold text-[#174236]`}
+                      value={sendQcForm.actual_produced_qty}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        const rej = Number(sendQcForm.production_rejected_qty || 0);
+                        const nextGood = Math.max(0, Number(((Number(val) || 0) - rej).toFixed(3)));
+                        setSendQcForm((prev) => ({
+                          ...prev,
+                          actual_produced_qty: val,
+                          qc_transfer_qty: nextGood > 0 ? String(nextGood) : '',
+                        }));
+                      }}
+                    />
+                  </Field>
+                  <Field label={`Production Rejected (${unit})`} hint={`Max: ${sendQcStats.actual || sendQcStats.remainingProd}`}>
+                    <input
+                      type="number"
+                      step="0.001"
+                      min="0"
+                      max={sendQcStats.actual || sendQcStats.remainingProd}
+                      className={inputClass}
+                      value={sendQcForm.production_rejected_qty}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        const prod = Number(sendQcForm.actual_produced_qty || 0);
+                        const nextGood = Math.max(0, Number((prod - (Number(val) || 0)).toFixed(3)));
+                        setSendQcForm((prev) => ({
+                          ...prev,
+                          production_rejected_qty: val,
+                          qc_transfer_qty: nextGood > 0 ? String(nextGood) : '',
+                        }));
+                      }}
+                    />
+                  </Field>
+                  <Field label="Production Date" required>
+                    <input type="date" required className={inputClass} value={sendQcForm.production_date} onChange={(e) => setSendQcForm({ ...sendQcForm, production_date: e.target.value })} />
+                  </Field>
+                </div>
+                <Field label="Production Notes (optional)">
+                  <input className={inputClass} placeholder="Machine notes or rejection reason..." value={sendQcForm.production_notes} onChange={(e) => setSendQcForm({ ...sendQcForm, production_notes: e.target.value })} />
+                </Field>
+              </div>
+
+              {/* Section C: QC Transfer Details */}
+              <div className="space-y-2.5">
+                <p className="text-[12px] font-bold uppercase tracking-wider text-[#174236] border-b border-[#E6ECE9] pb-1.5">
+                  Section C — QC Transfer Details
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <Field label={`Quantity Sending to QC (${unit})`} required hint={`Max good qty: ${sendQcStats.goodNow}`}>
+                    <input
+                      type="number"
+                      step="0.001"
+                      min="0.001"
+                      max={sendQcStats.goodNow}
+                      required
+                      className={`${inputClass} font-bold text-[#174236]`}
+                      value={sendQcForm.qc_transfer_qty}
+                      onChange={(e) => setSendQcForm({ ...sendQcForm, qc_transfer_qty: e.target.value })}
+                    />
+                  </Field>
+                  <Field label="QC Submission Date" required>
+                    <input type="date" required className={inputClass} value={sendQcForm.qc_submission_date} onChange={(e) => setSendQcForm({ ...sendQcForm, qc_submission_date: e.target.value })} />
+                  </Field>
+                </div>
+                <Field label="QC Remarks (optional)">
+                  <input className={inputClass} placeholder="Instructions for QC inspector..." value={sendQcForm.qc_remarks} onChange={(e) => setSendQcForm({ ...sendQcForm, qc_remarks: e.target.value })} />
+                </Field>
+              </div>
+
+              {/* Live Quantity Summary */}
+              <div className="rounded-xl bg-[#F4F9F6] border border-[#CFE2DA] p-3.5 grid grid-cols-2 sm:grid-cols-4 gap-3 text-[12.5px]">
+                <div><p className="text-[10.5px] font-bold uppercase text-slate-500">Good Produced</p><p className="font-bold text-[#17523F] mt-0.5 tabular-nums">{sendQcStats.goodNow} {unit}</p></div>
+                <div><p className="text-[10.5px] font-bold uppercase text-slate-500">Sending to QC</p><p className="font-bold text-[#174236] mt-0.5 tabular-nums">{sendQcStats.sending} {unit}</p></div>
+                <div><p className="text-[10.5px] font-bold uppercase text-slate-500">Prod Rejected</p><p className="font-bold text-red-600 mt-0.5 tabular-nums">{sendQcStats.rejected} {unit}</p></div>
+                <div><p className="text-[10.5px] font-bold uppercase text-slate-500">Remaining WO Qty</p><p className="font-extrabold text-amber-700 mt-0.5 tabular-nums">{sendQcStats.remainingAfterProd} {unit}</p></div>
+              </div>
+
+              <div className="flex justify-end gap-2.5 pt-2 border-t border-[#E6ECE9]">
+                <Button variant="secondary" type="button" disabled={sendQcSaving} onClick={() => setSendQcOpen(false)}>Cancel</Button>
+                <Button variant="accent" type="submit" disabled={sendQcSaving || sendQcStats.remainingProd <= 0}>
+                  {sendQcSaving ? 'Sending to QC...' : 'Confirm & Send to QC'}
+                </Button>
+              </div>
+            </form>
+          );
+        })()}
       </Modal>
     </div>
   );

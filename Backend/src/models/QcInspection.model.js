@@ -15,7 +15,9 @@ const qcInspectionSchema = new mongoose.Schema(
       trim: true,
     },
     grn_id: { type: String, trim: true, default: null, index: true },
+    work_order_id: { type: String, trim: true, default: null, index: true },
     production_id: { type: String, trim: true, default: null, index: true },
+    inspection_date: { type: Date, default: Date.now },
     inspected_qty: { type: mongoose.Schema.Types.Decimal128, required: true },
     passed_qty: {
       type: mongoose.Schema.Types.Decimal128,

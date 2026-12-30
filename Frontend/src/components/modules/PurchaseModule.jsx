@@ -1852,8 +1852,29 @@ export function PurchaseModule() {
             </select>
           </Field>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Field label="Payment Amount (₹)" required>
-              <input type="number" step="0.01" min="0.01" required className={`${inputClass} font-bold text-[#174236]`} value={payForm.amount} onChange={(e) => setPayForm({ ...payForm, amount: e.target.value })} />
+            <Field
+              label="Payment Amount (₹)"
+              required
+              hint={(() => {
+                const sb = supplierBalances.find((s) => s.supplier_id === payForm.supplier_id);
+                const out = Number(sb?.outstanding_balance || 0);
+                return out > 0 ? `Max outstanding: ${formatINR(out)}` : undefined;
+              })()}
+            >
+              <input
+                type="number"
+                step="0.01"
+                min="0.01"
+                max={(() => {
+                  const sb = supplierBalances.find((s) => s.supplier_id === payForm.supplier_id);
+                  const out = Number(sb?.outstanding_balance || 0);
+                  return out > 0 ? out : undefined;
+                })()}
+                required
+                className={`${inputClass} font-bold text-[#174236]`}
+                value={payForm.amount}
+                onChange={(e) => setPayForm({ ...payForm, amount: e.target.value })}
+              />
             </Field>
             <Field label="Payment Mode">
               <select className={selectClass} value={payForm.payment_mode} onChange={(e) => setPayForm({ ...payForm, payment_mode: e.target.value })}>

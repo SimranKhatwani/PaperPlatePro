@@ -307,6 +307,20 @@ export const createProductionEntrySchema = {
   }),
 };
 
+export const sendToOutboundQcSchema = {
+  body: z.object({
+    branch_id: z.string().trim().min(1),
+    work_order_id: z.string().trim().min(1),
+    actual_produced_qty: posNum,
+    production_rejected_qty: nonNegNum.optional(),
+    qc_transfer_qty: posNum,
+    production_date: z.string().optional(),
+    qc_submission_date: z.string().optional(),
+    production_notes: z.string().trim().max(1000).optional(),
+    qc_remarks: z.string().trim().max(1000).optional(),
+  }),
+};
+
 export const createPackagingSchema = {
   body: z.object({
     branch_id: z.string().trim().min(1),

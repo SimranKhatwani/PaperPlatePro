@@ -53,6 +53,34 @@ export function QualityControlModule() {
 
   const handleCreate = async (e) => {
     e.preventDefault();
+    const inspected = Number(form.inspected_qty || 0);
+    const passed = Number(form.passed_qty || 0);
+    const rejected = Number(form.rejected_qty || 0);
+
+    let sourceMax = null;
+    if (form.qc_type === 'INBOUND' && form.grn_id) {
+      const grn = grns.find((g) => g.grn_id === form.grn_id);
+      if (grn) {
+        sourceMax = (grn.received_items_embedded || []).reduce((s, i) => s + Number(i.received_qty || 0), 0);
+      }
+    } else if (form.qc_type === 'OUTBOUND' && form.production_id) {
+      const prod = productions.find((p) => p.production_id === form.production_id);
+      if (prod) sourceMax = Number(prod.sent_to_qc_qty ?? prod.produced_qty ?? 0);
+    }
+
+    if (inspected <= 0) {
+      toast('Inspected quantity must be greater than zero.', 'error');
+      return;
+    }
+    if (sourceMax !== null && sourceMax > 0 && inspected > sourceMax + 0.001) {
+      toast(`Inspected qty (${inspected}) cannot exceed available source quantity (${sourceMax}).`, 'error');
+      return;
+    }
+    if (passed < 0 || rejected < 0 || passed + rejected > inspected + 0.001) {
+      toast(`Passed (${passed}) + Rejected (${rejected}) cannot exceed Inspected quantity (${inspected}).`, 'error');
+      return;
+    }
+
     try {
       await api.post('/qc-inspections', {
         branch_id: activeBranchId,
@@ -178,9 +206,33 @@ export function QualityControlModule() {
           ) : (
             <Field label="Production Entry" required><select className={selectClass} required value={form.production_id} onChange={(e) => setForm({ ...form, production_id: e.target.value })}><option value="">Select Production</option>{productions.map((p) => <option key={p.production_id} value={p.production_id}>{p.production_id} (qty: {p.produced_qty})</option>)}</select></Field>
           )}
-          <Field label="Inspected Qty" required><input type="number" step="0.001" required className={inputClass} value={form.inspected_qty} onChange={(e) => setForm({ ...form, inspected_qty: e.target.value })} /></Field>
-          <Field label="Passed Qty" required><input type="number" step="0.001" required className={inputClass} value={form.passed_qty} onChange={(e) => setForm({ ...form, passed_qty: e.target.value })} /></Field>
-          <Field label="Rejected Qty" required><input type="number" step="0.001" required className={inputClass} value={form.rejected_qty} onChange={(e) => setForm({ ...form, rejected_qty: e.target.value })} /></Field>
+          {(() => {
+            const maxSource = form.qc_type === 'INBOUND'
+              ? (() => {
+                  const grn = grns.find((g) => g.grn_id === form.grn_id);
+                  return grn ? (grn.received_items_embedded || []).reduce((s, i) => s + Number(i.received_qty || 0), 0) : null;
+                })()
+              : (() => {
+                  const prod = productions.find((p) => p.production_id === form.production_id);
+                  return prod ? Number(prod.sent_to_qc_qty ?? prod.produced_qty ?? 0) : null;
+                })();
+            const inspectedNum = Number(form.inspected_qty || 0);
+            const passedNum = Number(form.passed_qty || 0);
+            const maxRej = Math.max(0, Number((inspectedNum - passedNum).toFixed(3)));
+            return (
+              <>
+                <Field label="Inspected Qty" required hint={maxSource !== null && maxSource > 0 ? `Max available: ${maxSource}` : undefined}>
+                  <input type="number" step="0.001" min="0.001" max={maxSource !== null && maxSource > 0 ? maxSource : undefined} required className={inputClass} value={form.inspected_qty} onChange={(e) => setForm({ ...form, inspected_qty: e.target.value })} />
+                </Field>
+                <Field label="Passed Qty" required hint={inspectedNum > 0 ? `Max: ${inspectedNum}` : undefined}>
+                  <input type="number" step="0.001" min="0" max={inspectedNum > 0 ? inspectedNum : undefined} required className={inputClass} value={form.passed_qty} onChange={(e) => setForm({ ...form, passed_qty: e.target.value })} />
+                </Field>
+                <Field label="Rejected Qty" required hint={inspectedNum > 0 ? `Max remaining: ${maxRej}` : undefined}>
+                  <input type="number" step="0.001" min="0" max={inspectedNum > 0 ? maxRej : undefined} required className={inputClass} value={form.rejected_qty} onChange={(e) => setForm({ ...form, rejected_qty: e.target.value })} />
+                </Field>
+              </>
+            );
+          })()}
           <Field label="Remarks"><input className={inputClass} value={form.remarks} onChange={(e) => setForm({ ...form, remarks: e.target.value })} /></Field>
           <div className="flex justify-end gap-2 pt-2"><Button variant="secondary" type="button" onClick={() => setCreateOpen(false)}>Cancel</Button><Button variant="primary" type="submit">Save Inspection</Button></div>
         </form>

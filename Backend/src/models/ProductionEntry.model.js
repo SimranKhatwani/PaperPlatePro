@@ -9,6 +9,15 @@ const productionEntrySchema = new mongoose.Schema(
     branch_id: { type: String, required: true, trim: true, index: true },
     work_order_id: { type: String, required: true, trim: true, index: true },
     produced_qty: { type: mongoose.Schema.Types.Decimal128, required: true },
+    rejected_qty: {
+      type: mongoose.Schema.Types.Decimal128,
+      default: () => mongoose.Types.Decimal128.fromString('0'),
+    },
+    sent_to_qc_qty: {
+      type: mongoose.Schema.Types.Decimal128,
+      default: () => mongoose.Types.Decimal128.fromString('0'),
+    },
+    notes: { type: String, trim: true, default: '' },
     production_date: { type: Date, required: true, default: Date.now },
     status: {
       type: String,
@@ -26,6 +35,8 @@ const productionEntrySchema = new mongoose.Schema(
     toJSON: {
       transform(_doc, ret) {
         ret.produced_qty = toNumber(ret.produced_qty);
+        ret.rejected_qty = toNumber(ret.rejected_qty);
+        ret.sent_to_qc_qty = toNumber(ret.sent_to_qc_qty);
         delete ret._id;
         return ret;
       },

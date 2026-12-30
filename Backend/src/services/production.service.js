@@ -505,6 +505,118 @@ export const createProductionEntryService = async (tenantId, branchId, payload, 
   });
 };
 
+export const sendToOutboundQcService = async (tenantId, branchId, payload, actorUserId) => {
+  return withTransaction(async (session) => {
+    const wo = await WorkOrder.findOne({
+      tenant_id: tenantId,
+      branch_id: branchId,
+      work_order_id: payload.work_order_id,
+    }).session(session);
+    if (!wo) throw new ApiError(404, 'Work order not found in this branch.');
+    if (['COMPLETED', 'CANCELLED'].includes(wo.status)) {
+      throw new ApiError(409, `Cannot send to Outbound QC for work order in '${wo.status}' status.`);
+    }
+
+    const actualProduced = round3(payload.actual_produced_qty);
+    const prodRejected = round3(payload.production_rejected_qty ?? 0);
+    const qcTransferQty = round3(payload.qc_transfer_qty);
+
+    if (actualProduced <= 0) {
+      throw new ApiError(400, 'Actual produced quantity must be greater than zero.');
+    }
+    if (prodRejected < 0 || prodRejected > actualProduced + 0.001) {
+      throw new ApiError(400, `Production rejected quantity (${prodRejected}) cannot exceed actual produced quantity (${actualProduced}).`);
+    }
+    const goodProduced = round3(Math.max(0, actualProduced - prodRejected));
+    if (qcTransferQty <= 0) {
+      throw new ApiError(400, 'Quantity sending to QC must be greater than zero.');
+    }
+    if (qcTransferQty > goodProduced + 0.001) {
+      throw new ApiError(
+        409,
+        `QC transfer quantity (${qcTransferQty}) exceeds available good produced quantity (${goodProduced}).`
+      );
+    }
+
+    const existingEntries = await ProductionEntry.find({
+      tenant_id: tenantId,
+      work_order_id: wo.work_order_id,
+      status: { $ne: 'CANCELLED' },
+    })
+      .session(session)
+      .lean();
+    const totalProducedBefore = round3(existingEntries.reduce((s, p) => s + toNumber(p.produced_qty), 0));
+    const plannedTotal = toNumber(wo.planned_qty);
+    const remainingBefore = round3(Math.max(0, plannedTotal - totalProducedBefore));
+
+    if (actualProduced > remainingBefore + 0.001) {
+      throw new ApiError(
+        409,
+        `Actual produced quantity (${actualProduced}) exceeds remaining Work Order quantity (${remainingBefore}).`
+      );
+    }
+
+    const productionId = generateId('PRD');
+    const [entry] = await ProductionEntry.create(
+      [
+        {
+          production_id: productionId,
+          tenant_id: tenantId,
+          branch_id: branchId,
+          work_order_id: wo.work_order_id,
+          produced_qty: String(actualProduced),
+          rejected_qty: String(prodRejected),
+          sent_to_qc_qty: String(qcTransferQty),
+          notes: payload.production_notes ? payload.production_notes.trim() : '',
+          production_date: payload.production_date ? new Date(payload.production_date) : new Date(),
+          status: 'PENDING_QC',
+        },
+      ],
+      sessionOpt(session)
+    );
+
+    const [qc] = await QcInspection.create(
+      [
+        {
+          qc_id: generateId('QC'),
+          tenant_id: tenantId,
+          branch_id: branchId,
+          qc_type: 'OUTBOUND',
+          work_order_id: wo.work_order_id,
+          production_id: productionId,
+          inspection_date: payload.qc_submission_date ? new Date(payload.qc_submission_date) : new Date(),
+          inspected_qty: String(qcTransferQty),
+          passed_qty: String(qcTransferQty),
+          rejected_qty: '0',
+          remarks: payload.qc_remarks ? payload.qc_remarks.trim() : '',
+          status: 'PENDING',
+        },
+      ],
+      sessionOpt(session)
+    );
+
+    // Update Work Order produced_qty progress (keep remaining in WIP)
+    const newTotalProduced = round3(totalProducedBefore + actualProduced);
+    if (Array.isArray(wo.production_items_embedded) && wo.production_items_embedded.length > 0) {
+      wo.production_items_embedded[0].produced_qty = String(
+        round3(toNumber(wo.production_items_embedded[0].produced_qty) + actualProduced)
+      );
+      wo.markModified('production_items_embedded');
+    }
+    if (wo.status === 'PENDING') wo.status = 'WORK_IN_PROCESS';
+    await wo.save(sessionOpt(session));
+
+    await logAudit({ tenantId, userId: actorUserId, action: 'CREATE', module: 'PRODUCTION_ENTRY', recordId: productionId, session });
+    await logAudit({ tenantId, userId: actorUserId, action: 'SEND_TO_OUTBOUND_QC', module: 'QC_INSPECTION', recordId: qc.qc_id, session });
+
+    return {
+      production_entry: entry.toJSON(),
+      qc_inspection: qc.toJSON(),
+      remaining_production_qty: round3(Math.max(0, plannedTotal - newTotalProduced)),
+    };
+  });
+};
+
 export const listProductionEntriesService = async (tenantId, query = {}, authContext = null) => {
   const { page, limit, skip, sort } = parsePagination(query, '-production_date');
   const filter = { tenant_id: tenantId };

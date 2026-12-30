@@ -602,7 +602,32 @@ export function InventoryModule() {
           <Field label="To Location" required><select className={selectClass} required value={trfForm.to_location_id} onChange={(e) => setTrfForm({ ...trfForm, to_location_id: e.target.value })}>{locations.map((l) => <option key={l.location_id} value={l.location_id}>{l.location_name}</option>)}</select></Field>
           <Field label="Item Type"><select className={selectClass} value={trfForm.item_type} onChange={(e) => setTrfForm({ ...trfForm, item_type: e.target.value, item_id: '' })}><option value="RAW_MATERIAL">RAW_MATERIAL</option><option value="FINISHED_GOOD">FINISHED_GOOD</option></select></Field>
           <Field label="Item" required><select className={selectClass} required value={trfForm.item_id} onChange={(e) => setTrfForm({ ...trfForm, item_id: e.target.value })}><option value="">Select</option>{itemsFor(trfForm.item_type).map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}</select></Field>
-          <Field label="Quantity" required><input type="number" step="0.001" required className={inputClass} value={trfForm.quantity} onChange={(e) => setTrfForm({ ...trfForm, quantity: e.target.value })} /></Field>
+          <Field
+            label="Quantity"
+            required
+            hint={(() => {
+              const list = trfForm.item_type === 'RAW_MATERIAL' ? rawMaterials : finishedGoods;
+              const item = list.find((x) => (x.material_id || x.product_id) === trfForm.item_id);
+              const stock = Number(item?.current_stock || 0);
+              return stock > 0 ? `Max available: ${stock} ${item?.unit || ''}` : undefined;
+            })()}
+          >
+            <input
+              type="number"
+              step="0.001"
+              min="0.001"
+              max={(() => {
+                const list = trfForm.item_type === 'RAW_MATERIAL' ? rawMaterials : finishedGoods;
+                const item = list.find((x) => (x.material_id || x.product_id) === trfForm.item_id);
+                const stock = Number(item?.current_stock || 0);
+                return stock > 0 ? stock : undefined;
+              })()}
+              required
+              className={inputClass}
+              value={trfForm.quantity}
+              onChange={(e) => setTrfForm({ ...trfForm, quantity: e.target.value })}
+            />
+          </Field>
           <Field label="Roll ID (optional)"><input className={inputClass} value={trfForm.roll_id} onChange={(e) => setTrfForm({ ...trfForm, roll_id: e.target.value })} /></Field>
           <div className="flex justify-end gap-2 pt-2"><Button variant="secondary" type="button" onClick={() => setTrfOpen(false)}>Cancel</Button><Button variant="primary" type="submit">Transfer</Button></div>
         </form>
