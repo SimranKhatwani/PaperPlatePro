@@ -4,7 +4,7 @@
  * Includes Edit and Delete (or safe ledger reversal) actions across all 5 tabs.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowLeftRight, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { ArrowLeftRight, Eye, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { Button, Field, inputClass, Modal, PageHeader, SectionTabs, selectClass, StatusText } from '../ui/Primitives.jsx';
@@ -17,6 +17,7 @@ export function InventoryModule() {
   const [tab, setTab] = useState('rawMaterials');
   const [rows, setRows] = useState([]);
   const [locations, setLocations] = useState([]);
+  const [suppliers, setSuppliers] = useState([]);
   const [rawMaterials, setRawMaterials] = useState([]);
   const [finishedGoods, setFinishedGoods] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -37,10 +38,31 @@ export function InventoryModule() {
   const [editingFgId, setEditingFgId] = useState(null);
   const [fgForm, setFgForm] = useState({ product_name: '', size: '', unit: 'PCS', is_active: true });
 
-  // Roll edit modal
+  // Roll create / view / edit modals
   const [rollOpen, setRollOpen] = useState(false);
   const [editingRollId, setEditingRollId] = useState(null);
   const [rollForm, setRollForm] = useState({ roll_number: '', received_weight: '', status: 'AVAILABLE' });
+  const [viewRoll, setViewRoll] = useState(null);
+  const [addRollOpen, setAddRollOpen] = useState(false);
+  const [addRollSaving, setAddRollSaving] = useState(false);
+  const [addRollForm, setAddRollForm] = useState({
+    traceability_code: 'ROLL-001',
+    roll_number: '',
+    material_id: '',
+    supplier_id: '',
+    grn_id: '',
+    batch_lot_no: '',
+    received_date: new Date().toISOString().slice(0, 10),
+    location_id: '',
+    width_in: '',
+    length_m: '',
+    gross_weight: '',
+    net_weight: '',
+    gsm_avg: '',
+    status: 'AVAILABLE',
+    notes: '',
+    is_active: true,
+  });
 
   // Transfer & Adjust modals
   const [trfOpen, setTrfOpen] = useState(false);
@@ -51,14 +73,16 @@ export function InventoryModule() {
 
   const loadRefs = useCallback(async () => {
     try {
-      const [lRes, rmRes, fgRes] = await Promise.all([
+      const [lRes, rmRes, fgRes, sRes] = await Promise.all([
         api.get('/stock-locations', { params: { branch_id: activeBranchId || undefined } }),
         api.get('/raw-materials', { params: { limit: 100 } }),
         api.get('/finished-goods', { params: { limit: 100 } }),
+        api.get('/suppliers', { params: { limit: 100 } }),
       ]);
       setLocations(extractItems(lRes));
       setRawMaterials(extractItems(rmRes));
       setFinishedGoods(extractItems(fgRes));
+      setSuppliers(extractItems(sRes));
     } catch {
       // handled per tab
     }
@@ -363,6 +387,75 @@ export function InventoryModule() {
     }
   };
 
+  const openAddRoll = (preselectedMaterialId = '') => {
+    const rollUnitMats = rawMaterials.filter((m) => String(m.unit || '').toUpperCase() === 'ROLL');
+    const defaultMat = preselectedMaterialId || rollUnitMats[0]?.material_id || rawMaterials[0]?.material_id || '';
+    const realRollCount = tab === 'rolls' ? rows.filter((r) => !r._isVirtualMaterial).length : 0;
+    const nextCode = `ROLL-${String(realRollCount + 1).padStart(3, '0')}`;
+    setAddRollForm({
+      traceability_code: nextCode,
+      roll_number: '',
+      material_id: defaultMat,
+      supplier_id: '',
+      grn_id: '',
+      batch_lot_no: '',
+      received_date: new Date().toISOString().slice(0, 10),
+      location_id: locations[0]?.location_id || '',
+      width_in: '',
+      length_m: '',
+      gross_weight: '',
+      net_weight: '',
+      gsm_avg: '',
+      status: 'AVAILABLE',
+      notes: '',
+      is_active: true,
+    });
+    setAddRollOpen(true);
+  };
+
+  const handleCreateRoll = async (e) => {
+    e.preventDefault();
+    const net = Number(addRollForm.net_weight);
+    const gross = addRollForm.gross_weight !== '' ? Number(addRollForm.gross_weight) : net;
+    if (!Number.isFinite(net) || net <= 0) {
+      toast('Net weight must be greater than zero.', 'error');
+      return;
+    }
+    if (Number.isFinite(gross) && gross > 0 && net > gross) {
+      toast(`Net weight (${net} KG) cannot exceed Gross weight (${gross} KG).`, 'error');
+      return;
+    }
+    setAddRollSaving(true);
+    try {
+      await api.post('/rolls', {
+        branch_id: activeBranchId,
+        traceability_code: addRollForm.traceability_code,
+        roll_number: addRollForm.roll_number.trim(),
+        material_id: addRollForm.material_id,
+        supplier_id: addRollForm.supplier_id || null,
+        grn_id: addRollForm.grn_id.trim() || 'MANUAL',
+        batch_lot_no: addRollForm.batch_lot_no.trim(),
+        received_date: addRollForm.received_date,
+        location_id: addRollForm.location_id,
+        width_in: addRollForm.width_in,
+        length_m: addRollForm.length_m,
+        gross_weight: gross,
+        net_weight: net,
+        gsm_avg: addRollForm.gsm_avg,
+        status: addRollForm.status,
+        notes: addRollForm.notes.trim(),
+        is_active: addRollForm.is_active,
+      });
+      toast('Roll added and stock posted to ledger.');
+      setAddRollOpen(false);
+      await Promise.all([load(), loadRefs()]);
+    } catch (err) {
+      toast(err.message || 'Failed to add roll.', 'error');
+    } finally {
+      setAddRollSaving(false);
+    }
+  };
+
   // ---------------- Display Helpers ----------------
   const materialCode = (id) => {
     const m = rawMaterials.find((x) => x.material_id === id);
@@ -446,21 +539,65 @@ export function InventoryModule() {
       },
     ],
     rolls: [
-      { key: 'roll_number', label: 'Roll #', render: (r) => codeBadge(r.roll_id, shortId(r.roll_id, r.roll_number)) },
-      { key: 'material_id', label: 'Material', render: (r) => codeBadge(r.material_id, materialCode(r.material_id)) },
-      { key: 'received_weight', label: 'Received' },
-      { key: 'consumed_weight', label: 'Consumed' },
-      { key: 'remaining_weight', label: 'Remaining' },
-      { key: 'loc', label: 'Current Location', render: (r) => r.current_location?.location_name || r.current_location?.location_code || locationLabel(r.current_location?.location_id) || '—' },
-      { key: 'status', label: 'Status', render: (r) => <StatusText status={r.status} /> },
+      {
+        key: 'roll_number',
+        label: 'Roll #',
+        render: (r) => r._isVirtualMaterial
+          ? <span className="font-mono text-[12px] text-slate-400 italic">No roll yet</span>
+          : codeBadge(r.roll_id, shortId(r.roll_id, r.traceability_code || r.roll_number)),
+      },
+      {
+        key: 'material_id',
+        label: 'Material',
+        render: (r) => {
+          const mat = rawMaterials.find((m) => m.material_id === r.material_id);
+          return (
+            <div className="leading-tight">
+              {codeBadge(r.material_id, materialCode(r.material_id))}
+              {mat?.material_name && <div className="text-[11px] text-slate-500 truncate max-w-[180px]">{mat.material_name}</div>}
+            </div>
+          );
+        },
+      },
+      { key: 'received_weight', label: 'Received (KG)', render: (r) => r._isVirtualMaterial ? '—' : `${r.received_weight ?? 0}` },
+      { key: 'consumed_weight', label: 'Consumed', render: (r) => r._isVirtualMaterial ? '—' : `${r.consumed_weight ?? 0}` },
+      { key: 'remaining_weight', label: 'Remaining', render: (r) => r._isVirtualMaterial ? '—' : `${r.remaining_weight ?? 0}` },
+      { key: 'loc', label: 'Current Location', render: (r) => r._isVirtualMaterial ? '—' : (r.current_location?.location_name || r.current_location?.location_code || locationLabel(r.current_location?.location_id) || '—') },
+      {
+        key: 'status',
+        label: 'Status',
+        render: (r) => r._isVirtualMaterial
+          ? <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200 whitespace-nowrap">Unit: ROLL</span>
+          : <StatusText status={r.status} />,
+      },
       {
         key: 'actions',
         label: 'Actions',
-        render: (r) =>
-          actionButtons(
-            can('inventory:adjust') ? () => openEditRoll(r) : null,
-            can('inventory:adjust') ? () => handleDeleteRoll(r) : null
-          ),
+        render: (r) => r._isVirtualMaterial ? (
+          can('inventory:adjust') ? (
+            <button
+              type="button"
+              onClick={() => openAddRoll(r.material_id)}
+              className="inline-flex items-center gap-1 h-[28px] px-2.5 py-1 text-[12px] font-semibold leading-none rounded-md bg-[#174236] hover:bg-[#1E5345] text-white cursor-pointer whitespace-nowrap"
+            >
+              <Plus className="w-3 h-3" /> Add Roll
+            </button>
+          ) : '—'
+        ) : (
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setViewRoll(r)}
+              className="inline-flex items-center gap-1 h-[28px] px-2.5 py-1 text-[12px] font-semibold leading-none rounded-md bg-white text-[#0F1E36] hover:bg-[#F4F8F6] border border-[#D4DFDA] cursor-pointer whitespace-nowrap"
+            >
+              <Eye className="w-3 h-3 text-[#2F6F5E]" /> View
+            </button>
+            {actionButtons(
+              can('inventory:adjust') ? () => openEditRoll(r) : null,
+              can('inventory:adjust') ? () => handleDeleteRoll(r) : null
+            )}
+          </div>
+        ),
       },
     ],
     ledger: [
@@ -517,13 +654,37 @@ export function InventoryModule() {
             <Button variant="secondary" size="sm" onClick={() => { load(); loadRefs(); }}><RefreshCw className="w-3.5 h-3.5" /> Refresh</Button>
             {can('inventory:transfer') && <Button variant="secondary" size="sm" onClick={() => { setTrfForm({ from_location_id: locations[0]?.location_id || '', to_location_id: locations[1]?.location_id || '', item_type: 'RAW_MATERIAL', item_id: rawMaterials[0]?.material_id || '', quantity: '', roll_id: '' }); setTrfOpen(true); }}><ArrowLeftRight className="w-3.5 h-3.5" /> Transfer</Button>}
             {can('inventory:adjust') && <Button variant="secondary" size="sm" onClick={() => { setAdjForm({ location_id: locations[0]?.location_id || '', item_type: 'RAW_MATERIAL', item_id: rawMaterials[0]?.material_id || '', direction: 'IN', quantity: '' }); setAdjOpen(true); }}><Plus className="w-3.5 h-3.5" /> Adjust</Button>}
+            {tab === 'rolls' && can('inventory:adjust') && <Button variant="primary" size="sm" onClick={() => openAddRoll()}><Plus className="w-3.5 h-3.5" /> Add Roll</Button>}
             {tab === 'locations' && can('inventory:locations_manage') && <Button variant="primary" size="sm" onClick={openCreateLoc}><Plus className="w-3.5 h-3.5" /> Add Location</Button>}
           </div>
         }
       />
 
       <SectionTabs active={tab} onChange={setTab} tabs={[{ id: 'rawMaterials', label: 'Raw Materials' }, { id: 'finishedGoods', label: 'Finished Goods' }, { id: 'rolls', label: 'Roll Traceability' }, { id: 'ledger', label: 'Stock Ledger' }, { id: 'locations', label: 'Stock Locations' }]} />
-      <LiveTable columns={columnsMap[tab]} rows={rows} loading={loading} error={error} onRefresh={load} />
+      <LiveTable
+        columns={columnsMap[tab]}
+        rows={
+          tab === 'rolls'
+            ? [
+                ...rows,
+                ...rawMaterials
+                  .filter(
+                    (m) =>
+                      String(m.unit || '').toUpperCase() === 'ROLL' &&
+                      !rows.some((r) => r.material_id === m.material_id)
+                  )
+                  .map((m) => ({
+                    roll_id: `MAT-ROLL-${m.material_id}`,
+                    material_id: m.material_id,
+                    _isVirtualMaterial: true,
+                  })),
+              ]
+            : rows
+        }
+        loading={loading}
+        error={error}
+        onRefresh={load}
+      />
 
       {/* Create / Edit Stock Location Modal */}
       <Modal open={locOpen} onClose={() => setLocOpen(false)} title={editingLocId ? 'Edit Stock Location' : 'Create Stock Location'}>
@@ -574,6 +735,271 @@ export function InventoryModule() {
           </label>
           <div className="flex justify-end gap-2 pt-2"><Button variant="secondary" type="button" onClick={() => setFgOpen(false)}>Cancel</Button><Button variant="primary" type="submit">Update</Button></div>
         </form>
+      </Modal>
+
+      {/* Add New Roll (Manual Intake) Modal */}
+      <Modal
+        open={addRollOpen}
+        onClose={() => setAddRollOpen(false)}
+        title="Add New Roll (Manual Intake)"
+        width="max-w-3xl"
+      >
+        <form onSubmit={handleCreateRoll} className="space-y-4">
+          <p className="text-[12.5px] text-slate-500 -mt-2">
+            Saving a manual roll posts an atomic raw material stock intake (Net Weight in KG).
+          </p>
+
+          {/* Section 1: Roll Identification */}
+          <div className="space-y-3 border-t border-[#E6ECE9] pt-3">
+            <p className="text-[11px] font-extrabold uppercase tracking-[0.08em] text-[#174236]">Roll Identification</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Field label="Traceability Code">
+                <input
+                  className={`${inputClass} bg-[#F4F8F6] font-mono font-bold text-[#174236]`}
+                  readOnly
+                  value={addRollForm.traceability_code}
+                />
+              </Field>
+              <Field label="Roll No." required>
+                <input
+                  className={inputClass}
+                  required
+                  placeholder="E.G. R-1045-01"
+                  value={addRollForm.roll_number}
+                  onChange={(e) => setAddRollForm({ ...addRollForm, roll_number: e.target.value })}
+                />
+              </Field>
+            </div>
+            <Field label="Raw Material (Paper Roll)" required>
+              <select
+                className={selectClass}
+                required
+                value={addRollForm.material_id}
+                onChange={(e) => setAddRollForm({ ...addRollForm, material_id: e.target.value })}
+              >
+                <option value="">Select raw material...</option>
+                {rawMaterials.map((m) => (
+                  <option key={m.material_id} value={m.material_id}>
+                    {shortId(m.material_id, m.item_code)} — {m.material_name} ({m.unit})
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <Field label="Supplier">
+                <select
+                  className={selectClass}
+                  value={addRollForm.supplier_id}
+                  onChange={(e) => setAddRollForm({ ...addRollForm, supplier_id: e.target.value })}
+                >
+                  <option value="">Select supplier (optional)...</option>
+                  {suppliers.map((s) => (
+                    <option key={s.supplier_id} value={s.supplier_id}>
+                      {shortId(s.supplier_id, s.supplier_code)} — {s.supplier_name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="GRN No.">
+                <input
+                  className={inputClass}
+                  placeholder="OPTIONAL REF"
+                  value={addRollForm.grn_id}
+                  onChange={(e) => setAddRollForm({ ...addRollForm, grn_id: e.target.value })}
+                />
+              </Field>
+              <Field label="Batch / Lot No.">
+                <input
+                  className={inputClass}
+                  placeholder="Optional lot"
+                  value={addRollForm.batch_lot_no}
+                  onChange={(e) => setAddRollForm({ ...addRollForm, batch_lot_no: e.target.value })}
+                />
+              </Field>
+            </div>
+          </div>
+
+          {/* Section 2: Receipt */}
+          <div className="space-y-3 border-t border-[#E6ECE9] pt-3">
+            <p className="text-[11px] font-extrabold uppercase tracking-[0.08em] text-[#174236]">Receipt</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Field label="Received Date" required>
+                <input
+                  type="date"
+                  required
+                  className={inputClass}
+                  value={addRollForm.received_date}
+                  onChange={(e) => setAddRollForm({ ...addRollForm, received_date: e.target.value })}
+                />
+              </Field>
+              <Field label="Location / Warehouse" required>
+                <select
+                  className={selectClass}
+                  required
+                  value={addRollForm.location_id}
+                  onChange={(e) => setAddRollForm({ ...addRollForm, location_id: e.target.value })}
+                >
+                  <option value="">Select warehouse / godown...</option>
+                  {locations.map((l) => (
+                    <option key={l.location_id} value={l.location_id}>
+                      {l.location_code ? `${l.location_code} — ` : ''}{l.location_name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+          </div>
+
+          {/* Section 3: Roll Specification */}
+          <div className="space-y-3 border-t border-[#E6ECE9] pt-3">
+            <p className="text-[11px] font-extrabold uppercase tracking-[0.08em] text-[#174236]">Roll Specification</p>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <Field label="Width (IN)">
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  placeholder="e.g. 24"
+                  className={inputClass}
+                  value={addRollForm.width_in}
+                  onChange={(e) => setAddRollForm({ ...addRollForm, width_in: e.target.value })}
+                />
+              </Field>
+              <Field label="Length (M)">
+                <input
+                  type="number"
+                  step="0.001"
+                  min="0.001"
+                  max="50000"
+                  placeholder="0.001-50,000"
+                  className={inputClass}
+                  value={addRollForm.length_m}
+                  onChange={(e) => setAddRollForm({ ...addRollForm, length_m: e.target.value })}
+                />
+              </Field>
+              <Field label="Gross Weight (KG)" required>
+                <input
+                  type="number"
+                  step="0.001"
+                  min="0.001"
+                  max="10000"
+                  required
+                  placeholder="Max 10,000"
+                  className={inputClass}
+                  value={addRollForm.gross_weight}
+                  onChange={(e) => setAddRollForm({ ...addRollForm, gross_weight: e.target.value })}
+                />
+              </Field>
+              <Field
+                label="Net Weight (KG)"
+                required
+                hint={addRollForm.gross_weight ? `≤ ${addRollForm.gross_weight} KG (G.W.)` : '≤ Gross Weight'}
+              >
+                <input
+                  type="number"
+                  step="0.001"
+                  min="0.001"
+                  max={addRollForm.gross_weight ? Number(addRollForm.gross_weight) : 10000}
+                  required
+                  placeholder="≤ G.W."
+                  className={inputClass}
+                  value={addRollForm.net_weight}
+                  onChange={(e) => setAddRollForm({ ...addRollForm, net_weight: e.target.value })}
+                />
+              </Field>
+              <Field label="GSM / Average">
+                <input
+                  type="number"
+                  step="0.1"
+                  min="0"
+                  placeholder="e.g. 120.5"
+                  className={inputClass}
+                  value={addRollForm.gsm_avg}
+                  onChange={(e) => setAddRollForm({ ...addRollForm, gsm_avg: e.target.value })}
+                />
+              </Field>
+              <Field label="Condition Status">
+                <select
+                  className={selectClass}
+                  value={addRollForm.status}
+                  onChange={(e) => setAddRollForm({ ...addRollForm, status: e.target.value })}
+                >
+                  <option value="AVAILABLE">Available</option>
+                  <option value="PENDING_QC">Pending QC</option>
+                  <option value="PARTIALLY_CONSUMED">Partially Consumed</option>
+                  <option value="REJECTED">Rejected</option>
+                  <option value="RETURNED">Returned</option>
+                </select>
+              </Field>
+            </div>
+            <Field label="Notes">
+              <textarea
+                rows={2}
+                placeholder="Optional notes or remarks..."
+                className={`${inputClass} h-auto py-2 resize-none`}
+                value={addRollForm.notes}
+                onChange={(e) => setAddRollForm({ ...addRollForm, notes: e.target.value })}
+              />
+            </Field>
+            <label className="inline-flex items-center gap-2 text-[13px] font-medium text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                className="accent-[#174236] w-4 h-4 rounded"
+                checked={addRollForm.is_active}
+                onChange={(e) => setAddRollForm({ ...addRollForm, is_active: e.target.checked })}
+              />
+              Record Active
+            </label>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-[#E6ECE9]">
+            <Button variant="secondary" type="button" onClick={() => setAddRollOpen(false)}>Cancel</Button>
+            <Button variant="primary" type="submit" disabled={addRollSaving}>
+              {addRollSaving ? 'Saving...' : 'Save Roll & Post Stock'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* View Roll Detail Modal */}
+      <Modal
+        open={Boolean(viewRoll)}
+        onClose={() => setViewRoll(null)}
+        title={`Roll Details — ${viewRoll ? shortId(viewRoll.roll_id, viewRoll.traceability_code || viewRoll.roll_number) : ''}`}
+        width="max-w-xl"
+      >
+        {viewRoll && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 bg-[#F7FAF9] border border-[#DCE5E1] rounded-xl p-4 text-[12.5px]">
+              <div><p className="text-[10.5px] font-bold uppercase text-slate-400">Traceability Code</p><p className="font-mono font-bold text-[#174236] mt-0.5">{viewRoll.traceability_code || '—'}</p></div>
+              <div><p className="text-[10.5px] font-bold uppercase text-slate-400">Roll No.</p><p className="font-mono font-bold text-[#0F1E36] mt-0.5">{viewRoll.roll_number}</p></div>
+              <div><p className="text-[10.5px] font-bold uppercase text-slate-400">Status</p><div className="mt-1"><StatusText status={viewRoll.status} /></div></div>
+              <div><p className="text-[10.5px] font-bold uppercase text-slate-400">Material</p><p className="font-semibold text-slate-700 mt-0.5">{materialCode(viewRoll.material_id)}</p></div>
+              <div><p className="text-[10.5px] font-bold uppercase text-slate-400">Gross Weight</p><p className="font-semibold text-slate-700 mt-0.5 tabular-nums">{viewRoll.gross_weight || viewRoll.received_weight || 0} KG</p></div>
+              <div><p className="text-[10.5px] font-bold uppercase text-slate-400">Net / Received</p><p className="font-bold text-[#174236] mt-0.5 tabular-nums">{viewRoll.received_weight ?? 0} KG</p></div>
+              <div><p className="text-[10.5px] font-bold uppercase text-slate-400">Consumed</p><p className="font-semibold text-slate-700 mt-0.5 tabular-nums">{viewRoll.consumed_weight ?? 0} KG</p></div>
+              <div><p className="text-[10.5px] font-bold uppercase text-slate-400">Remaining</p><p className="font-bold text-[#0F1E36] mt-0.5 tabular-nums">{viewRoll.remaining_weight ?? 0} KG</p></div>
+              <div><p className="text-[10.5px] font-bold uppercase text-slate-400">GRN Ref</p><p className="font-mono text-slate-700 mt-0.5">{viewRoll.grn_id || '—'}</p></div>
+              {viewRoll.width_in != null && <div><p className="text-[10.5px] font-bold uppercase text-slate-400">Width</p><p className="font-semibold text-slate-700 mt-0.5">{viewRoll.width_in} in</p></div>}
+              {viewRoll.length_m != null && <div><p className="text-[10.5px] font-bold uppercase text-slate-400">Length</p><p className="font-semibold text-slate-700 mt-0.5">{viewRoll.length_m} m</p></div>}
+              {viewRoll.gsm_avg != null && <div><p className="text-[10.5px] font-bold uppercase text-slate-400">GSM / Avg</p><p className="font-semibold text-slate-700 mt-0.5">{viewRoll.gsm_avg}</p></div>}
+              {viewRoll.batch_lot_no && <div><p className="text-[10.5px] font-bold uppercase text-slate-400">Batch / Lot</p><p className="font-semibold text-slate-700 mt-0.5">{viewRoll.batch_lot_no}</p></div>}
+            </div>
+            {viewRoll.notes && (
+              <div className="text-[12.5px] text-slate-600 bg-[#FAFCFB] border border-[#DCE5E1] rounded-lg px-3.5 py-2.5">
+                <span className="font-bold text-[#174236]">Notes: </span>{viewRoll.notes}
+              </div>
+            )}
+            <div className="flex justify-end gap-2">
+              {can('inventory:adjust') && (
+                <Button size="sm" variant="primary" onClick={() => { setViewRoll(null); openEditRoll(viewRoll); }}>
+                  <Pencil className="w-3.5 h-3.5" /> Edit Roll
+                </Button>
+              )}
+              <Button size="sm" variant="secondary" onClick={() => setViewRoll(null)}>Close</Button>
+            </div>
+          </div>
+        )}
       </Modal>
 
       {/* Edit Roll Modal */}

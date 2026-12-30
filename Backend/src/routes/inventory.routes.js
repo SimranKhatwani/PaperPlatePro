@@ -28,6 +28,7 @@ router.post('/inventory/transfer', validateRequest(v.transferStockSchema), branc
 router.post('/inventory/adjust', validateRequest(v.adjustStockSchema), branchAccess(), authorizePermission(PERMISSIONS.INVENTORY_ADJUST), ctrl.adjustStock);
 
 // Roll Traceability
+router.post('/rolls', branchAccess(), authorizePermission(PERMISSIONS.INVENTORY_ADJUST), ctrl.createRoll);
 router.get('/rolls', branchAccess({ required: false }), authorizePermission(PERMISSIONS.ROLL_TRACEABILITY_VIEW), ctrl.listRolls);
 router.get('/rolls/:id', authorizePermission(PERMISSIONS.ROLL_TRACEABILITY_VIEW), ctrl.getRollDetail);
 router.put('/rolls/:id', authorizePermission(PERMISSIONS.INVENTORY_ADJUST), ctrl.updateRoll);

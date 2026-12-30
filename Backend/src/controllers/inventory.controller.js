@@ -30,6 +30,9 @@ export const adjustStock = asyncHandler(async (req, res) =>
 export const listStockLedger = asyncHandler(async (req, res) =>
   ApiResponse.ok(res, 'Stock ledger fetched.', await inv.listStockLedgerService(req.tenantId, req.query, req.auth))
 );
+export const createRoll = asyncHandler(async (req, res) =>
+  ApiResponse.created(res, 'Roll created and stock posted.', await inv.createRollService(req.tenantId, req.branchId, req.body, req.auth.user_id))
+);
 export const listRolls = asyncHandler(async (req, res) =>
   ApiResponse.ok(res, 'Rolls fetched.', await inv.listRollsService(req.tenantId, req.query, req.auth))
 );

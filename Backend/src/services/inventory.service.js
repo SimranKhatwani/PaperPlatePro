@@ -511,6 +511,119 @@ export const deleteStockLocationService = async (tenantId, locationId, actorUser
   });
 };
 
+export const createRollService = async (tenantId, branchId, payload, actorUserId) => {
+  return withTransaction(async (session) => {
+    const rollNumber = String(payload.roll_number || '').trim();
+    if (!rollNumber) throw new ApiError(400, 'Roll number is required.');
+
+    const dup = await Roll.findOne({ tenant_id: tenantId, roll_number: rollNumber })
+      .session(session)
+      .lean();
+    if (dup) throw new ApiError(409, `Roll number '${rollNumber}' already exists.`);
+
+    const materialId = String(payload.material_id || '').trim();
+    if (!materialId) throw new ApiError(400, 'Raw material is required.');
+    const mat = await RawMaterial.findOne({ tenant_id: tenantId, material_id: materialId })
+      .session(session)
+      .lean();
+    if (!mat) throw new ApiError(404, 'Raw material not found.');
+
+    const locationId = String(payload.location_id || '').trim();
+    if (!locationId) throw new ApiError(400, 'Location / warehouse is required.');
+    const loc = await StockLocation.findOne({
+      tenant_id: tenantId,
+      branch_id: branchId,
+      location_id: locationId,
+      is_active: true,
+    })
+      .session(session)
+      .lean();
+    if (!loc) throw new ApiError(404, 'Active stock location not found in this branch.');
+
+    const netWeight = round3(Number(payload.net_weight ?? payload.received_weight ?? 0));
+    if (!Number.isFinite(netWeight) || netWeight <= 0) {
+      throw new ApiError(400, 'Net weight must be greater than zero.');
+    }
+    const grossWeight = payload.gross_weight !== undefined && payload.gross_weight !== ''
+      ? round3(Number(payload.gross_weight))
+      : netWeight;
+    if (grossWeight < netWeight) {
+      throw new ApiError(400, `Net weight (${netWeight}) cannot exceed gross weight (${grossWeight}).`);
+    }
+
+    const existingCount = await Roll.countDocuments({ tenant_id: tenantId }).session(session);
+    const traceabilityCode = String(payload.traceability_code || '').trim().toUpperCase()
+      || `ROLL-${String(existingCount + 1).padStart(3, '0')}`;
+
+    const rollId = generateId('ROLL');
+    const allowedStatuses = ['PENDING_QC', 'AVAILABLE', 'PARTIALLY_CONSUMED', 'CONSUMED', 'REJECTED', 'RETURNED'];
+    const status = String(payload.status || 'AVAILABLE').trim().toUpperCase();
+    const safeStatus = allowedStatuses.includes(status) ? status : 'AVAILABLE';
+
+    const [roll] = await Roll.create(
+      [
+        {
+          roll_id: rollId,
+          traceability_code: traceabilityCode,
+          tenant_id: tenantId,
+          branch_id: branchId,
+          grn_id: String(payload.grn_id || 'MANUAL').trim() || 'MANUAL',
+          supplier_id: payload.supplier_id ? String(payload.supplier_id).trim() : null,
+          batch_lot_no: String(payload.batch_lot_no || '').trim(),
+          material_id: mat.material_id,
+          roll_number: rollNumber,
+          received_date: payload.received_date ? new Date(payload.received_date) : new Date(),
+          width_in: payload.width_in !== '' && payload.width_in !== undefined ? Number(payload.width_in) : null,
+          length_m: payload.length_m !== '' && payload.length_m !== undefined ? Number(payload.length_m) : null,
+          gross_weight: String(grossWeight),
+          gsm_avg: payload.gsm_avg !== '' && payload.gsm_avg !== undefined ? Number(payload.gsm_avg) : null,
+          notes: String(payload.notes || '').trim(),
+          is_active: payload.is_active !== false,
+          received_weight: String(netWeight),
+          consumed_weight: '0',
+          remaining_weight: String(netWeight),
+          status: safeStatus,
+        },
+      ],
+      sessionOpt(session)
+    );
+
+    const ledgerEntry = await postStockLedgerEntry({
+      tenantId,
+      branchId,
+      locationId: loc.location_id,
+      itemType: 'RAW_MATERIAL',
+      itemId: mat.material_id,
+      rollId,
+      transactionType: 'IN',
+      sourceType: 'MANUAL_ROLL',
+      sourceId: rollId,
+      quantityIn: netWeight,
+      createdBy: actorUserId,
+      session,
+    });
+
+    await logAudit({
+      tenantId,
+      userId: actorUserId,
+      action: 'CREATE',
+      module: 'ROLL',
+      recordId: rollId,
+      session,
+    });
+
+    return {
+      roll: roll.toJSON(),
+      stock_ledger_entry: ledgerEntry,
+      current_location: {
+        location_id: loc.location_id,
+        location_name: loc.location_name,
+        location_code: loc.location_code,
+      },
+    };
+  });
+};
+
 export const updateRollService = async (tenantId, rollId, payload, actorUserId, authContext = null) => {
   return withTransaction(async (session) => {
     const roll = await Roll.findOne({ tenant_id: tenantId, roll_id: rollId }).session(session);
@@ -548,6 +661,15 @@ export const updateRollService = async (tenantId, rollId, payload, actorUserId, 
       roll.received_weight = String(nextReceived);
       roll.remaining_weight = String(Math.max(0, round3(nextReceived - consumed)));
     }
+    if (payload.gross_weight !== undefined && payload.gross_weight !== '') {
+      roll.gross_weight = String(round3(Number(payload.gross_weight)));
+    }
+    if (payload.width_in !== undefined) roll.width_in = payload.width_in === '' ? null : Number(payload.width_in);
+    if (payload.length_m !== undefined) roll.length_m = payload.length_m === '' ? null : Number(payload.length_m);
+    if (payload.gsm_avg !== undefined) roll.gsm_avg = payload.gsm_avg === '' ? null : Number(payload.gsm_avg);
+    if (payload.batch_lot_no !== undefined) roll.batch_lot_no = String(payload.batch_lot_no || '').trim();
+    if (payload.notes !== undefined) roll.notes = String(payload.notes || '').trim();
+    if (payload.is_active !== undefined) roll.is_active = Boolean(payload.is_active);
 
     await roll.save(sessionOpt(session));
     await logAudit({
