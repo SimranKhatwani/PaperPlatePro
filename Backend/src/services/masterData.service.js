@@ -627,6 +627,7 @@ export const upsertBomComponentService = async (tenantId, productId, component, 
     product.BOM_embedded.push(entry);
   }
 
+  product.markModified('BOM_embedded');
   await product.save();
   await logAudit({ tenantId, userId: actorUserId, action: 'UPDATE_BOM', module: 'FINISHED_GOOD', recordId: productId });
   return product.toJSON();
@@ -642,6 +643,7 @@ export const removeBomComponentService = async (tenantId, productId, materialId,
     throw new ApiError(404, `BOM component '${materialId}' not found on product '${productId}'.`);
   }
 
+  product.markModified('BOM_embedded');
   await product.save();
   await logAudit({ tenantId, userId: actorUserId, action: 'REMOVE_BOM', module: 'FINISHED_GOOD', recordId: productId });
   return product.toJSON();

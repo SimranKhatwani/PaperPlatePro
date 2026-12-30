@@ -482,6 +482,13 @@ export function MasterDataModule() {
       price_per_unit: p.price_per_unit ?? 0,
       status: p.status || 'ACTIVE',
     });
+    const firstMat = rawMaterials[0];
+    setBomForm({
+      material_id: firstMat?.material_id || '',
+      quantity_per_unit: '',
+      unit: (firstMat?.unit || 'KG').toUpperCase(),
+      wastage_percent: 0,
+    });
     setModalOpen(true);
   };
 
@@ -629,6 +636,15 @@ export function MasterDataModule() {
         };
         if (editingFinishedGood) {
           await api.put(`/finished-goods/${editingFinishedGood.product_id}`, payload);
+          const pendingQty = Number(bomForm.quantity_per_unit);
+          if (bomForm.material_id && Number.isFinite(pendingQty) && pendingQty > 0) {
+            await api.post(`/finished-goods/${editingFinishedGood.product_id}/bom`, {
+              material_id: bomForm.material_id,
+              quantity_per_unit: pendingQty,
+              unit: (bomForm.unit || 'KG').toUpperCase(),
+              wastage_percent: Number(bomForm.wastage_percent || 0),
+            });
+          }
           toast('Finished good updated successfully.');
         } else {
           await api.post('/finished-goods', payload);
@@ -741,6 +757,58 @@ export function MasterDataModule() {
     a.download = 'customers.csv';
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const handleInlineSaveBom = async () => {
+    if (!editingFinishedGood) return;
+    if (!bomForm.material_id) {
+      toast('Please select a raw material.', 'error');
+      return;
+    }
+    const qty = Number(bomForm.quantity_per_unit);
+    if (!Number.isFinite(qty) || qty <= 0) {
+      toast('Please enter a Qty Per Unit greater than 0.', 'error');
+      return;
+    }
+    try {
+      const res = await api.post(`/finished-goods/${editingFinishedGood.product_id}/bom`, {
+        material_id: bomForm.material_id,
+        quantity_per_unit: qty,
+        unit: (bomForm.unit || 'KG').toUpperCase(),
+        wastage_percent: Number(bomForm.wastage_percent || 0),
+      });
+      const updated = res?.data;
+      if (updated?.BOM_embedded) {
+        setEditingFinishedGood((prev) => (prev ? { ...prev, BOM_embedded: updated.BOM_embedded } : prev));
+      } else {
+        const refreshed = await api.get(`/finished-goods/${editingFinishedGood.product_id}`);
+        if (refreshed?.data?.finished_good) setEditingFinishedGood(refreshed.data.finished_good);
+      }
+      setBomForm((prev) => ({ ...prev, quantity_per_unit: '', wastage_percent: 0 }));
+      toast('BOM component saved.');
+      load();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  };
+
+  const handleInlineRemoveBom = async (materialId) => {
+    if (!editingFinishedGood) return;
+    try {
+      const res = await api.delete(`/finished-goods/${editingFinishedGood.product_id}/bom/${materialId}`);
+      const updated = res?.data;
+      if (updated?.BOM_embedded) {
+        setEditingFinishedGood((prev) => (prev ? { ...prev, BOM_embedded: updated.BOM_embedded } : prev));
+      } else {
+        setEditingFinishedGood((prev) =>
+          prev ? { ...prev, BOM_embedded: (prev.BOM_embedded || []).filter((b) => b.material_id !== materialId) } : prev
+        );
+      }
+      toast('BOM component removed.', 'info');
+      load();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
   };
 
   const handleSaveBom = async (e) => {
@@ -1272,21 +1340,21 @@ export function MasterDataModule() {
           )}
 
           <div className="bg-white rounded-xl border border-[#DCE5E1] shadow-[0_1px_3px_rgba(15,30,54,0.03)] overflow-hidden">
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto no-scrollbar">
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="bg-[#F5F9F7] border-b border-[#DCE5E1] text-slate-500">
-                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider">Item Code</th>
-                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider">Product Name</th>
-                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider">Description</th>
-                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider">Category</th>
-                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider">Size</th>
-                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider">UOM</th>
-                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider text-right">Stock</th>
-                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider text-right">Price / Unit</th>
-                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider">BOM</th>
-                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider">Status</th>
-                    <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider text-right">Actions</th>
+                    <th className="px-2.5 py-3 text-[11px] font-bold uppercase tracking-wider">Code</th>
+                    <th className="px-2.5 py-3 text-[11px] font-bold uppercase tracking-wider">Product Name</th>
+                    <th className="px-2.5 py-3 text-[11px] font-bold uppercase tracking-wider">Description</th>
+                    <th className="px-2.5 py-3 text-[11px] font-bold uppercase tracking-wider">Category</th>
+                    <th className="px-2.5 py-3 text-[11px] font-bold uppercase tracking-wider">Size</th>
+                    <th className="px-2.5 py-3 text-[11px] font-bold uppercase tracking-wider">UOM</th>
+                    <th className="px-2.5 py-3 text-[11px] font-bold uppercase tracking-wider text-right">Stock</th>
+                    <th className="px-2.5 py-3 text-[11px] font-bold uppercase tracking-wider text-right">Price</th>
+                    <th className="px-2.5 py-3 text-[11px] font-bold uppercase tracking-wider">BOM</th>
+                    <th className="px-2.5 py-3 text-[11px] font-bold uppercase tracking-wider">Status</th>
+                    <th className="px-2.5 py-3 text-[11px] font-bold uppercase tracking-wider text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#EDF2F0]">
@@ -1304,56 +1372,59 @@ export function MasterDataModule() {
                       const inactive = String(p.status || 'ACTIVE').toUpperCase() === 'INACTIVE';
                       return (
                         <tr key={p.product_id} className={`hover:bg-[#F7FAF8] transition-colors ${inactive ? 'opacity-65' : ''}`}>
-                          <td className="px-4 py-3.5 font-mono text-[13px] font-bold text-[#174236] whitespace-nowrap">
+                          <td className="px-2.5 py-3 font-mono text-[12.5px] font-bold text-[#174236] whitespace-nowrap">
                             {p.item_code || `FG-${String(idx + 1).padStart(3, '0')}`}
                           </td>
-                          <td className="px-4 py-3.5 text-[14px] font-bold text-[#0F1E36] whitespace-nowrap">
+                          <td className="px-2.5 py-3 text-[13.5px] font-bold text-[#0F1E36] max-w-[160px] leading-snug">
                             {p.product_name}
                           </td>
-                          <td className="px-4 py-3.5 text-[13px] text-slate-600 max-w-[180px] truncate">
+                          <td className="px-2.5 py-3 text-[12.5px] text-slate-600 max-w-[100px] truncate">
                             {p.description || '—'}
                           </td>
-                          <td className="px-4 py-3.5 text-[13.5px] text-slate-700 whitespace-nowrap">
+                          <td className="px-2.5 py-3 text-[13px] text-slate-700 whitespace-nowrap">
                             {p.category}
                           </td>
-                          <td className="px-4 py-3.5 text-[13px] text-slate-600 whitespace-nowrap">
+                          <td className="px-2.5 py-3 text-[12.5px] text-slate-600 whitespace-nowrap">
                             {p.size || '—'}
                           </td>
-                          <td className="px-4 py-3.5 text-[13px] font-semibold text-slate-600 whitespace-nowrap">
+                          <td className="px-2.5 py-3 text-[12.5px] font-semibold text-slate-600 whitespace-nowrap">
                             {p.unit}
                           </td>
-                          <td className="px-4 py-3.5 text-[13.5px] font-bold text-[#0F1E36] text-right tabular-nums whitespace-nowrap">
+                          <td className="px-2.5 py-3 text-[13px] font-bold text-[#0F1E36] text-right tabular-nums whitespace-nowrap">
                             {p.current_stock ?? 0}
                           </td>
-                          <td className="px-4 py-3.5 text-[13.5px] font-bold text-[#17523F] text-right tabular-nums whitespace-nowrap">
+                          <td className="px-2.5 py-3 text-[13px] font-bold text-[#17523F] text-right tabular-nums whitespace-nowrap">
                             {formatINR(p.price_per_unit || 0)}
                           </td>
-                          <td className="px-4 py-3.5 whitespace-nowrap">
-                            {can('finished_goods:update') ? (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setBomModal(p);
-                                  setBomForm({
-                                    material_id: rawMaterials[0]?.material_id || '',
-                                    quantity_per_unit: '',
-                                    unit: rawMaterials[0]?.unit || 'KG',
-                                    wastage_percent: 0,
-                                  });
-                                }}
-                                className="px-2.5 py-1 text-[12px] font-semibold rounded-md bg-[#F2F7F5] text-[#1E5345] hover:bg-[#E2EFE9] border border-[#CFE2DA] cursor-pointer whitespace-nowrap"
-                              >
-                                {(p.BOM_embedded || []).length} items · Manage
-                              </button>
+                          <td className="px-2.5 py-3 text-[12px] text-slate-700 max-w-[180px]">
+                            {(p.BOM_embedded || []).length === 0 ? (
+                              <span className="text-slate-400">—</span>
                             ) : (
-                              <span className="text-[12.5px] text-slate-500">{(p.BOM_embedded || []).length} items</span>
+                              <div className="space-y-0.5">
+                                {(p.BOM_embedded || []).map((b, bIdx) => {
+                                  const mat = rawMaterials.find((m) => m.material_id === b.material_id);
+                                  const matName = b.material_name || mat?.material_name || b.material_id;
+                                  const wastage = Number(b.wastage_percent ?? 0);
+                                  return (
+                                    <div key={bIdx} className="leading-snug">
+                                      <span className="font-semibold text-[#0F1E36]">{matName}</span>
+                                      <span className="text-[#17523F] font-semibold tabular-nums ml-1">
+                                        {b.quantity_per_unit} {b.unit || ''}
+                                      </span>
+                                      {wastage > 0 && (
+                                        <span className="text-slate-400 text-[11px] ml-1">({wastage}%)</span>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
                             )}
                           </td>
-                          <td className="px-4 py-3.5">
+                          <td className="px-2.5 py-3">
                             <SupplierStatusPill status={p.status || 'ACTIVE'} />
                           </td>
-                          <td className="px-4 py-3.5">
-                            <div className="flex items-center justify-end gap-1">
+                          <td className="px-2.5 py-3">
+                            <div className="flex items-center justify-end gap-0.5">
                               <button
                                 type="button"
                                 onClick={() => setViewRecord({ type: 'finishedGoods', data: p, index: idx })}
@@ -2111,6 +2182,146 @@ export function MasterDataModule() {
                   />
                 </Field>
               </div>
+
+              {editingFinishedGood && (
+                <div className="rounded-xl border border-[#DCE5E1] bg-[#FAFDFB] p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <p className="text-[12.5px] font-bold uppercase tracking-wider text-[#0F1E36]">
+                      Bill of Materials (BOM) — {(editingFinishedGood.BOM_embedded || []).length} item{(editingFinishedGood.BOM_embedded || []).length === 1 ? '' : 's'}
+                    </p>
+                  </div>
+
+                  {(editingFinishedGood.BOM_embedded || []).length > 0 && (
+                    <div className="rounded-lg border border-[#DCE5E1] bg-white overflow-hidden">
+                      <table className="w-full text-left border-collapse text-[12.5px]">
+                        <thead>
+                          <tr className="bg-[#F5F9F7] border-b border-[#DCE5E1] text-slate-500 text-[11px] uppercase">
+                            <th className="px-3 py-2 font-bold">Raw Material</th>
+                            <th className="px-3 py-2 font-bold text-right">Qty / Unit</th>
+                            <th className="px-3 py-2 font-bold text-right">Wastage %</th>
+                            <th className="px-3 py-2 font-bold text-right w-16"></th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#EDF2F0]">
+                          {(editingFinishedGood.BOM_embedded || []).map((b, bIdx) => {
+                            const mat = rawMaterials.find((m) => m.material_id === b.material_id);
+                            return (
+                              <tr key={bIdx}>
+                                <td className="px-3 py-2 font-semibold text-[#0F1E36]">{b.material_name || mat?.material_name || b.material_id}</td>
+                                <td className="px-3 py-2 text-right font-semibold text-[#17523F] tabular-nums">{b.quantity_per_unit} {b.unit || ''}</td>
+                                <td className="px-3 py-2 text-right tabular-nums text-slate-600">{b.wastage_percent ?? 0}%</td>
+                                <td className="px-3 py-2 text-right">
+                                  <div className="inline-flex items-center gap-0.5">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setBomForm({
+                                          material_id: b.material_id,
+                                          quantity_per_unit: String(b.quantity_per_unit ?? ''),
+                                          unit: (b.unit || mat?.unit || 'KG').toUpperCase(),
+                                          wastage_percent: b.wastage_percent ?? 0,
+                                        })
+                                      }
+                                      title="Edit component"
+                                      className="p-1 rounded text-slate-500 hover:text-[#174236] hover:bg-[#EAF4EF] cursor-pointer"
+                                    >
+                                      <Pencil className="w-3.5 h-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleInlineRemoveBom(b.material_id)}
+                                      title="Remove component"
+                                      className="p-1 rounded text-slate-400 hover:text-red-600 hover:bg-red-50 cursor-pointer"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end pt-1">
+                    <div className="sm:col-span-5">
+                      <label className="block text-[11.5px] font-bold uppercase text-slate-500 mb-1">Raw Material</label>
+                      <select
+                        className={`${selectClass} py-2 text-[13px]`}
+                        value={bomForm.material_id}
+                        onChange={(e) => {
+                          const nextId = e.target.value;
+                          const mat = rawMaterials.find((m) => m.material_id === nextId);
+                          const existing = (editingFinishedGood.BOM_embedded || []).find((b) => b.material_id === nextId);
+                          if (existing) {
+                            setBomForm({
+                              material_id: nextId,
+                              quantity_per_unit: String(existing.quantity_per_unit ?? ''),
+                              unit: (existing.unit || mat?.unit || 'KG').toUpperCase(),
+                              wastage_percent: existing.wastage_percent ?? 0,
+                            });
+                          } else {
+                            setBomForm({
+                              material_id: nextId,
+                              quantity_per_unit: '',
+                              unit: (mat?.unit || bomForm.unit || 'KG').toUpperCase(),
+                              wastage_percent: 0,
+                            });
+                          }
+                        }}
+                      >
+                        <option value="">Select material</option>
+                        {rawMaterials.map((m) => (
+                          <option key={m.material_id} value={m.material_id}>{m.material_name} ({m.unit})</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="sm:col-span-3">
+                      <label className="block text-[11.5px] font-bold uppercase text-slate-500 mb-1">Qty / Unit</label>
+                      <input
+                        type="number"
+                        step="0.001"
+                        min="0.001"
+                        placeholder="Enter qty"
+                        className={`${inputClass} py-2 text-[13px]`}
+                        value={bomForm.quantity_per_unit}
+                        onChange={(e) => setBomForm({ ...bomForm, quantity_per_unit: e.target.value })}
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block text-[11.5px] font-bold uppercase text-slate-500 mb-1">Unit</label>
+                      <input
+                        list="pf-bom-inline-units"
+                        placeholder="KG"
+                        className={`${inputClass} py-2 text-[13px] uppercase font-semibold`}
+                        value={bomForm.unit}
+                        onChange={(e) => setBomForm({ ...bomForm, unit: e.target.value.toUpperCase() })}
+                      />
+                      <datalist id="pf-bom-inline-units">
+                        <option value="KG" /><option value="GRAM" /><option value="ROLL" /><option value="SHEET" /><option value="PCS" /><option value="PACK" /><option value="BOX" /><option value="MTR" /><option value="LTR" />
+                      </datalist>
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block text-[11.5px] font-bold uppercase text-slate-500 mb-1">Waste %</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        className={`${inputClass} py-2 text-[13px]`}
+                        value={bomForm.wastage_percent}
+                        onChange={(e) => setBomForm({ ...bomForm, wastage_percent: e.target.value })}
+                      />
+                    </div>
+                  </div>
+                  <div className="flex justify-end">
+                    <Button type="button" size="sm" variant="primary" onClick={handleInlineSaveBom}>
+                      <Plus className="w-3.5 h-3.5" /> Add / Update BOM
+                    </Button>
+                  </div>
+                </div>
+              )}
 
               <div className="flex items-center justify-between pt-3 border-t border-[#E6ECE9]">
                 <div>
