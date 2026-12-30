@@ -403,7 +403,7 @@ function ErpShell() {
       </div>
 
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
-      {confirmState && <ConfirmDialog {...confirmState} />}
+      {confirmState && <ConfirmDialog state={confirmState} />}
     </div>
   );
 }

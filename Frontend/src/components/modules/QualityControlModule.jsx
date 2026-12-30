@@ -111,12 +111,18 @@ export function QualityControlModule() {
           <button
             type="button"
             onClick={() => setViewQc(r)}
-            className="inline-flex items-center gap-1 px-2.5 py-1 text-[12px] font-semibold rounded-md bg-white text-[#0F1E36] hover:bg-[#F4F8F6] border border-[#D4DFDA] cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-1 px-2.5 py-1 h-[28px] text-[12px] font-semibold leading-none rounded-md bg-white text-[#0F1E36] hover:bg-[#F4F8F6] border border-[#D4DFDA] cursor-pointer whitespace-nowrap"
           >
             <Eye className="w-3 h-3 text-[#2F6F5E]" /> View
           </button>
           {r.status === 'PENDING' && can('qc:approve') && (
-            <Button size="sm" variant="primary" onClick={() => approveQc(r.qc_id)}>Approve</Button>
+            <button
+              type="button"
+              onClick={() => approveQc(r.qc_id)}
+              className="inline-flex items-center justify-center px-2.5 py-1 h-[28px] text-[12px] font-semibold leading-none rounded-md bg-[#174236] hover:bg-[#1E5345] text-white cursor-pointer whitespace-nowrap"
+            >
+              Approve
+            </button>
           )}
         </div>
       ),
