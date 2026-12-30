@@ -416,8 +416,8 @@ export function InventoryModule() {
       { key: 'item_code', label: 'Code', render: (r) => codeBadge(r.material_id, shortId(r.material_id, r.item_code)) },
       { key: 'material_name', label: 'Raw Material' },
       { key: 'unit', label: 'Unit' },
-      { key: 'reorder_level', label: 'Reorder Level' },
-      { key: 'current_stock', label: 'Current Stock' },
+      { key: 'reorder_level', label: 'Reorder Level', render: (r) => <span className="tabular-nums whitespace-nowrap">{r.reorder_level ?? 0} <span className="text-[11.5px] font-semibold text-[#174236]">{r.unit || ''}</span></span> },
+      { key: 'current_stock', label: 'Current Stock', render: (r) => <span className="font-bold tabular-nums whitespace-nowrap">{r.current_stock ?? 0} <span className="text-[11.5px] font-semibold text-[#174236]">{r.unit || ''}</span></span> },
       { key: 'is_low_stock', label: 'Alert', render: (r) => <StatusText status={r.is_low_stock ? 'LOW' : 'OK'} /> },
       {
         key: 'actions',

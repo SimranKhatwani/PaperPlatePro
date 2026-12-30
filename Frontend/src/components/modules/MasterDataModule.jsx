@@ -1251,7 +1251,7 @@ export function MasterDataModule() {
                             {m.default_location || '—'}
                           </td>
                           <td className="px-4 py-3.5 text-[13.5px] text-slate-700 text-right tabular-nums whitespace-nowrap">
-                            {m.reorder_level ?? 0}
+                            {m.reorder_level ?? 0} <span className="text-[11.5px] font-semibold text-[#174236]">{m.unit || ''}</span>
                           </td>
                           <td className="px-4 py-3.5 text-[13.5px] font-bold text-[#0F1E36] text-right tabular-nums whitespace-nowrap">
                             {m.current_stock ?? 0}
@@ -1944,15 +1944,36 @@ export function MasterDataModule() {
                     onChange={(e) => setForm({ ...form, price_per_unit: e.target.value })}
                   />
                 </Field>
-                <Field label="Reorder Level">
-                  <input
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    className={inputClass}
-                    value={form.reorder_level ?? 0}
-                    onChange={(e) => setForm({ ...form, reorder_level: e.target.value })}
-                  />
+                <Field label="Reorder Level & Unit">
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      className="flex-1 min-w-0 px-3 py-2.5 text-[14.5px] bg-white border border-[#CED9D4] rounded-lg text-[#0F1E36] focus:outline-none focus:ring-2 focus:ring-[#2F6F5E]/25 focus:border-[#2F6F5E]"
+                      value={form.reorder_level ?? 0}
+                      onChange={(e) => setForm({ ...form, reorder_level: e.target.value })}
+                    />
+                    <input
+                      list="pf-rm-reorder-units"
+                      placeholder="KG"
+                      title="Edit unit"
+                      className="w-[74px] shrink-0 px-2 py-2.5 text-center rounded-lg bg-[#EAF4EF] border border-[#CFE2DA] text-[12px] font-bold text-[#174236] uppercase focus:outline-none focus:ring-2 focus:ring-[#2F6F5E]/25 focus:border-[#2F6F5E]"
+                      value={form.unit || ''}
+                      onChange={(e) => setForm({ ...form, unit: e.target.value.toUpperCase() })}
+                    />
+                    <datalist id="pf-rm-reorder-units">
+                      <option value="KG" />
+                      <option value="GRAM" />
+                      <option value="ROLL" />
+                      <option value="SHEET" />
+                      <option value="PCS" />
+                      <option value="PACK" />
+                      <option value="BOX" />
+                      <option value="MTR" />
+                      <option value="LTR" />
+                    </datalist>
+                  </div>
                 </Field>
                 <Field label="HSN Code">
                   <input
@@ -2502,11 +2523,11 @@ export function MasterDataModule() {
                 <div><p className="text-[11px] font-bold uppercase text-slate-400">Category</p><p className="font-semibold text-slate-700 mt-0.5">{m.category || '—'}</p></div>
                 <div><p className="text-[11px] font-bold uppercase text-slate-400">Unit (UOM)</p><p className="font-semibold text-slate-700 mt-0.5">{m.unit || '—'}</p></div>
                 <div><p className="text-[11px] font-bold uppercase text-slate-400">Price / Unit</p><p className="font-bold text-[#17523F] mt-0.5 tabular-nums">{formatINR(m.price_per_unit || 0)}</p></div>
-                <div><p className="text-[11px] font-bold uppercase text-slate-400">Reorder Level</p><p className="font-semibold text-slate-700 mt-0.5 tabular-nums">{m.reorder_level ?? 0}</p></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">Reorder Level</p><p className="font-semibold text-slate-700 mt-0.5 tabular-nums">{m.reorder_level ?? 0} <span className="text-[11.5px] text-[#174236]">{m.unit || ''}</span></p></div>
                 <div><p className="text-[11px] font-bold uppercase text-slate-400">HSN Code</p><p className="font-mono font-semibold text-slate-700 mt-0.5">{m.HSN_code || '—'}</p></div>
                 <div><p className="text-[11px] font-bold uppercase text-slate-400">GST Rate</p><p className="font-semibold text-slate-700 mt-0.5">{m.GST_rate ?? 0}%</p></div>
                 <div><p className="text-[11px] font-bold uppercase text-slate-400">Default Location</p><p className="font-semibold text-slate-700 mt-0.5">{m.default_location || '—'}</p></div>
-                <div><p className="text-[11px] font-bold uppercase text-slate-400">Current Stock</p><p className="font-bold text-[#0F1E36] mt-0.5 tabular-nums">{m.current_stock ?? 0}</p></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">Current Stock</p><p className="font-bold text-[#0F1E36] mt-0.5 tabular-nums">{m.current_stock ?? 0} <span className="text-[11.5px] text-[#174236]">{m.unit || ''}</span></p></div>
                 {m.description && (
                   <div className="col-span-2"><p className="text-[11px] font-bold uppercase text-slate-400">Description</p><p className="text-slate-700 mt-0.5">{m.description}</p></div>
                 )}

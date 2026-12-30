@@ -15,6 +15,11 @@ export function FinancialAdjustmentsModule() {
   const [rows, setRows] = useState([]);
   const [customers, setCustomers] = useState([]);
   const [suppliers, setSuppliers] = useState([]);
+  const [grns, setGrns] = useState([]);
+  const [purchaseOrders, setPurchaseOrders] = useState([]);
+  const [invoices, setInvoices] = useState([]);
+  const [returnsList, setReturnsList] = useState([]);
+  const [payments, setPayments] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
@@ -25,14 +30,25 @@ export function FinancialAdjustmentsModule() {
     setLoading(true);
     setError('');
     try {
-      const [aRes, cRes, sRes] = await Promise.all([
-        api.get('/financial-adjustments', { params: { branch_id: activeBranchId || undefined, limit: 100 } }),
+      const branchParams = { branch_id: activeBranchId || undefined, limit: 100 };
+      const [aRes, cRes, sRes, gRes, poRes, iRes, rRes, pRes] = await Promise.all([
+        api.get('/financial-adjustments', { params: branchParams }),
         api.get('/customers', { params: { limit: 100 } }),
         api.get('/suppliers', { params: { limit: 100 } }),
+        api.get('/grns', { params: branchParams }).catch(() => null),
+        api.get('/purchase-orders', { params: branchParams }).catch(() => null),
+        api.get('/sales-invoices', { params: branchParams }).catch(() => null),
+        api.get('/returns', { params: branchParams }).catch(() => null),
+        api.get('/payments', { params: branchParams }).catch(() => null),
       ]);
       setRows(extractItems(aRes));
       setCustomers(extractItems(cRes));
       setSuppliers(extractItems(sRes));
+      setGrns(gRes ? extractItems(gRes) : []);
+      setPurchaseOrders(poRes ? extractItems(poRes) : []);
+      setInvoices(iRes ? extractItems(iRes) : []);
+      setReturnsList(rRes ? extractItems(rRes) : []);
+      setPayments(pRes ? extractItems(pRes) : []);
     } catch (err) {
       setError(err.message);
       setRows([]);
@@ -107,12 +123,73 @@ export function FinancialAdjustmentsModule() {
     return '—';
   };
 
+  const supplierName = (id) => suppliers.find((x) => x.supplier_id === id)?.supplier_name || '';
+
+  const refLabel = (r) => {
+    const id = r.reference_id;
+    if (!id) return '—';
+    if (r.reference_type === 'GRN') {
+      const g = grns.find((x) => x.grn_id === id);
+      return g ? g.grn_number : shortId(id);
+    }
+    if (r.reference_type === 'PO') {
+      const p = purchaseOrders.find((x) => x.po_id === id);
+      return p ? p.po_number : shortId(id);
+    }
+    if (r.reference_type === 'SALES_INVOICE') {
+      const i = invoices.find((x) => x.invoice_id === id);
+      return i ? i.invoice_number : shortId(id);
+    }
+    if (r.reference_type === 'RETURN') {
+      const ret = returnsList.find((x) => x.return_id === id);
+      return ret ? ret.return_number : shortId(id);
+    }
+    if (r.reference_type === 'PAYMENT') {
+      return shortId(id);
+    }
+    return shortId(id);
+  };
+
+  const refOptionsForType = (type) => {
+    if (type === 'GRN') {
+      return grns.map((g) => ({
+        value: g.grn_id,
+        label: `${g.grn_number}${g.supplier_bill_number ? ` — Bill: ${g.supplier_bill_number}` : ''} (${formatINR(g.bill_amount)})`,
+      }));
+    }
+    if (type === 'PO') {
+      return purchaseOrders.map((p) => ({
+        value: p.po_id,
+        label: `${p.po_number}${supplierName(p.supplier_id) ? ` — ${supplierName(p.supplier_id)}` : ''} (${formatINR(p.total_amount)})`,
+      }));
+    }
+    if (type === 'SALES_INVOICE') {
+      return invoices.map((i) => ({
+        value: i.invoice_id,
+        label: `${i.invoice_number} (${formatINR(i.grand_total)})`,
+      }));
+    }
+    if (type === 'RETURN') {
+      return returnsList.map((ret) => ({
+        value: ret.return_id,
+        label: `${ret.return_number} — ${ret.return_type} (${formatINR(ret.total_amount)})`,
+      }));
+    }
+    if (type === 'PAYMENT') {
+      return payments.map((p) => ({
+        value: p.payment_id,
+        label: `${shortId(p.payment_id)} — ${p.payment_mode} (${formatINR(p.amount)})`,
+      }));
+    }
+    return [];
+  };
+
   const columns = [
     { key: 'adjustment_number', label: 'Adjustment #', render: (r) => <span className="font-mono text-[12.5px] font-semibold text-[#174236]" title={r.adjustment_id}>{shortId(r.adjustment_id, r.adjustment_number)}</span> },
     { key: 'adjustment_date', label: 'Date', render: (r) => formatDate(r.adjustment_date) },
     { key: 'adjustment_type', label: 'Type' },
     { key: 'party', label: 'Party', render: (r) => partyLabel(r) },
-    { key: 'reference_id', label: 'Reference', render: (r) => <span className="font-mono text-[12.5px] text-slate-700" title={r.reference_id}>{shortId(r.reference_id)}</span> },
+    { key: 'reference_id', label: 'Reference', render: (r) => <span className="font-mono text-[12.5px] text-slate-700" title={r.reference_id}>{refLabel(r)}</span> },
     { key: 'amount', label: 'Amount', render: (r) => formatINR(r.amount) },
     { key: 'reason', label: 'Reason' },
     { key: 'status', label: 'Status', render: (r) => <StatusText status={r.status} /> },
@@ -157,8 +234,34 @@ export function FinancialAdjustmentsModule() {
           ) : (
             <Field label="Supplier" required><select className={selectClass} required value={form.supplier_id} onChange={(e) => setForm({ ...form, supplier_id: e.target.value })}>{suppliers.map((s) => <option key={s.supplier_id} value={s.supplier_id}>{s.supplier_name}</option>)}</select></Field>
           )}
-          <Field label="Reference Type"><select className={selectClass} value={form.reference_type} onChange={(e) => setForm({ ...form, reference_type: e.target.value })}><option>SALES_INVOICE</option><option>GRN</option><option>RETURN</option><option>PAYMENT</option><option>GENERAL</option></select></Field>
-          <Field label="Reference ID" required><input className={inputClass} required value={form.reference_id} onChange={(e) => setForm({ ...form, reference_id: e.target.value })} /></Field>
+          <Field label="Reference Type">
+            <select
+              className={selectClass}
+              value={form.reference_type}
+              onChange={(e) => setForm({ ...form, reference_type: e.target.value, reference_id: '' })}
+            >
+              <option value="SALES_INVOICE">SALES_INVOICE</option>
+              <option value="GRN">GRN</option>
+              <option value="PO">PO (Purchase Order)</option>
+              <option value="RETURN">RETURN</option>
+              <option value="PAYMENT">PAYMENT</option>
+              <option value="GENERAL">GENERAL</option>
+            </select>
+          </Field>
+          {form.reference_type === 'GENERAL' ? (
+            <Field label="Reference ID" required>
+              <input className={inputClass} required placeholder="Enter reference note / ID" value={form.reference_id} onChange={(e) => setForm({ ...form, reference_id: e.target.value })} />
+            </Field>
+          ) : (
+            <Field label={`Select ${form.reference_type}`} required>
+              <select className={selectClass} required value={form.reference_id} onChange={(e) => setForm({ ...form, reference_id: e.target.value })}>
+                <option value="">-- Select {form.reference_type} --</option>
+                {refOptionsForType(form.reference_type).map((opt) => (
+                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                ))}
+              </select>
+            </Field>
+          )}
           <Field label="Taxable Amount" required><input type="number" step="0.01" required className={inputClass} value={form.taxable_amount} onChange={(e) => setForm({ ...form, taxable_amount: e.target.value })} /></Field>
           <Field label="Reason" required><input className={inputClass} required value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} /></Field>
           <div className="flex justify-end gap-2 pt-2"><Button variant="secondary" type="button" onClick={() => setCreateOpen(false)}>Cancel</Button><Button variant="primary" type="submit">Create</Button></div>
@@ -171,7 +274,7 @@ export function FinancialAdjustmentsModule() {
               <div><p className="text-[11px] font-bold uppercase text-slate-400">Type</p><p className="font-bold text-[#0F1E36] mt-0.5">{viewAdj.adjustment_type}</p></div>
               <div><p className="text-[11px] font-bold uppercase text-slate-400">Status</p><div className="mt-1"><StatusText status={viewAdj.status} /></div></div>
               <div className="col-span-2"><p className="text-[11px] font-bold uppercase text-slate-400">Party</p><p className="font-semibold text-slate-700 mt-0.5">{partyLabel(viewAdj)}</p></div>
-              <div><p className="text-[11px] font-bold uppercase text-slate-400">Reference</p><p className="font-mono font-semibold text-[#174236] mt-0.5">{shortId(viewAdj.reference_id)}</p></div>
+              <div><p className="text-[11px] font-bold uppercase text-slate-400">Reference</p><p className="font-mono font-semibold text-[#174236] mt-0.5">{refLabel(viewAdj)}</p></div>
               <div><p className="text-[11px] font-bold uppercase text-slate-400">Total Amount</p><p className="font-extrabold text-[#17523F] mt-0.5 tabular-nums">{formatINR(viewAdj.amount)}</p></div>
               <div className="col-span-2"><p className="text-[11px] font-bold uppercase text-slate-400">Reason</p><p className="text-slate-700 mt-0.5">{viewAdj.reason || '—'}</p></div>
             </div>

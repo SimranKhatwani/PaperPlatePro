@@ -20,7 +20,7 @@ const financialAdjustmentSchema = new mongoose.Schema(
     reference_type: {
       type: String,
       required: true,
-      enum: ['SALES_INVOICE', 'GRN', 'RETURN', 'PAYMENT', 'GENERAL'],
+      enum: ['SALES_INVOICE', 'GRN', 'PO', 'RETURN', 'PAYMENT', 'GENERAL'],
       uppercase: true,
       trim: true,
     },

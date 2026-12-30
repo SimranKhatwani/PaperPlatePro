@@ -391,7 +391,7 @@ export const createFinancialAdjustmentSchema = {
     adjustment_type: z.enum(['CUSTOMER_CREDIT', 'CUSTOMER_DEBIT', 'SUPPLIER_CREDIT', 'SUPPLIER_DEBIT']),
     customer_id: z.string().trim().nullable().optional(),
     supplier_id: z.string().trim().nullable().optional(),
-    reference_type: z.enum(['SALES_INVOICE', 'GRN', 'RETURN', 'PAYMENT', 'GENERAL']),
+    reference_type: z.enum(['SALES_INVOICE', 'GRN', 'PO', 'RETURN', 'PAYMENT', 'GENERAL']),
     reference_id: z.string().trim().min(1),
     adjustment_date: z.string().optional(),
     taxable_amount: nonNegNum,
