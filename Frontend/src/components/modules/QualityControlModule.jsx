@@ -19,6 +19,9 @@ export function QualityControlModule() {
   const [error, setError] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
   const [viewQc, setViewQc] = useState(null);
+  const [approveItem, setApproveItem] = useState(null);
+  const [approveSaving, setApproveSaving] = useState(false);
+  const [approveForm, setApproveForm] = useState({ inspected_qty: '', passed_qty: '', rejected_qty: '0', remarks: '' });
   const [form, setForm] = useState({ qc_type: 'INBOUND', grn_id: '', production_id: '', inspected_qty: '', passed_qty: '', rejected_qty: 0, remarks: '' });
 
   const load = useCallback(async () => {
@@ -100,15 +103,46 @@ export function QualityControlModule() {
     }
   };
 
-  const approveQc = async (qcId) => {
-    const ok = await askConfirm({ title: 'Finalize QC Inspection?', message: 'Passed inbound quantities will be posted into the stock ledger.', confirmLabel: 'Approve & Post' });
-    if (!ok) return;
+  const openApproveQc = (qcRow) => {
+    setApproveItem(qcRow);
+    setApproveForm({
+      inspected_qty: String(qcRow.inspected_qty ?? ''),
+      passed_qty: String(qcRow.passed_qty ?? qcRow.inspected_qty ?? ''),
+      rejected_qty: String(qcRow.rejected_qty ?? 0),
+      remarks: qcRow.remarks || '',
+    });
+  };
+
+  const submitApproveQc = async (e) => {
+    e.preventDefault();
+    if (!approveItem) return;
+    const maxInsp = Number(approveItem.inspected_qty || 0);
+    const insp = Number(approveForm.inspected_qty || 0);
+    const passed = Number(approveForm.passed_qty || 0);
+    const rejected = Number(approveForm.rejected_qty || 0);
+    if (insp <= 0 || insp > maxInsp + 0.001) {
+      toast(`Inspected qty must be between 0 and ${maxInsp}.`, 'error');
+      return;
+    }
+    if (passed < 0 || rejected < 0 || passed + rejected > insp + 0.001) {
+      toast(`Passed (${passed}) + Rejected (${rejected}) cannot exceed Inspected qty (${insp}).`, 'error');
+      return;
+    }
+    setApproveSaving(true);
     try {
-      await api.post(`/qc-inspections/${qcId}/approve`, {});
+      await api.post(`/qc-inspections/${approveItem.qc_id}/approve`, {
+        inspected_qty: insp,
+        passed_qty: passed,
+        rejected_qty: rejected,
+        remarks: approveForm.remarks.trim(),
+      });
       toast('QC inspection finalized.');
+      setApproveItem(null);
       load();
     } catch (err) {
       toast(err.message, 'error');
+    } finally {
+      setApproveSaving(false);
     }
   };
 
@@ -146,7 +180,7 @@ export function QualityControlModule() {
           {r.status === 'PENDING' && can('qc:approve') && (
             <button
               type="button"
-              onClick={() => approveQc(r.qc_id)}
+              onClick={() => openApproveQc(r)}
               className="inline-flex items-center justify-center px-2.5 py-1 h-[28px] text-[12px] font-semibold leading-none rounded-md bg-[#174236] hover:bg-[#1E5345] text-white cursor-pointer whitespace-nowrap"
             >
               Approve
@@ -190,7 +224,7 @@ export function QualityControlModule() {
             </div>
             <div className="flex justify-end gap-2">
               {viewQc.status === 'PENDING' && can('qc:approve') && (
-                <Button size="sm" variant="primary" onClick={() => { setViewQc(null); approveQc(viewQc.qc_id); }}>Approve &amp; Post</Button>
+                <Button size="sm" variant="primary" onClick={() => { const row = viewQc; setViewQc(null); openApproveQc(row); }}>Approve &amp; Post</Button>
               )}
               <Button size="sm" variant="secondary" onClick={() => setViewQc(null)}>Close</Button>
             </div>
@@ -236,6 +270,98 @@ export function QualityControlModule() {
           <Field label="Remarks"><input className={inputClass} value={form.remarks} onChange={(e) => setForm({ ...form, remarks: e.target.value })} /></Field>
           <div className="flex justify-end gap-2 pt-2"><Button variant="secondary" type="button" onClick={() => setCreateOpen(false)}>Cancel</Button><Button variant="primary" type="submit">Save Inspection</Button></div>
         </form>
+      </Modal>
+      <Modal
+        open={Boolean(approveItem)}
+        onClose={() => !approveSaving && setApproveItem(null)}
+        title={`Approve QC Inspection — ${approveItem ? shortId(approveItem.qc_id) : ''}`}
+        subtitle="Verify inspected, passed, and rejected quantities before finalizing"
+        width="max-w-lg"
+      >
+        {approveItem && (
+          <form onSubmit={submitApproveQc} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+              <Field label="Inspected Qty" required hint={`Max: ${approveItem.inspected_qty}`}>
+                <input
+                  type="number"
+                  step="0.001"
+                  min="0.001"
+                  max={Number(approveItem.inspected_qty || 0)}
+                  required
+                  className={`${inputClass} font-bold text-[#0F1E36]`}
+                  value={approveForm.inspected_qty}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    const insp = Number(val || 0);
+                    const rej = Number(approveForm.rejected_qty || 0);
+                    setApproveForm((prev) => ({
+                      ...prev,
+                      inspected_qty: val,
+                      passed_qty: String(Math.max(0, Number((insp - rej).toFixed(3)))),
+                    }));
+                  }}
+                />
+              </Field>
+              <Field label="Passed Qty" required hint={`Max: ${approveForm.inspected_qty || 0}`}>
+                <input
+                  type="number"
+                  step="0.001"
+                  min="0"
+                  max={Number(approveForm.inspected_qty || 0)}
+                  required
+                  className={`${inputClass} font-bold text-[#17523F]`}
+                  value={approveForm.passed_qty}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    const insp = Number(approveForm.inspected_qty || 0);
+                    const p = Number(val || 0);
+                    setApproveForm((prev) => ({
+                      ...prev,
+                      passed_qty: val,
+                      rejected_qty: String(Math.max(0, Number((insp - p).toFixed(3)))),
+                    }));
+                  }}
+                />
+              </Field>
+              <Field label="Rejected Qty" required hint={`Max: ${approveForm.inspected_qty || 0}`}>
+                <input
+                  type="number"
+                  step="0.001"
+                  min="0"
+                  max={Number(approveForm.inspected_qty || 0)}
+                  required
+                  className={`${inputClass} font-bold text-red-600`}
+                  value={approveForm.rejected_qty}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    const insp = Number(approveForm.inspected_qty || 0);
+                    const r = Number(val || 0);
+                    setApproveForm((prev) => ({
+                      ...prev,
+                      rejected_qty: val,
+                      passed_qty: String(Math.max(0, Number((insp - r).toFixed(3)))),
+                    }));
+                  }}
+                />
+              </Field>
+            </div>
+            <Field label="Remarks">
+              <textarea
+                rows={2}
+                className={inputClass}
+                placeholder="QC inspection findings or rejection reason..."
+                value={approveForm.remarks}
+                onChange={(e) => setApproveForm({ ...approveForm, remarks: e.target.value })}
+              />
+            </Field>
+            <div className="flex justify-end gap-2.5 pt-2 border-t border-[#E6ECE9]">
+              <Button variant="secondary" type="button" disabled={approveSaving} onClick={() => setApproveItem(null)}>Cancel</Button>
+              <Button variant="accent" type="submit" disabled={approveSaving}>
+                {approveSaving ? 'Approving...' : 'Approve QC'}
+              </Button>
+            </div>
+          </form>
+        )}
       </Modal>
     </div>
   );

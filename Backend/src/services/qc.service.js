@@ -6,6 +6,7 @@ import { QcInspection } from '../models/QcInspection.model.js';
 import { Grn } from '../models/Grn.model.js';
 import { Roll } from '../models/Roll.model.js';
 import { ProductionEntry } from '../models/ProductionEntry.model.js';
+import { WorkOrder } from '../models/WorkOrder.model.js';
 import { StockLedger } from '../models/StockLedger.model.js';
 import { StockLocation } from '../models/StockLocation.model.js';
 import { ApiError } from '../utils/ApiError.js';
@@ -159,8 +160,41 @@ export const approveQcInspectionService = async (tenantId, qcId, payload = {}, a
       throw new ApiError(409, 'Stock movements have already been posted for this QC inspection.');
     }
 
-    const passedQty = toNumber(qc.passed_qty);
-    const rejectedQty = toNumber(qc.rejected_qty);
+    const originalInspected = toNumber(qc.inspected_qty);
+    const inspectedQty =
+      payload.inspected_qty !== undefined && payload.inspected_qty !== ''
+        ? round3(Number(payload.inspected_qty))
+        : originalInspected;
+    if (inspectedQty <= 0 || inspectedQty > originalInspected + 0.001) {
+      throw new ApiError(400, `Inspected quantity (${inspectedQty}) must be between 0 and ${originalInspected}.`);
+    }
+
+    const passedQty =
+      payload.passed_qty !== undefined && payload.passed_qty !== ''
+        ? round3(Number(payload.passed_qty))
+        : toNumber(qc.passed_qty);
+    const rejectedQty =
+      payload.rejected_qty !== undefined && payload.rejected_qty !== ''
+        ? round3(Number(payload.rejected_qty))
+        : toNumber(qc.rejected_qty);
+
+    if (passedQty < 0 || rejectedQty < 0) {
+      throw new ApiError(400, 'Passed and rejected quantities cannot be negative.');
+    }
+    if (passedQty + rejectedQty > inspectedQty + 0.001) {
+      throw new ApiError(
+        400,
+        `Passed (${passedQty}) + Rejected (${rejectedQty}) cannot exceed Inspected quantity (${inspectedQty}).`
+      );
+    }
+
+    qc.inspected_qty = String(inspectedQty);
+    qc.passed_qty = String(passedQty);
+    qc.rejected_qty = String(rejectedQty);
+    if (payload.remarks !== undefined) {
+      qc.remarks = String(payload.remarks || '').trim();
+    }
+
     const postedLedgers = [];
 
     if (qc.qc_type === 'INBOUND') {
@@ -297,6 +331,19 @@ export const approveQcInspectionService = async (tenantId, qcId, payload = {}, a
         prod.status = 'PARTIALLY_QC_APPROVED';
       }
       await prod.save(sessionOpt(session));
+
+      // Move linked Work Order to PACKAGING once outbound QC passes
+      if (passedQty > 0 && prod.work_order_id) {
+        await WorkOrder.updateOne(
+          {
+            tenant_id: tenantId,
+            work_order_id: prod.work_order_id,
+            status: { $in: ['PENDING', 'WORK_IN_PROCESS'] },
+          },
+          { $set: { status: 'PACKAGING' } },
+          sessionOpt(session)
+        );
+      }
     }
 
     qc.status = passedQty > 0 ? 'APPROVED' : 'REJECTED';

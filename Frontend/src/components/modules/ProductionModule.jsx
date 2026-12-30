@@ -59,6 +59,16 @@ export function ProductionModule() {
   const [viewPkg, setViewPkg] = useState(null);
   const [viewQc, setViewQc] = useState(null);
 
+  // Approve Outbound QC popup state
+  const [approveQcItem, setApproveQcItem] = useState(null);
+  const [approveQcSaving, setApproveQcSaving] = useState(false);
+  const [approveQcForm, setApproveQcForm] = useState({
+    inspected_qty: '',
+    passed_qty: '',
+    rejected_qty: '0',
+    remarks: '',
+  });
+
   // Move to WIP popup state
   const [wipOpen, setWipOpen] = useState(false);
   const [wipSaving, setWipSaving] = useState(false);
@@ -161,16 +171,99 @@ export function ProductionModule() {
             _allocatedMap: allocatedBySoProd,
           }));
 
-        const pendingWoIds = new Set(pendingWos.map((w) => w.sales_order_id).filter(Boolean));
+        const pendingWoIds = new Set(
+          pendingWos
+            .filter((w) => {
+              if (!w.sales_order_id) return true;
+              const so = eligibleSos.find((s) => s.sales_order_id === w.sales_order_id);
+              if (!so) return true;
+              return (so.items_embedded || []).some((it) => {
+                const ordered = Number(it.ordered_qty || 0);
+                const alloc = allocatedBySoProd[`${so.sales_order_id}::${it.product_id}`] || 0;
+                return ordered - alloc > 0.001;
+              });
+            })
+            .map((w) => w.sales_order_id)
+            .filter(Boolean)
+        );
+        const visiblePendingWos = pendingWos.filter((w) => {
+          if (!w.sales_order_id) return true;
+          const so = allSos.find((s) => s.sales_order_id === w.sales_order_id);
+          if (!so) return true;
+          return (so.items_embedded || []).some((it) => {
+            const ordered = Number(it.ordered_qty || 0);
+            const alloc = allocatedBySoProd[`${so.sales_order_id}::${it.product_id}`] || 0;
+            return ordered - alloc > 0.001;
+          });
+        });
         const merged = [
-          ...pendingWos,
+          ...visiblePendingWos,
           ...pendingSoRows.filter((row) => !pendingWoIds.has(row.sales_order_id) || row.status === 'IN_PRODUCTION'),
         ];
         setRows(merged);
       }
-      if (tab === 'wip') setRows(extractItems(await api.get('/work-orders', { params: { ...params, status: 'WORK_IN_PROCESS' } })));
-      if (tab === 'outboundQc') setRows(extractItems(await api.get('/qc-inspections', { params: { ...params, qc_type: 'OUTBOUND' } })));
-      if (tab === 'packaging') setRows(extractItems(await api.get('/packaging', { params })));
+      if (tab === 'wip') {
+        const [woWipRes, peAllRes] = await Promise.all([
+          api.get('/work-orders', { params: { ...params, status: 'WORK_IN_PROCESS' } }),
+          api.get('/production-entries', { params: { ...params, limit: 100 } }).catch(() => null),
+        ]);
+        const wipWos = extractItems(woWipRes);
+        const allPes = peAllRes ? extractItems(peAllRes) : [];
+        const producedByWo = {};
+        for (const pe of allPes) {
+          if (pe.status === 'CANCELLED') continue;
+          producedByWo[pe.work_order_id] = (producedByWo[pe.work_order_id] || 0) + Number(pe.produced_qty || 0);
+        }
+        const remainingWip = wipWos
+          .map((wo) => {
+            const planned = Number(wo.planned_qty || 0);
+            const produced = Number((producedByWo[wo.work_order_id] || 0).toFixed(3));
+            const remaining = Math.max(0, Number((planned - produced).toFixed(3)));
+            return {
+              ...wo,
+              planned_qty: remaining,
+              _original_planned_qty: planned,
+              _produced_so_far: produced,
+            };
+          })
+          .filter((wo) => wo.planned_qty > 0);
+        setRows(remainingWip);
+      }
+      if (tab === 'outboundQc') {
+        setRows(extractItems(await api.get('/qc-inspections', { params: { ...params, qc_type: 'OUTBOUND', status: 'PENDING' } })));
+      }
+      if (tab === 'packaging') {
+        const [pkgRes, qcAppRes] = await Promise.all([
+          api.get('/packaging', { params }),
+          api.get('/qc-inspections', { params: { ...params, qc_type: 'OUTBOUND', status: 'APPROVED' } }).catch(() => null),
+        ]);
+        const pkgs = extractItems(pkgRes);
+        const approvedQcs = qcAppRes ? extractItems(qcAppRes) : [];
+        const packedByProd = {};
+        for (const pk of pkgs) {
+          packedByProd[pk.production_id] = (packedByProd[pk.production_id] || 0) + Number(pk.packed_qty || 0);
+        }
+        const awaitingPackRows = approvedQcs
+          .map((q) => {
+            const passed = Number(q.passed_qty || 0);
+            const packed = packedByProd[q.production_id] || 0;
+            const remaining = Math.max(0, Number((passed - packed).toFixed(3)));
+            return { q, remaining };
+          })
+          .filter(({ remaining }) => remaining > 0)
+          .map(({ q, remaining }) => ({
+            packaging_id: `AWAIT_PKG_${q.qc_id}`,
+            packaging_date: q.inspection_date || q.updatedAt || q.createdAt,
+            production_id: q.production_id,
+            location_id: '',
+            packed_qty: remaining,
+            packaging_type: 'CARTON',
+            status: 'READY_TO_PACK',
+            _isReadyToPack: true,
+            _qc: q,
+          }));
+        setRows([...awaitingPackRows, ...pkgs]);
+      }
     } catch (err) {
       setError(err.message);
       setRows([]);
@@ -519,7 +612,7 @@ export function ProductionModule() {
   const getWoQcStats = useCallback(
     (wo) => {
       if (!wo) return { planned: 0, alreadyProduced: 0, alreadySentQc: 0, remainingProd: 0 };
-      const planned = Number(wo.planned_qty || 0);
+      const planned = Number(wo._original_planned_qty ?? wo.planned_qty ?? 0);
       const entries = productions.filter((p) => p.work_order_id === wo.work_order_id && p.status !== 'CANCELLED');
       const alreadyProduced = Number(
         entries.reduce((s, p) => s + Number(p.produced_qty || 0), 0).toFixed(3)
@@ -771,24 +864,46 @@ export function ProductionModule() {
   ];
 
   const pkgColumns = [
-    { key: 'packaging_id', label: 'Packaging Code', render: (r) => <span className="font-mono text-[12.5px] font-semibold text-[#174236]" title={r.packaging_id}>{shortId(r.packaging_id)}</span> },
+    { key: 'packaging_id', label: 'Packaging Code', render: (r) => r._isReadyToPack ? <span className="text-[12px] font-semibold text-amber-700 whitespace-nowrap">Awaiting Packing</span> : <span className="font-mono text-[12.5px] font-semibold text-[#174236]" title={r.packaging_id}>{shortId(r.packaging_id)}</span> },
     { key: 'packaging_date', label: 'Date', render: (r) => formatDate(r.packaging_date) },
     { key: 'production_id', label: 'Production Code', render: (r) => <span className="font-mono text-[12.5px] text-slate-700" title={r.production_id}>{shortId(r.production_id)}</span> },
-    { key: 'location_id', label: 'FG Location', render: (r) => locLabel(r.location_id) },
-    { key: 'packed_qty', label: 'Packed Qty' },
+    { key: 'location_id', label: 'FG Location', render: (r) => r._isReadyToPack ? '—' : locLabel(r.location_id) },
+    { key: 'packed_qty', label: 'Qty', render: (r) => <span className="font-bold tabular-nums">{r.packed_qty}</span> },
     { key: 'packaging_type', label: 'Type' },
     { key: 'status', label: 'Status', render: (r) => <StatusText status={r.status} /> },
     {
       key: 'actions',
       label: 'Actions',
       render: (r) => (
-        <button
-          type="button"
-          onClick={() => setViewPkg(r)}
-          className="inline-flex items-center gap-1 h-[28px] px-2.5 py-1 text-[12px] font-semibold leading-none rounded-md bg-white text-[#0F1E36] hover:bg-[#F4F8F6] border border-[#D4DFDA] cursor-pointer whitespace-nowrap"
-        >
-          <Eye className="w-3 h-3 text-[#2F6F5E]" /> View
-        </button>
+        <div className="flex items-center gap-1">
+          {r._isReadyToPack ? (
+            can('packaging:create') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPkgForm({
+                    production_id: r.production_id,
+                    location_id: locations[0]?.location_id || '',
+                    packed_qty: String(r.packed_qty),
+                    packaging_type: 'CARTON',
+                  });
+                  setPkgOpen(true);
+                }}
+                className="inline-flex items-center justify-center h-[28px] px-2.5 py-1 text-[12px] font-semibold leading-none rounded-md bg-[#174236] hover:bg-[#1E5345] text-white cursor-pointer whitespace-nowrap"
+              >
+                Pack Goods
+              </button>
+            )
+          ) : (
+            <button
+              type="button"
+              onClick={() => setViewPkg(r)}
+              className="inline-flex items-center gap-1 h-[28px] px-2.5 py-1 text-[12px] font-semibold leading-none rounded-md bg-white text-[#0F1E36] hover:bg-[#F4F8F6] border border-[#D4DFDA] cursor-pointer whitespace-nowrap"
+            >
+              <Eye className="w-3 h-3 text-[#2F6F5E]" /> View
+            </button>
+          )}
+        </div>
       ),
     },
   ];
@@ -815,14 +930,14 @@ export function ProductionModule() {
           {r.status === 'PENDING' && can('qc:approve') && (
             <button
               type="button"
-              onClick={async () => {
-                try {
-                  await api.post(`/qc-inspections/${r.qc_id}/approve`, {});
-                  toast('Outbound QC finalized.');
-                  load();
-                } catch (err) {
-                  toast(err.message, 'error');
-                }
+              onClick={() => {
+                setApproveQcItem(r);
+                setApproveQcForm({
+                  inspected_qty: String(r.inspected_qty ?? ''),
+                  passed_qty: String(r.passed_qty ?? r.inspected_qty ?? ''),
+                  rejected_qty: String(r.rejected_qty ?? 0),
+                  remarks: r.remarks || '',
+                });
               }}
               className="inline-flex items-center justify-center h-[28px] px-2.5 py-1 text-[12px] font-semibold leading-none rounded-md bg-[#174236] hover:bg-[#1E5345] text-white cursor-pointer whitespace-nowrap"
             >
@@ -1771,6 +1886,132 @@ export function ProductionModule() {
             </form>
           );
         })()}
+      </Modal>
+      {/* Approve Outbound QC Modal */}
+      <Modal
+        open={Boolean(approveQcItem)}
+        onClose={() => !approveQcSaving && setApproveQcItem(null)}
+        title={`Approve Outbound QC — ${approveQcItem ? shortId(approveQcItem.qc_id) : ''}`}
+        subtitle="Verify inspected, passed, and rejected quantities before finalizing QC"
+        width="max-w-lg"
+      >
+        {approveQcItem && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const maxInsp = Number(approveQcItem.inspected_qty || 0);
+              const insp = Number(approveQcForm.inspected_qty || 0);
+              const passed = Number(approveQcForm.passed_qty || 0);
+              const rejected = Number(approveQcForm.rejected_qty || 0);
+              if (insp <= 0 || insp > maxInsp + 0.001) {
+                toast(`Inspected qty must be between 0 and ${maxInsp}.`, 'error');
+                return;
+              }
+              if (passed < 0 || rejected < 0 || passed + rejected > insp + 0.001) {
+                toast(`Passed (${passed}) + Rejected (${rejected}) cannot exceed Inspected qty (${insp}).`, 'error');
+                return;
+              }
+              setApproveQcSaving(true);
+              try {
+                await api.post(`/qc-inspections/${approveQcItem.qc_id}/approve`, {
+                  inspected_qty: insp,
+                  passed_qty: passed,
+                  rejected_qty: rejected,
+                  remarks: approveQcForm.remarks.trim(),
+                });
+                toast('Outbound QC approved — moved to Packaging!');
+                setApproveQcItem(null);
+                await Promise.all([load(), loadRefs()]);
+              } catch (err) {
+                toast(err.message, 'error');
+              } finally {
+                setApproveQcSaving(false);
+              }
+            }}
+            className="space-y-4"
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+              <Field label="Inspected Qty" required hint={`Max: ${approveQcItem.inspected_qty}`}>
+                <input
+                  type="number"
+                  step="0.001"
+                  min="0.001"
+                  max={Number(approveQcItem.inspected_qty || 0)}
+                  required
+                  className={`${inputClass} font-bold text-[#0F1E36]`}
+                  value={approveQcForm.inspected_qty}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    const insp = Number(val || 0);
+                    const rej = Number(approveQcForm.rejected_qty || 0);
+                    setApproveQcForm((prev) => ({
+                      ...prev,
+                      inspected_qty: val,
+                      passed_qty: String(Math.max(0, Number((insp - rej).toFixed(3)))),
+                    }));
+                  }}
+                />
+              </Field>
+              <Field label="Passed Qty" required hint={`Max: ${approveQcForm.inspected_qty || 0}`}>
+                <input
+                  type="number"
+                  step="0.001"
+                  min="0"
+                  max={Number(approveQcForm.inspected_qty || 0)}
+                  required
+                  className={`${inputClass} font-bold text-[#17523F]`}
+                  value={approveQcForm.passed_qty}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    const insp = Number(approveQcForm.inspected_qty || 0);
+                    const p = Number(val || 0);
+                    setApproveQcForm((prev) => ({
+                      ...prev,
+                      passed_qty: val,
+                      rejected_qty: String(Math.max(0, Number((insp - p).toFixed(3)))),
+                    }));
+                  }}
+                />
+              </Field>
+              <Field label="Rejected Qty" required hint={`Max: ${approveQcForm.inspected_qty || 0}`}>
+                <input
+                  type="number"
+                  step="0.001"
+                  min="0"
+                  max={Number(approveQcForm.inspected_qty || 0)}
+                  required
+                  className={`${inputClass} font-bold text-red-600`}
+                  value={approveQcForm.rejected_qty}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    const insp = Number(approveQcForm.inspected_qty || 0);
+                    const r = Number(val || 0);
+                    setApproveQcForm((prev) => ({
+                      ...prev,
+                      rejected_qty: val,
+                      passed_qty: String(Math.max(0, Number((insp - r).toFixed(3)))),
+                    }));
+                  }}
+                />
+              </Field>
+            </div>
+            <Field label="Remarks">
+              <textarea
+                rows={2}
+                className={inputClass}
+                placeholder="QC inspection findings or rejection reason..."
+                value={approveQcForm.remarks}
+                onChange={(e) => setApproveQcForm({ ...approveQcForm, remarks: e.target.value })}
+              />
+            </Field>
+            <div className="flex justify-end gap-2.5 pt-2 border-t border-[#E6ECE9]">
+              <Button variant="secondary" type="button" disabled={approveQcSaving} onClick={() => setApproveQcItem(null)}>Cancel</Button>
+              <Button variant="accent" type="submit" disabled={approveQcSaving}>
+                {approveQcSaving ? 'Approving...' : 'Approve QC'}
+              </Button>
+            </div>
+          </form>
+        )}
       </Modal>
     </div>
   );
