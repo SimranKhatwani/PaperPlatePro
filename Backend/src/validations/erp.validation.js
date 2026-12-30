@@ -249,6 +249,12 @@ export const createWorkOrderSchema = {
   body: z.object({
     branch_id: z.string().trim().min(1),
     sales_order_id: z.string().trim().nullable().optional(),
+    work_order_date: z.string().optional(),
+    target_completion_date: z.string().nullable().optional(),
+    priority: z.enum(['LOW', 'NORMAL', 'HIGH', 'URGENT']).optional(),
+    production_notes: z.string().trim().max(1000).optional(),
+    internal_remarks: z.string().trim().max(1000).optional(),
+    is_draft: z.boolean().optional(),
     production_items_embedded: z
       .array(
         z.object({

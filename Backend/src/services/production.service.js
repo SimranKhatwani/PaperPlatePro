@@ -23,15 +23,56 @@ import { logAudit } from './auditLog.service.js';
 // ---------------- Work Orders ----------------
 export const createWorkOrderService = async (tenantId, branchId, payload, actorUserId) => {
   return withTransaction(async (session) => {
+    let linkedSo = null;
     if (payload.sales_order_id) {
-      const so = await SalesOrder.findOne({
+      linkedSo = await SalesOrder.findOne({
         tenant_id: tenantId,
         branch_id: branchId,
         sales_order_id: payload.sales_order_id,
       })
         .session(session)
         .lean();
-      if (!so) throw new ApiError(404, 'Referenced sales order not found in this branch.');
+      if (!linkedSo) throw new ApiError(404, 'Referenced sales order not found in this branch.');
+      if (['DRAFT', 'CANCELLED', 'DELIVERED'].includes(linkedSo.status)) {
+        throw new ApiError(
+          409,
+          `Work order cannot be created from a '${linkedSo.status}' sales order. Approve/confirm it first.`
+        );
+      }
+
+      // Compute already-planned quantities across existing non-cancelled WOs to allow partial production without over-planning
+      const existingWos = await WorkOrder.find({
+        tenant_id: tenantId,
+        sales_order_id: payload.sales_order_id,
+        status: { $ne: 'CANCELLED' },
+      })
+        .session(session)
+        .lean();
+      const alreadyPlannedByProduct = {};
+      for (const ew of existingWos) {
+        for (const pItem of ew.production_items_embedded || []) {
+          alreadyPlannedByProduct[pItem.product_id] = round3(
+            (alreadyPlannedByProduct[pItem.product_id] || 0) + toNumber(pItem.planned_qty)
+          );
+        }
+      }
+
+      for (const reqItem of payload.production_items_embedded) {
+        const soLine = (linkedSo.items_embedded || []).find((l) => l.product_id === reqItem.product_id);
+        if (!soLine) {
+          throw new ApiError(400, `Product '${reqItem.product_id}' is not part of sales order '${linkedSo.order_number}'.`);
+        }
+        const ordered = toNumber(soLine.ordered_qty);
+        const alreadyPlanned = alreadyPlannedByProduct[reqItem.product_id] || 0;
+        const pending = round3(Math.max(0, ordered - alreadyPlanned));
+        const plannedNow = round3(reqItem.planned_qty);
+        if (plannedNow > pending + 0.001) {
+          throw new ApiError(
+            409,
+            `Planned quantity (${plannedNow}) exceeds pending quantity (${pending}) for '${soLine.product_name || reqItem.product_id}'.`
+          );
+        }
+      }
     }
 
     const productionItems = [];
@@ -88,6 +129,12 @@ export const createWorkOrderService = async (tenantId, branchId, payload, actorU
           branch_id: branchId,
           sales_order_id: payload.sales_order_id || null,
           work_order_number: woNumber,
+          work_order_date: payload.work_order_date ? new Date(payload.work_order_date) : new Date(),
+          target_completion_date: payload.target_completion_date ? new Date(payload.target_completion_date) : null,
+          priority: payload.priority || 'NORMAL',
+          production_notes: payload.production_notes ? payload.production_notes.trim() : '',
+          internal_remarks: payload.internal_remarks ? payload.internal_remarks.trim() : '',
+          is_draft: Boolean(payload.is_draft),
           production_items_embedded: productionItems,
           BOM_snapshot_embedded: bomSnapshot,
           planned_qty: String(totalPlanned),
@@ -97,7 +144,7 @@ export const createWorkOrderService = async (tenantId, branchId, payload, actorU
       sessionOpt(session)
     );
 
-    if (payload.sales_order_id) {
+    if (payload.sales_order_id && !payload.is_draft) {
       await SalesOrder.updateOne(
         {
           tenant_id: tenantId,
