@@ -2,7 +2,7 @@
  * @file Module 4: Quality Control (QC) — Inbound/Outbound QC creation, approval & rejection.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { Plus, RefreshCw } from 'lucide-react';
+import { Eye, Plus, RefreshCw } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { Button, Field, inputClass, Modal, PageHeader, SectionTabs, selectClass, StatusText } from '../ui/Primitives.jsx';
@@ -18,6 +18,7 @@ export function QualityControlModule() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
+  const [viewQc, setViewQc] = useState(null);
   const [form, setForm] = useState({ qc_type: 'INBOUND', grn_id: '', production_id: '', inspected_qty: '', passed_qty: '', rejected_qty: 0, remarks: '' });
 
   const load = useCallback(async () => {
@@ -105,10 +106,20 @@ export function QualityControlModule() {
     {
       key: 'actions',
       label: 'Actions',
-      render: (r) =>
-        r.status === 'PENDING' && can('qc:approve') ? (
-          <Button size="sm" variant="primary" onClick={() => approveQc(r.qc_id)}>Approve</Button>
-        ) : null,
+      render: (r) => (
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setViewQc(r)}
+            className="inline-flex items-center gap-1 px-2.5 py-1 text-[12px] font-semibold rounded-md bg-white text-[#0F1E36] hover:bg-[#F4F8F6] border border-[#D4DFDA] cursor-pointer whitespace-nowrap"
+          >
+            <Eye className="w-3 h-3 text-[#2F6F5E]" /> View
+          </button>
+          {r.status === 'PENDING' && can('qc:approve') && (
+            <Button size="sm" variant="primary" onClick={() => approveQc(r.qc_id)}>Approve</Button>
+          )}
+        </div>
+      ),
     },
   ];
 
@@ -128,6 +139,30 @@ export function QualityControlModule() {
       />
       <SectionTabs active={tab} onChange={setTab} tabs={[{ id: 'inbound', label: 'Inbound QC' }, { id: 'outbound', label: 'Outbound QC' }, { id: 'passed', label: 'Passed Stock' }, { id: 'rejected', label: 'Rejected Stock' }]} />
       <LiveTable columns={columns} rows={rows} loading={loading} error={error} onRefresh={load} />
+
+      <Modal open={Boolean(viewQc)} onClose={() => setViewQc(null)} title={`QC Inspection — ${viewQc ? shortId(viewQc.qc_id) : ''}`} width="max-w-lg">
+        {viewQc && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-3 bg-[#F7FAF9] border border-[#DCE5E1] rounded-xl p-4 text-[13px]">
+              <div><p className="text-[11px] font-bold uppercase text-slate-400">Type</p><p className="font-bold text-[#0F1E36] mt-0.5">{viewQc.qc_type}</p></div>
+              <div><p className="text-[11px] font-bold uppercase text-slate-400">Status</p><div className="mt-1"><StatusText status={viewQc.status} /></div></div>
+              <div><p className="text-[11px] font-bold uppercase text-slate-400">Reference</p><p className="font-mono font-semibold text-[#174236] mt-0.5">{qcRefLabel(viewQc)}</p></div>
+              <div><p className="text-[11px] font-bold uppercase text-slate-400">Inspected Qty</p><p className="font-bold text-[#0F1E36] mt-0.5 tabular-nums">{viewQc.inspected_qty}</p></div>
+              <div><p className="text-[11px] font-bold uppercase text-slate-400">Passed Qty</p><p className="font-bold text-[#17523F] mt-0.5 tabular-nums">{viewQc.passed_qty}</p></div>
+              <div><p className="text-[11px] font-bold uppercase text-slate-400">Rejected Qty</p><p className="font-bold text-red-600 mt-0.5 tabular-nums">{viewQc.rejected_qty}</p></div>
+              {viewQc.remarks && (
+                <div className="col-span-2"><p className="text-[11px] font-bold uppercase text-slate-400">Remarks</p><p className="text-slate-700 mt-0.5">{viewQc.remarks}</p></div>
+              )}
+            </div>
+            <div className="flex justify-end gap-2">
+              {viewQc.status === 'PENDING' && can('qc:approve') && (
+                <Button size="sm" variant="primary" onClick={() => { setViewQc(null); approveQc(viewQc.qc_id); }}>Approve &amp; Post</Button>
+              )}
+              <Button size="sm" variant="secondary" onClick={() => setViewQc(null)}>Close</Button>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Record QC Inspection">
         <form onSubmit={handleCreate} className="space-y-3">

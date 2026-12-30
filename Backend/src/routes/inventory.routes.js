@@ -19,6 +19,7 @@ router.use(['/stock-locations', '/inventory', '/stock-ledger', '/rolls'], authen
 router.post('/stock-locations', validateRequest(v.createLocationSchema), branchAccess(), authorizePermission(PERMISSIONS.INVENTORY_LOCATIONS_MANAGE), ctrl.createStockLocation);
 router.get('/stock-locations', branchAccess({ required: false }), authorizePermission(PERMISSIONS.INVENTORY_VIEW), ctrl.listStockLocations);
 router.put('/stock-locations/:id', validateRequest(v.updateLocationSchema), authorizePermission(PERMISSIONS.INVENTORY_LOCATIONS_MANAGE), ctrl.updateStockLocation);
+router.delete('/stock-locations/:id', authorizePermission(PERMISSIONS.INVENTORY_LOCATIONS_MANAGE), ctrl.deleteStockLocation);
 router.get('/inventory/summary', branchAccess({ required: false }), authorizePermission(PERMISSIONS.INVENTORY_VIEW), ctrl.getLocationStockSummary);
 
 // Stock Ledger, Transfers & Adjustments
@@ -29,5 +30,7 @@ router.post('/inventory/adjust', validateRequest(v.adjustStockSchema), branchAcc
 // Roll Traceability
 router.get('/rolls', branchAccess({ required: false }), authorizePermission(PERMISSIONS.ROLL_TRACEABILITY_VIEW), ctrl.listRolls);
 router.get('/rolls/:id', authorizePermission(PERMISSIONS.ROLL_TRACEABILITY_VIEW), ctrl.getRollDetail);
+router.put('/rolls/:id', authorizePermission(PERMISSIONS.INVENTORY_ADJUST), ctrl.updateRoll);
+router.delete('/rolls/:id', authorizePermission(PERMISSIONS.INVENTORY_ADJUST), ctrl.deleteRoll);
 
 export default router;

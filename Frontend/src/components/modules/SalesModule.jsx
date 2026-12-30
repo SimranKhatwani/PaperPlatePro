@@ -3,7 +3,7 @@
  * Customer Outstanding & Customer Receipt Payments.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { Plus, RefreshCw } from 'lucide-react';
+import { Eye, Plus, RefreshCw } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { Button, Field, inputClass, Modal, PageHeader, SectionTabs, selectClass, StatusText } from '../ui/Primitives.jsx';
@@ -29,6 +29,10 @@ export function SalesModule() {
 
   const [rcpOpen, setRcpOpen] = useState(false);
   const [rcpForm, setRcpForm] = useState({ customer_id: '', amount: '', payment_mode: 'UPI', invoice_id: '', allocated_amount: '' });
+
+  const [viewSo, setViewSo] = useState(null);
+  const [viewInv, setViewInv] = useState(null);
+  const [viewPay, setViewPay] = useState(null);
 
   const loadRefs = useCallback(async () => {
     try {
@@ -168,6 +172,32 @@ export function SalesModule() {
     }
   };
 
+  const cancelOrder = async (soId) => {
+    const ok = await askConfirm({ title: 'Cancel Sales Order?', message: 'This cannot be undone.', confirmLabel: 'Cancel Order', danger: true });
+    if (!ok) return;
+    try {
+      await api.post(`/sales-orders/${soId}/cancel`);
+      toast('Sales order cancelled.', 'info');
+      setViewSo(null);
+      load();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  };
+
+  const cancelPayment = async (paymentId) => {
+    const ok = await askConfirm({ title: 'Cancel Payment?', message: 'Reverses this receipt allocation from outstanding balances.', confirmLabel: 'Cancel Payment', danger: true });
+    if (!ok) return;
+    try {
+      await api.post(`/payments/${paymentId}/cancel`);
+      toast('Payment cancelled.', 'info');
+      setViewPay(null);
+      load();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  };
+
   const customerLabel = (id) => {
     const c = customers.find((x) => x.customer_id === id);
     return c ? `${shortId(c.customer_id, c.customer_code)} — ${c.customer_name}` : shortId(id);
@@ -180,7 +210,19 @@ export function SalesModule() {
       { key: 'customer_id', label: 'Customer', render: (r) => customerLabel(r.customer_id) },
       { key: 'total_amount', label: 'Amount', render: (r) => formatINR(r.total_amount) },
       { key: 'status', label: 'Status', render: (r) => <StatusText status={r.status} /> },
-      { key: 'actions', label: 'Actions', render: (r) => r.status === 'DRAFT' && can('sales_orders:approve') ? <Button size="sm" variant="primary" onClick={() => confirmOrder(r.sales_order_id)}>Confirm</Button> : null },
+      {
+        key: 'actions',
+        label: 'Actions',
+        render: (r) => (
+          <div className="flex items-center gap-1">
+            <button type="button" onClick={() => setViewSo(r)} className="inline-flex items-center gap-1 px-2.5 py-1 text-[12px] font-semibold rounded-md bg-white text-[#0F1E36] hover:bg-[#F4F8F6] border border-[#D4DFDA] cursor-pointer whitespace-nowrap">
+              <Eye className="w-3 h-3 text-[#2F6F5E]" /> View
+            </button>
+            {r.status === 'DRAFT' && can('sales_orders:approve') && <Button size="sm" variant="primary" onClick={() => confirmOrder(r.sales_order_id)}>Confirm</Button>}
+            {['DRAFT', 'CONFIRMED'].includes(r.status) && can('sales_orders:cancel') && <Button size="sm" variant="dangerOutline" onClick={() => cancelOrder(r.sales_order_id)}>Cancel</Button>}
+          </div>
+        ),
+      },
     ],
     invoices: [
       { key: 'invoice_number', label: 'Invoice #', render: (r) => <span className="font-mono text-[12.5px] font-semibold text-[#174236]" title={r.invoice_id}>{shortId(r.invoice_id, r.invoice_number)}</span> },
@@ -195,7 +237,10 @@ export function SalesModule() {
         key: 'actions',
         label: 'Actions',
         render: (r) => (
-          <div className="flex gap-1.5">
+          <div className="flex items-center gap-1">
+            <button type="button" onClick={() => setViewInv(r)} className="inline-flex items-center gap-1 px-2.5 py-1 text-[12px] font-semibold rounded-md bg-white text-[#0F1E36] hover:bg-[#F4F8F6] border border-[#D4DFDA] cursor-pointer whitespace-nowrap">
+              <Eye className="w-3 h-3 text-[#2F6F5E]" /> View
+            </button>
             {r.status === 'DRAFT' && can('invoices:post') && <Button size="sm" variant="primary" onClick={() => postInvoice(r.invoice_id)}>Post</Button>}
             {r.status !== 'CANCELLED' && can('invoices:cancel') && <Button size="sm" variant="dangerOutline" onClick={() => cancelInvoice(r.invoice_id)}>Cancel</Button>}
           </div>
@@ -210,6 +255,18 @@ export function SalesModule() {
       { key: 'amount', label: 'Amount', render: (r) => formatINR(r.amount) },
       { key: 'allocated_amount', label: 'Allocated', render: (r) => formatINR(r.allocated_amount) },
       { key: 'status', label: 'Status', render: (r) => <StatusText status={r.status} /> },
+      {
+        key: 'actions',
+        label: 'Actions',
+        render: (r) => (
+          <div className="flex items-center gap-1">
+            <button type="button" onClick={() => setViewPay(r)} className="inline-flex items-center gap-1 px-2.5 py-1 text-[12px] font-semibold rounded-md bg-white text-[#0F1E36] hover:bg-[#F4F8F6] border border-[#D4DFDA] cursor-pointer whitespace-nowrap">
+              <Eye className="w-3 h-3 text-[#2F6F5E]" /> View
+            </button>
+            {r.status !== 'CANCELLED' && can('payments:cancel') && <Button size="sm" variant="dangerOutline" onClick={() => cancelPayment(r.payment_id)}>Cancel</Button>}
+          </div>
+        ),
+      },
     ],
     outstanding: [
       { key: 'customer_name', label: 'Customer' },
@@ -217,6 +274,16 @@ export function SalesModule() {
       { key: 'total_received', label: 'Received', render: (r) => formatINR(r.total_received || 0) },
       { key: 'total_sales_returns', label: 'Returns', render: (r) => formatINR(r.total_sales_returns || 0) },
       { key: 'outstanding_balance', label: 'Outstanding', render: (r) => formatINR(r.outstanding_balance || 0) },
+      {
+        key: 'actions',
+        label: 'Action',
+        render: (r) =>
+          can('payments:create') ? (
+            <Button size="sm" variant="primary" onClick={() => { setRcpForm({ customer_id: r.customer_id, amount: r.outstanding_balance > 0 ? String(r.outstanding_balance) : '', payment_mode: 'UPI', invoice_id: '', allocated_amount: '' }); setRcpOpen(true); }}>
+              Record Receipt
+            </Button>
+          ) : null,
+      },
     ],
   };
 
@@ -269,6 +336,58 @@ export function SalesModule() {
           <Field label="Allocate to Invoice (optional)"><select className={selectClass} value={rcpForm.invoice_id} onChange={(e) => setRcpForm({ ...rcpForm, invoice_id: e.target.value })}><option value="">Unallocated</option>{invoices.filter((i) => i.status === 'POSTED').map((i) => <option key={i.invoice_id} value={i.invoice_id}>{i.invoice_number} ({formatINR(i.grand_total)})</option>)}</select></Field>
           <div className="flex justify-end gap-2 pt-2"><Button variant="secondary" type="button" onClick={() => setRcpOpen(false)}>Cancel</Button><Button variant="primary" type="submit">Save Receipt</Button></div>
         </form>
+      </Modal>
+      <Modal open={Boolean(viewSo)} onClose={() => setViewSo(null)} title={`Sales Order — ${viewSo ? shortId(viewSo.sales_order_id, viewSo.order_number) : ''}`} width="max-w-lg">
+        {viewSo && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-3 bg-[#F7FAF9] border border-[#DCE5E1] rounded-xl p-4 text-[13px]">
+              <div><p className="text-[11px] font-bold uppercase text-slate-400">Customer</p><p className="font-bold text-[#0F1E36] mt-0.5">{customerLabel(viewSo.customer_id)}</p></div>
+              <div><p className="text-[11px] font-bold uppercase text-slate-400">Status</p><div className="mt-1"><StatusText status={viewSo.status} /></div></div>
+              <div><p className="text-[11px] font-bold uppercase text-slate-400">Order Date</p><p className="font-semibold text-slate-700 mt-0.5">{formatDate(viewSo.order_date)}</p></div>
+              <div><p className="text-[11px] font-bold uppercase text-slate-400">Total Amount</p><p className="font-extrabold text-[#17523F] mt-0.5 tabular-nums">{formatINR(viewSo.total_amount)}</p></div>
+            </div>
+            <div className="flex justify-end gap-2">
+              {viewSo.status === 'DRAFT' && can('sales_orders:approve') && <Button size="sm" variant="primary" onClick={() => { setViewSo(null); confirmOrder(viewSo.sales_order_id); }}>Confirm</Button>}
+              {['DRAFT', 'CONFIRMED'].includes(viewSo.status) && can('sales_orders:cancel') && <Button size="sm" variant="dangerOutline" onClick={() => cancelOrder(viewSo.sales_order_id)}>Cancel Order</Button>}
+              <Button size="sm" variant="secondary" onClick={() => setViewSo(null)}>Close</Button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      <Modal open={Boolean(viewInv)} onClose={() => setViewInv(null)} title={`Tax Invoice — ${viewInv ? shortId(viewInv.invoice_id, viewInv.invoice_number) : ''}`} width="max-w-lg">
+        {viewInv && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-3 bg-[#F7FAF9] border border-[#DCE5E1] rounded-xl p-4 text-[13px]">
+              <div><p className="text-[11px] font-bold uppercase text-slate-400">Date</p><p className="font-semibold text-slate-700 mt-0.5">{formatDate(viewInv.invoice_date)}</p></div>
+              <div><p className="text-[11px] font-bold uppercase text-slate-400">Status</p><div className="mt-1"><StatusText status={viewInv.status} /></div></div>
+              <div><p className="text-[11px] font-bold uppercase text-slate-400">Taxable</p><p className="font-semibold text-slate-700 mt-0.5 tabular-nums">{formatINR(viewInv.taxable_amount)}</p></div>
+              <div><p className="text-[11px] font-bold uppercase text-slate-400">CGST / SGST</p><p className="font-semibold text-slate-700 mt-0.5 tabular-nums">{formatINR(viewInv.CGST)} / {formatINR(viewInv.SGST)}</p></div>
+              <div><p className="text-[11px] font-bold uppercase text-slate-400">IGST</p><p className="font-semibold text-slate-700 mt-0.5 tabular-nums">{formatINR(viewInv.IGST)}</p></div>
+              <div><p className="text-[11px] font-bold uppercase text-slate-400">Grand Total</p><p className="font-extrabold text-[#17523F] mt-0.5 tabular-nums">{formatINR(viewInv.grand_total)}</p></div>
+            </div>
+            <div className="flex justify-end"><Button size="sm" variant="secondary" onClick={() => setViewInv(null)}>Close</Button></div>
+          </div>
+        )}
+      </Modal>
+
+      <Modal open={Boolean(viewPay)} onClose={() => setViewPay(null)} title={`Payment — ${viewPay ? shortId(viewPay.payment_id) : ''}`} width="max-w-lg">
+        {viewPay && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-3 bg-[#F7FAF9] border border-[#DCE5E1] rounded-xl p-4 text-[13px]">
+              <div><p className="text-[11px] font-bold uppercase text-slate-400">Customer</p><p className="font-bold text-[#0F1E36] mt-0.5">{customerLabel(viewPay.customer_id)}</p></div>
+              <div><p className="text-[11px] font-bold uppercase text-slate-400">Status</p><div className="mt-1"><StatusText status={viewPay.status} /></div></div>
+              <div><p className="text-[11px] font-bold uppercase text-slate-400">Mode</p><p className="font-semibold text-slate-700 mt-0.5">{viewPay.payment_mode}</p></div>
+              <div><p className="text-[11px] font-bold uppercase text-slate-400">Amount</p><p className="font-extrabold text-[#17523F] mt-0.5 tabular-nums">{formatINR(viewPay.amount)}</p></div>
+              <div><p className="text-[11px] font-bold uppercase text-slate-400">Allocated</p><p className="font-semibold text-slate-700 mt-0.5 tabular-nums">{formatINR(viewPay.allocated_amount)}</p></div>
+              <div><p className="text-[11px] font-bold uppercase text-slate-400">Date</p><p className="font-semibold text-slate-700 mt-0.5">{formatDate(viewPay.payment_date)}</p></div>
+            </div>
+            <div className="flex justify-end gap-2">
+              {viewPay.status !== 'CANCELLED' && can('payments:cancel') && <Button size="sm" variant="dangerOutline" onClick={() => cancelPayment(viewPay.payment_id)}>Cancel Payment</Button>}
+              <Button size="sm" variant="secondary" onClick={() => setViewPay(null)}>Close</Button>
+            </div>
+          </div>
+        )}
       </Modal>
     </div>
   );

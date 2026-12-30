@@ -2,7 +2,7 @@
  * @file Module 9: Returns — Create & approve sales returns and purchase returns.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { Plus, RefreshCw } from 'lucide-react';
+import { Eye, Plus, RefreshCw } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { Button, Field, inputClass, Modal, PageHeader, SectionTabs, selectClass, StatusText } from '../ui/Primitives.jsx';
@@ -18,6 +18,7 @@ export function ReturnsModule() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
+  const [viewRet, setViewRet] = useState(null);
   const [form, setForm] = useState({ return_type: 'SALES_RETURN', source_id: '', item_id: '', quantity: '', location_id: '', reason: '', qc_passed: true });
 
   const load = useCallback(async () => {
@@ -83,7 +84,24 @@ export function ReturnsModule() {
     { key: 'total_amount', label: 'Amount', render: (r) => formatINR(r.total_amount) },
     { key: 'reason', label: 'Reason' },
     { key: 'status', label: 'Status', render: (r) => <StatusText status={r.status} /> },
-    { key: 'actions', label: 'Actions', render: (r) => r.status === 'DRAFT' && can('returns:approve') ? <Button size="sm" variant="primary" onClick={() => approveReturn(r.return_id)}>Approve</Button> : null },
+    {
+      key: 'actions',
+      label: 'Actions',
+      render: (r) => (
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setViewRet(r)}
+            className="inline-flex items-center gap-1 px-2.5 py-1 text-[12px] font-semibold rounded-md bg-white text-[#0F1E36] hover:bg-[#F4F8F6] border border-[#D4DFDA] cursor-pointer whitespace-nowrap"
+          >
+            <Eye className="w-3 h-3 text-[#2F6F5E]" /> View
+          </button>
+          {r.status === 'DRAFT' && can('returns:approve') && (
+            <Button size="sm" variant="primary" onClick={() => approveReturn(r.return_id)}>Approve</Button>
+          )}
+        </div>
+      ),
+    },
   ];
 
   return (
@@ -112,6 +130,25 @@ export function ReturnsModule() {
           {form.return_type === 'SALES_RETURN' && <label className="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" checked={form.qc_passed} onChange={(e) => setForm({ ...form, qc_passed: e.target.checked })} /> QC Passed (restock to inventory)</label>}
           <div className="flex justify-end gap-2 pt-2"><Button variant="secondary" type="button" onClick={() => setCreateOpen(false)}>Cancel</Button><Button variant="primary" type="submit">Create Return</Button></div>
         </form>
+      </Modal>
+      <Modal open={Boolean(viewRet)} onClose={() => setViewRet(null)} title={`Return — ${viewRet ? shortId(viewRet.return_id, viewRet.return_number) : ''}`} width="max-w-lg">
+        {viewRet && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-3 bg-[#F7FAF9] border border-[#DCE5E1] rounded-xl p-4 text-[13px]">
+              <div><p className="text-[11px] font-bold uppercase text-slate-400">Type</p><p className="font-bold text-[#0F1E36] mt-0.5">{viewRet.return_type}</p></div>
+              <div><p className="text-[11px] font-bold uppercase text-slate-400">Status</p><div className="mt-1"><StatusText status={viewRet.status} /></div></div>
+              <div><p className="text-[11px] font-bold uppercase text-slate-400">Source Doc</p><p className="font-mono font-semibold text-[#174236] mt-0.5">{shortId(viewRet.source_id)}</p></div>
+              <div><p className="text-[11px] font-bold uppercase text-slate-400">Amount</p><p className="font-bold text-[#0F1E36] mt-0.5 tabular-nums">{formatINR(viewRet.total_amount)}</p></div>
+              <div className="col-span-2"><p className="text-[11px] font-bold uppercase text-slate-400">Reason</p><p className="text-slate-700 mt-0.5">{viewRet.reason || '—'}</p></div>
+            </div>
+            <div className="flex justify-end gap-2">
+              {viewRet.status === 'DRAFT' && can('returns:approve') && (
+                <Button size="sm" variant="primary" onClick={() => { setViewRet(null); approveReturn(viewRet.return_id); }}>Approve</Button>
+              )}
+              <Button size="sm" variant="secondary" onClick={() => setViewRet(null)}>Close</Button>
+            </div>
+          </div>
+        )}
       </Modal>
     </div>
   );

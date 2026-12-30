@@ -486,3 +486,101 @@ export const getRollDetailService = async (tenantId, rollId, authContext = null)
     movement_history: history.map((h) => h.toJSON()),
   };
 };
+
+export const deleteStockLocationService = async (tenantId, locationId, actorUserId, authContext = null) => {
+  return withTransaction(async (session) => {
+    const loc = await StockLocation.findOne({ tenant_id: tenantId, location_id: locationId }).session(session);
+    if (!loc) throw new ApiError(404, 'Stock location not found.');
+    if (authContext) assertBranchAccess(authContext, loc.branch_id, 'stock location');
+
+    const hasLedger = await StockLedger.findOne({ tenant_id: tenantId, location_id: locationId }).session(session).lean();
+    if (hasLedger) {
+      throw new ApiError(409, 'Cannot delete a stock location that has stock ledger history. Deactivate it instead.');
+    }
+
+    await StockLocation.deleteOne({ tenant_id: tenantId, location_id: locationId }, sessionOpt(session));
+    await logAudit({
+      tenantId,
+      userId: actorUserId,
+      action: 'DELETE',
+      module: 'STOCK_LOCATION',
+      recordId: locationId,
+      session,
+    });
+    return { deleted: true, location_id: locationId };
+  });
+};
+
+export const updateRollService = async (tenantId, rollId, payload, actorUserId, authContext = null) => {
+  return withTransaction(async (session) => {
+    const roll = await Roll.findOne({ tenant_id: tenantId, roll_id: rollId }).session(session);
+    if (!roll) throw new ApiError(404, 'Roll not found.');
+    if (authContext) assertBranchAccess(authContext, roll.branch_id, 'roll');
+
+    if (payload.roll_number !== undefined && String(payload.roll_number).trim()) {
+      const nextNum = String(payload.roll_number).trim();
+      const dup = await Roll.findOne({
+        tenant_id: tenantId,
+        roll_number: nextNum,
+        roll_id: { $ne: rollId },
+      })
+        .session(session)
+        .lean();
+      if (dup) throw new ApiError(409, `Roll number '${nextNum}' already exists.`);
+      roll.roll_number = nextNum;
+    }
+
+    const allowedStatuses = ['PENDING_QC', 'AVAILABLE', 'PARTIALLY_CONSUMED', 'CONSUMED', 'REJECTED', 'RETURNED'];
+    if (payload.status !== undefined) {
+      const st = String(payload.status).trim().toUpperCase();
+      if (!allowedStatuses.includes(st)) {
+        throw new ApiError(400, `Invalid roll status '${st}'.`);
+      }
+      roll.status = st;
+    }
+
+    if (payload.received_weight !== undefined && Number(payload.received_weight) >= 0) {
+      const consumed = toNumber(roll.consumed_weight);
+      const nextReceived = Number(payload.received_weight);
+      if (nextReceived < consumed) {
+        throw new ApiError(409, `Received weight (${nextReceived}) cannot be less than consumed weight (${consumed}).`);
+      }
+      roll.received_weight = String(nextReceived);
+      roll.remaining_weight = String(Math.max(0, round3(nextReceived - consumed)));
+    }
+
+    await roll.save(sessionOpt(session));
+    await logAudit({
+      tenantId,
+      userId: actorUserId,
+      action: 'UPDATE',
+      module: 'ROLL',
+      recordId: rollId,
+      session,
+    });
+    return roll.toJSON();
+  });
+};
+
+export const deleteRollService = async (tenantId, rollId, actorUserId, authContext = null) => {
+  return withTransaction(async (session) => {
+    const roll = await Roll.findOne({ tenant_id: tenantId, roll_id: rollId }).session(session);
+    if (!roll) throw new ApiError(404, 'Roll not found.');
+    if (authContext) assertBranchAccess(authContext, roll.branch_id, 'roll');
+
+    if (toNumber(roll.consumed_weight) > 0) {
+      throw new ApiError(409, 'Cannot delete a roll that has already been partially or fully consumed.');
+    }
+
+    await Roll.deleteOne({ tenant_id: tenantId, roll_id: rollId }, sessionOpt(session));
+    await logAudit({
+      tenantId,
+      userId: actorUserId,
+      action: 'DELETE',
+      module: 'ROLL',
+      recordId: rollId,
+      session,
+    });
+    return { deleted: true, roll_id: rollId };
+  });
+};

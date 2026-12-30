@@ -2,7 +2,7 @@
  * @file Module 8: Delivery & Dispatch — Create vehicle dispatches, delivery records, and status updates.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { Plus, RefreshCw } from 'lucide-react';
+import { Eye, Pencil, Plus, RefreshCw } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { Button, Field, inputClass, Modal, PageHeader, sanitizePhone, SectionTabs, selectClass, StatusText } from '../ui/Primitives.jsx';
@@ -25,6 +25,11 @@ export function DispatchModule() {
 
   const [delOpen, setDelOpen] = useState(false);
   const [delForm, setDelForm] = useState({ dispatch_id: '', delivery_address: '', receiver_name: '', receiver_phone: '', delivery_status: 'PENDING' });
+
+  const [viewDsp, setViewDsp] = useState(null);
+  const [viewDel, setViewDel] = useState(null);
+  const [editDel, setEditDel] = useState(null);
+  const [editDelStatus, setEditDelStatus] = useState('PENDING');
 
   const loadRefs = useCallback(async () => {
     try {
@@ -103,6 +108,19 @@ export function DispatchModule() {
     }
   };
 
+  const updateDeliveryStatus = async (e) => {
+    e.preventDefault();
+    if (!editDel) return;
+    try {
+      await api.patch(`/deliveries/${editDel.delivery_id}/status`, { delivery_status: editDelStatus });
+      toast('Delivery status updated.');
+      setEditDel(null);
+      load();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  };
+
   const dispatchLabel = (id) => {
     const d = dispatches.find((x) => x.dispatch_id === id);
     return shortId(id, d?.dispatch_number);
@@ -117,6 +135,19 @@ export function DispatchModule() {
       { key: 'driver_phone', label: 'Phone' },
       { key: 'invoices', label: 'Invoices', render: (r) => (r.invoice_references_embedded || []).length },
       { key: 'status', label: 'Status', render: (r) => <StatusText status={r.status} /> },
+      {
+        key: 'actions',
+        label: 'Actions',
+        render: (r) => (
+          <button
+            type="button"
+            onClick={() => setViewDsp(r)}
+            className="inline-flex items-center gap-1 px-2.5 py-1 text-[12px] font-semibold rounded-md bg-white text-[#0F1E36] hover:bg-[#F4F8F6] border border-[#D4DFDA] cursor-pointer whitespace-nowrap"
+          >
+            <Eye className="w-3 h-3 text-[#2F6F5E]" /> View
+          </button>
+        ),
+      },
     ],
     deliveries: [
       { key: 'delivery_number', label: 'Delivery #', render: (r) => <span className="font-mono text-[12.5px] font-semibold text-[#174236]" title={r.delivery_id}>{shortId(r.delivery_id, r.delivery_number)}</span> },
@@ -125,7 +156,33 @@ export function DispatchModule() {
       { key: 'receiver_name', label: 'Receiver' },
       { key: 'delivery_address', label: 'Address' },
       { key: 'delivery_status', label: 'Status', render: (r) => <StatusText status={r.delivery_status} /> },
-      { key: 'actions', label: 'Actions', render: (r) => r.delivery_status !== 'DELIVERED' && can('delivery:update') ? <Button size="sm" variant="primary" onClick={() => markDelivered(r.delivery_id)}>Mark Delivered</Button> : null },
+      {
+        key: 'actions',
+        label: 'Actions',
+        render: (r) => (
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setViewDel(r)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 text-[12px] font-semibold rounded-md bg-white text-[#0F1E36] hover:bg-[#F4F8F6] border border-[#D4DFDA] cursor-pointer whitespace-nowrap"
+            >
+              <Eye className="w-3 h-3 text-[#2F6F5E]" /> View
+            </button>
+            {can('delivery:update') && (
+              <button
+                type="button"
+                onClick={() => { setEditDel(r); setEditDelStatus(r.delivery_status || 'PENDING'); }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-[12px] font-semibold rounded-md bg-white text-[#0F1E36] hover:bg-[#F4F8F6] border border-[#D4DFDA] cursor-pointer whitespace-nowrap"
+              >
+                <Pencil className="w-3 h-3 text-[#2F6F5E]" /> Status
+              </button>
+            )}
+            {r.delivery_status !== 'DELIVERED' && can('delivery:update') && (
+              <Button size="sm" variant="primary" onClick={() => markDelivered(r.delivery_id)}>Delivered</Button>
+            )}
+          </div>
+        ),
+      },
     ],
   };
 
@@ -164,6 +221,50 @@ export function DispatchModule() {
           <Field label="Delivery Address" required><input className={inputClass} required value={delForm.delivery_address} onChange={(e) => setDelForm({ ...delForm, delivery_address: e.target.value })} /></Field>
           <Field label="Status"><select className={selectClass} value={delForm.delivery_status} onChange={(e) => setDelForm({ ...delForm, delivery_status: e.target.value })}><option>PENDING</option><option>IN_TRANSIT</option><option>PARTIALLY_DELIVERED</option><option>DELIVERED</option><option>FAILED</option></select></Field>
           <div className="flex justify-end gap-2 pt-2"><Button variant="secondary" type="button" onClick={() => setDelOpen(false)}>Cancel</Button><Button variant="primary" type="submit">Save Delivery</Button></div>
+        </form>
+      </Modal>
+      <Modal open={Boolean(viewDsp)} onClose={() => setViewDsp(null)} title={`Dispatch — ${viewDsp ? shortId(viewDsp.dispatch_id, viewDsp.dispatch_number) : ''}`} width="max-w-lg">
+        {viewDsp && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-3 bg-[#F7FAF9] border border-[#DCE5E1] rounded-xl p-4 text-[13px]">
+              <div><p className="text-[11px] font-bold uppercase text-slate-400">Date</p><p className="font-semibold text-slate-700 mt-0.5">{formatDate(viewDsp.dispatch_date)}</p></div>
+              <div><p className="text-[11px] font-bold uppercase text-slate-400">Status</p><div className="mt-1"><StatusText status={viewDsp.status} /></div></div>
+              <div><p className="text-[11px] font-bold uppercase text-slate-400">Vehicle</p><p className="font-bold text-[#0F1E36] mt-0.5">{viewDsp.vehicle_number}</p></div>
+              <div><p className="text-[11px] font-bold uppercase text-slate-400">Driver</p><p className="font-semibold text-slate-700 mt-0.5">{viewDsp.driver_name} ({viewDsp.driver_phone})</p></div>
+              <div className="col-span-2"><p className="text-[11px] font-bold uppercase text-slate-400">Linked Invoices</p><p className="font-semibold text-[#174236] mt-0.5">{(viewDsp.invoice_references_embedded || []).map((i) => shortId(i.invoice_id, i.invoice_number)).join(', ') || 'None'}</p></div>
+            </div>
+            <div className="flex justify-end"><Button size="sm" variant="secondary" onClick={() => setViewDsp(null)}>Close</Button></div>
+          </div>
+        )}
+      </Modal>
+
+      <Modal open={Boolean(viewDel)} onClose={() => setViewDel(null)} title={`Delivery — ${viewDel ? shortId(viewDel.delivery_id, viewDel.delivery_number) : ''}`} width="max-w-lg">
+        {viewDel && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-3 bg-[#F7FAF9] border border-[#DCE5E1] rounded-xl p-4 text-[13px]">
+              <div><p className="text-[11px] font-bold uppercase text-slate-400">Dispatch #</p><p className="font-mono font-bold text-[#174236] mt-0.5">{dispatchLabel(viewDel.dispatch_id)}</p></div>
+              <div><p className="text-[11px] font-bold uppercase text-slate-400">Status</p><div className="mt-1"><StatusText status={viewDel.delivery_status} /></div></div>
+              <div><p className="text-[11px] font-bold uppercase text-slate-400">Receiver</p><p className="font-semibold text-slate-700 mt-0.5">{viewDel.receiver_name}</p></div>
+              <div><p className="text-[11px] font-bold uppercase text-slate-400">Phone</p><p className="font-semibold text-slate-700 mt-0.5">{viewDel.receiver_phone || '—'}</p></div>
+              <div className="col-span-2"><p className="text-[11px] font-bold uppercase text-slate-400">Address</p><p className="text-slate-700 mt-0.5">{viewDel.delivery_address}</p></div>
+            </div>
+            <div className="flex justify-end"><Button size="sm" variant="secondary" onClick={() => setViewDel(null)}>Close</Button></div>
+          </div>
+        )}
+      </Modal>
+
+      <Modal open={Boolean(editDel)} onClose={() => setEditDel(null)} title="Update Delivery Status" width="max-w-sm">
+        <form onSubmit={updateDeliveryStatus} className="space-y-3">
+          <Field label="Delivery Status" required>
+            <select className={selectClass} value={editDelStatus} onChange={(e) => setEditDelStatus(e.target.value)}>
+              <option>PENDING</option>
+              <option>IN_TRANSIT</option>
+              <option>PARTIALLY_DELIVERED</option>
+              <option>DELIVERED</option>
+              <option>FAILED</option>
+            </select>
+          </Field>
+          <div className="flex justify-end gap-2 pt-2"><Button variant="secondary" type="button" onClick={() => setEditDel(null)}>Cancel</Button><Button variant="primary" type="submit">Update</Button></div>
         </form>
       </Modal>
     </div>

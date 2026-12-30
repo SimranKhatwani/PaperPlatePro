@@ -2,7 +2,7 @@
  * @file Module 10: Financial Adjustments — Create, post & cancel credit/debit adjustments.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { Plus, RefreshCw } from 'lucide-react';
+import { Eye, Plus, RefreshCw } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { Button, Field, inputClass, Modal, PageHeader, selectClass, StatusText } from '../ui/Primitives.jsx';
@@ -18,6 +18,7 @@ export function FinancialAdjustmentsModule() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
+  const [viewAdj, setViewAdj] = useState(null);
   const [form, setForm] = useState({ adjustment_type: 'CUSTOMER_CREDIT', customer_id: '', supplier_id: '', reference_type: 'SALES_INVOICE', reference_id: '', taxable_amount: '', CGST: 0, SGST: 0, IGST: 0, reason: '' });
 
   const load = useCallback(async () => {
@@ -119,7 +120,14 @@ export function FinancialAdjustmentsModule() {
       key: 'actions',
       label: 'Actions',
       render: (r) => (
-        <div className="flex gap-1.5">
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setViewAdj(r)}
+            className="inline-flex items-center gap-1 px-2.5 py-1 text-[12px] font-semibold rounded-md bg-white text-[#0F1E36] hover:bg-[#F4F8F6] border border-[#D4DFDA] cursor-pointer whitespace-nowrap"
+          >
+            <Eye className="w-3 h-3 text-[#2F6F5E]" /> View
+          </button>
           {r.status === 'DRAFT' && can('financial_adjustments:approve') && <Button size="sm" variant="primary" onClick={() => postAdjustment(r.adjustment_id)}>Post</Button>}
           {r.status !== 'CANCELLED' && can('financial_adjustments:cancel') && <Button size="sm" variant="dangerOutline" onClick={() => cancelAdjustment(r.adjustment_id)}>Cancel</Button>}
         </div>
@@ -155,6 +163,25 @@ export function FinancialAdjustmentsModule() {
           <Field label="Reason" required><input className={inputClass} required value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} /></Field>
           <div className="flex justify-end gap-2 pt-2"><Button variant="secondary" type="button" onClick={() => setCreateOpen(false)}>Cancel</Button><Button variant="primary" type="submit">Create</Button></div>
         </form>
+      </Modal>
+      <Modal open={Boolean(viewAdj)} onClose={() => setViewAdj(null)} title={`Adjustment — ${viewAdj ? shortId(viewAdj.adjustment_id, viewAdj.adjustment_number) : ''}`} width="max-w-lg">
+        {viewAdj && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-3 bg-[#F7FAF9] border border-[#DCE5E1] rounded-xl p-4 text-[13px]">
+              <div><p className="text-[11px] font-bold uppercase text-slate-400">Type</p><p className="font-bold text-[#0F1E36] mt-0.5">{viewAdj.adjustment_type}</p></div>
+              <div><p className="text-[11px] font-bold uppercase text-slate-400">Status</p><div className="mt-1"><StatusText status={viewAdj.status} /></div></div>
+              <div className="col-span-2"><p className="text-[11px] font-bold uppercase text-slate-400">Party</p><p className="font-semibold text-slate-700 mt-0.5">{partyLabel(viewAdj)}</p></div>
+              <div><p className="text-[11px] font-bold uppercase text-slate-400">Reference</p><p className="font-mono font-semibold text-[#174236] mt-0.5">{shortId(viewAdj.reference_id)}</p></div>
+              <div><p className="text-[11px] font-bold uppercase text-slate-400">Total Amount</p><p className="font-extrabold text-[#17523F] mt-0.5 tabular-nums">{formatINR(viewAdj.amount)}</p></div>
+              <div className="col-span-2"><p className="text-[11px] font-bold uppercase text-slate-400">Reason</p><p className="text-slate-700 mt-0.5">{viewAdj.reason || '—'}</p></div>
+            </div>
+            <div className="flex justify-end gap-2">
+              {viewAdj.status === 'DRAFT' && can('financial_adjustments:approve') && <Button size="sm" variant="primary" onClick={() => { setViewAdj(null); postAdjustment(viewAdj.adjustment_id); }}>Post</Button>}
+              {viewAdj.status !== 'CANCELLED' && can('financial_adjustments:cancel') && <Button size="sm" variant="dangerOutline" onClick={() => { setViewAdj(null); cancelAdjustment(viewAdj.adjustment_id); }}>Cancel</Button>}
+              <Button size="sm" variant="secondary" onClick={() => setViewAdj(null)}>Close</Button>
+            </div>
+          </div>
+        )}
       </Modal>
     </div>
   );

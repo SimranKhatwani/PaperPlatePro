@@ -15,6 +15,9 @@ export const listStockLocations = asyncHandler(async (req, res) =>
 export const updateStockLocation = asyncHandler(async (req, res) =>
   ApiResponse.ok(res, 'Stock location updated.', await inv.updateStockLocationService(req.tenantId, req.params.id, req.body, req.auth.user_id, req.auth))
 );
+export const deleteStockLocation = asyncHandler(async (req, res) =>
+  ApiResponse.ok(res, 'Stock location deleted.', await inv.deleteStockLocationService(req.tenantId, req.params.id, req.auth.user_id, req.auth))
+);
 export const getLocationStockSummary = asyncHandler(async (req, res) =>
   ApiResponse.ok(res, 'Stock summary fetched.', await inv.getLocationStockSummaryService(req.tenantId, req.query.branch_id || null, req.query.location_id || null, req.auth))
 );
@@ -32,4 +35,10 @@ export const listRolls = asyncHandler(async (req, res) =>
 );
 export const getRollDetail = asyncHandler(async (req, res) =>
   ApiResponse.ok(res, 'Roll details fetched.', await inv.getRollDetailService(req.tenantId, req.params.id, req.auth))
+);
+export const updateRoll = asyncHandler(async (req, res) =>
+  ApiResponse.ok(res, 'Roll updated.', await inv.updateRollService(req.tenantId, req.params.id, req.body, req.auth.user_id, req.auth))
+);
+export const deleteRoll = asyncHandler(async (req, res) =>
+  ApiResponse.ok(res, 'Roll deleted.', await inv.deleteRollService(req.tenantId, req.params.id, req.auth.user_id, req.auth))
 );

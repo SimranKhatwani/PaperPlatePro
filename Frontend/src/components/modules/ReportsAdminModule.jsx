@@ -2,10 +2,10 @@
  * @file Module 11: Reports & Administration — Reports, Business Settings, Audit History.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { RefreshCw, Save } from 'lucide-react';
+import { Eye, RefreshCw, Save } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { Button, Field, inputClass, PageHeader, sanitizePhone, SectionTabs, selectClass } from '../ui/Primitives.jsx';
+import { Button, Field, inputClass, Modal, PageHeader, sanitizePhone, SectionTabs, selectClass } from '../ui/Primitives.jsx';
 import { extractItems, LiveTable } from '../ui/LiveTable.jsx';
 import { formatDate } from '../../utils/calculations.js';
 import { shortId } from '../../utils/formatId.js';
@@ -18,6 +18,7 @@ export function ReportsAdminModule() {
   const [tenantForm, setTenantForm] = useState({ business_name: '', phone: '', GSTIN: '', PAN: '' });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [viewAudit, setViewAudit] = useState(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -69,6 +70,19 @@ export function ReportsAdminModule() {
     { key: 'action', label: 'Action' },
     { key: 'record_id', label: 'Record', render: (r) => <span className="font-mono text-[12.5px] font-semibold text-[#174236]" title={r.record_id}>{shortId(r.record_id)}</span> },
     { key: 'user_id', label: 'User', render: (r) => <span className="font-mono text-[12.5px] text-slate-700" title={r.user_id}>{shortId(r.user_id)}</span> },
+    {
+      key: 'actions',
+      label: 'Actions',
+      render: (r) => (
+        <button
+          type="button"
+          onClick={() => setViewAudit(r)}
+          className="inline-flex items-center gap-1 px-2.5 py-1 text-[12px] font-semibold rounded-md bg-white text-[#0F1E36] hover:bg-[#F4F8F6] border border-[#D4DFDA] cursor-pointer whitespace-nowrap"
+        >
+          <Eye className="w-3 h-3 text-[#2F6F5E]" /> View
+        </button>
+      ),
+    },
   ];
 
   return (
@@ -121,6 +135,21 @@ export function ReportsAdminModule() {
       {tab === 'audit' && (
         <LiveTable columns={auditColumns} rows={rows} loading={loading} error={error} onRefresh={load} />
       )}
+
+      <Modal open={Boolean(viewAudit)} onClose={() => setViewAudit(null)} title="Audit Log Details" width="max-w-lg">
+        {viewAudit && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-3 bg-[#F7FAF9] border border-[#DCE5E1] rounded-xl p-4 text-[13px]">
+              <div><p className="text-[11px] font-bold uppercase text-slate-400">Timestamp</p><p className="font-semibold text-slate-700 mt-0.5">{formatDate(viewAudit.created_at)}</p></div>
+              <div><p className="text-[11px] font-bold uppercase text-slate-400">Module</p><p className="font-bold text-[#0F1E36] mt-0.5">{viewAudit.module}</p></div>
+              <div><p className="text-[11px] font-bold uppercase text-slate-400">Action</p><p className="font-bold text-[#17523F] mt-0.5">{viewAudit.action}</p></div>
+              <div><p className="text-[11px] font-bold uppercase text-slate-400">Record</p><p className="font-mono font-semibold text-[#174236] mt-0.5" title={viewAudit.record_id}>{shortId(viewAudit.record_id)}</p></div>
+              <div className="col-span-2"><p className="text-[11px] font-bold uppercase text-slate-400">User</p><p className="font-mono text-slate-700 mt-0.5" title={viewAudit.user_id}>{shortId(viewAudit.user_id)}</p></div>
+            </div>
+            <div className="flex justify-end"><Button size="sm" variant="secondary" onClick={() => setViewAudit(null)}>Close</Button></div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }
