@@ -7,7 +7,7 @@ import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { Button, Field, inputClass, Modal, PageHeader, SectionTabs, selectClass, StatusText } from '../ui/Primitives.jsx';
 import { extractItems, LiveTable } from '../ui/LiveTable.jsx';
-import { formatDate } from '../../utils/calculations.js';
+import { formatDate, formatINR } from '../../utils/calculations.js';
 import { shortId } from '../../utils/formatId.js';
 
 export function ProductionModule() {
@@ -18,6 +18,8 @@ export function ProductionModule() {
   const [materials, setMaterials] = useState([]);
   const [locations, setLocations] = useState([]);
   const [workOrders, setWorkOrders] = useState([]);
+  const [salesOrders, setSalesOrders] = useState([]);
+  const [customers, setCustomers] = useState([]);
   const [productions, setProductions] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -39,18 +41,22 @@ export function ProductionModule() {
 
   const loadRefs = useCallback(async () => {
     try {
-      const [fgRes, rmRes, lRes, woRes, peRes] = await Promise.all([
+      const [fgRes, rmRes, lRes, woRes, peRes, soRes, cRes] = await Promise.all([
         api.get('/finished-goods', { params: { limit: 100 } }),
         api.get('/raw-materials', { params: { limit: 100 } }),
         api.get('/stock-locations', { params: { branch_id: activeBranchId || undefined } }),
         api.get('/work-orders', { params: { branch_id: activeBranchId || undefined, limit: 100 } }),
         api.get('/production-entries', { params: { branch_id: activeBranchId || undefined, limit: 100 } }),
+        api.get('/sales-orders', { params: { branch_id: activeBranchId || undefined, limit: 100 } }).catch(() => null),
+        api.get('/customers', { params: { limit: 100 } }).catch(() => null),
       ]);
       setProducts(extractItems(fgRes));
       setMaterials(extractItems(rmRes));
       setLocations(extractItems(lRes));
       setWorkOrders(extractItems(woRes));
       setProductions(extractItems(peRes));
+      setSalesOrders(soRes ? extractItems(soRes) : []);
+      setCustomers(cRes ? extractItems(cRes) : []);
     } catch {
       // handled per tab
     }
@@ -61,7 +67,31 @@ export function ProductionModule() {
     setError('');
     try {
       const params = { branch_id: activeBranchId || undefined, limit: 100 };
-      if (tab === 'pending') setRows(extractItems(await api.get('/work-orders', { params: { ...params, status: 'PENDING' } })));
+      if (tab === 'pending') {
+        const [woPendingRes, soConfRes] = await Promise.all([
+          api.get('/work-orders', { params: { ...params, status: 'PENDING' } }),
+          api.get('/sales-orders', { params: { ...params, status: 'CONFIRMED' } }).catch(() => null),
+        ]);
+        const pendingWos = extractItems(woPendingRes);
+        const linkedSoIds = new Set(pendingWos.map((w) => w.sales_order_id).filter(Boolean));
+        const confirmedSos = soConfRes ? extractItems(soConfRes) : [];
+        const orphanSoRows = confirmedSos
+          .filter((so) => !linkedSoIds.has(so.sales_order_id))
+          .map((so) => {
+            const totalQty = (so.items_embedded || []).reduce((s, i) => s + Number(i.ordered_qty || 0), 0);
+            return {
+              work_order_id: `PENDING_SO_${so.sales_order_id}`,
+              work_order_number: 'Awaiting WO',
+              sales_order_id: so.sales_order_id,
+              planned_qty: totalQty,
+              BOM_snapshot_embedded: [],
+              status: 'CONFIRMED',
+              _isSalesOrder: true,
+              _salesOrder: so,
+            };
+          });
+        setRows([...pendingWos, ...orphanSoRows]);
+      }
       if (tab === 'wip') setRows(extractItems(await api.get('/work-orders', { params: { ...params, status: 'WORK_IN_PROCESS' } })));
       if (tab === 'packaging') setRows(extractItems(await api.get('/packaging', { params })));
     } catch (err) {
@@ -142,23 +172,102 @@ export function ProductionModule() {
     return l ? (l.location_code || l.location_name) : shortId(id);
   };
 
+  const soLabel = (id) => {
+    if (!id) return 'Internal';
+    const so = salesOrders.find((x) => x.sales_order_id === id);
+    return so ? so.order_number : shortId(id);
+  };
+
+  const createWoFromConfirmedSo = async (so) => {
+    try {
+      const items = (so.items_embedded || []).map((i) => ({
+        product_id: i.product_id,
+        planned_qty: Number(i.ordered_qty),
+      }));
+      if (items.length === 0) {
+        toast('Sales order has no items.', 'error');
+        return;
+      }
+      await api.post('/work-orders', {
+        branch_id: so.branch_id || activeBranchId,
+        sales_order_id: so.sales_order_id,
+        production_items_embedded: items,
+      });
+      toast(`Work order created for ${so.order_number}.`);
+      load();
+      loadRefs();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  };
+
+  const soById = (id) => salesOrders.find((x) => x.sales_order_id === id) || null;
+  const customerName = (id) => {
+    const c = customers.find((x) => x.customer_id === id);
+    return c ? c.customer_name : '—';
+  };
+  const productSummary = (r) => {
+    const items = r._isSalesOrder ? (r._salesOrder?.items_embedded || []) : (r.production_items_embedded || []);
+    if (items.length === 0) return '—';
+    return items
+      .map((i) => {
+        const fg = products.find((p) => p.product_id === i.product_id);
+        const name = i.product_name || fg?.product_name || shortId(i.product_id);
+        const qty = i.ordered_qty ?? i.planned_qty ?? '';
+        const unit = i.unit || fg?.unit || '';
+        return `${name} (${qty}${unit ? ` ${unit}` : ''})`;
+      })
+      .join(', ');
+  };
+
   const woColumns = [
-    { key: 'work_order_number', label: 'WO #', render: (r) => <span className="font-mono text-[12.5px] font-semibold text-[#174236]" title={r.work_order_id}>{shortId(r.work_order_id, r.work_order_number)}</span> },
-    { key: 'sales_order_id', label: 'Sales Order', render: (r) => r.sales_order_id ? <span className="font-mono text-[12.5px] text-slate-700" title={r.sales_order_id}>{shortId(r.sales_order_id)}</span> : 'Internal' },
-    { key: 'planned_qty', label: 'Planned Qty' },
-    { key: 'bom', label: 'BOM Snapshot', render: (r) => `${(r.BOM_snapshot_embedded || []).length} items` },
+    { key: 'work_order_number', label: 'WO #', render: (r) => r._isSalesOrder ? <span className="text-[12px] font-semibold text-amber-700 whitespace-nowrap">Awaiting WO</span> : <span className="font-mono text-[12.5px] font-semibold text-[#174236] whitespace-nowrap" title={r.work_order_id}>{shortId(r.work_order_id, r.work_order_number)}</span> },
+    { key: 'sales_order_id', label: 'Sales Order', render: (r) => r.sales_order_id ? <span className="font-mono text-[12.5px] font-semibold text-slate-700 whitespace-nowrap" title={r.sales_order_id}>{soLabel(r.sales_order_id)}</span> : 'Internal' },
+    {
+      key: 'customer',
+      label: 'Customer',
+      render: (r) => {
+        const so = r._salesOrder || soById(r.sales_order_id);
+        return so ? <span className="font-semibold text-[#0F1E36] whitespace-nowrap">{customerName(so.customer_id)}</span> : '—';
+      },
+    },
+    {
+      key: 'products',
+      label: 'Product(s)',
+      render: (r) => <span className="text-[12.5px] text-slate-700">{productSummary(r)}</span>,
+    },
+    {
+      key: 'delivery_date',
+      label: 'Delivery Date',
+      render: (r) => {
+        const so = r._salesOrder || soById(r.sales_order_id);
+        return so?.expected_delivery_date ? formatDate(so.expected_delivery_date) : '—';
+      },
+    },
+    { key: 'planned_qty', label: 'Qty', render: (r) => <span className="font-bold tabular-nums">{r.planned_qty}</span> },
     { key: 'status', label: 'Status', render: (r) => <StatusText status={r.status} /> },
     {
       key: 'actions',
       label: 'Actions',
       render: (r) => (
-        <button
-          type="button"
-          onClick={() => setViewWo(r)}
-          className="inline-flex items-center gap-1 h-[28px] px-2.5 py-1 text-[12px] font-semibold leading-none rounded-md bg-white text-[#0F1E36] hover:bg-[#F4F8F6] border border-[#D4DFDA] cursor-pointer whitespace-nowrap"
-        >
-          <Eye className="w-3 h-3 text-[#2F6F5E]" /> View
-        </button>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setViewWo(r)}
+            className="inline-flex items-center gap-1 h-[28px] px-2.5 py-1 text-[12px] font-semibold leading-none rounded-md bg-white text-[#0F1E36] hover:bg-[#F4F8F6] border border-[#D4DFDA] cursor-pointer whitespace-nowrap"
+          >
+            <Eye className="w-3 h-3 text-[#2F6F5E]" /> View
+          </button>
+          {r._isSalesOrder && can('work_orders:create') && (
+            <button
+              type="button"
+              onClick={() => createWoFromConfirmedSo(r._salesOrder)}
+              className="inline-flex items-center justify-center h-[28px] px-2.5 py-1 text-[12px] font-semibold leading-none rounded-md bg-[#174236] hover:bg-[#1E5345] text-white cursor-pointer whitespace-nowrap"
+            >
+              Start WO
+            </button>
+          )}
+        </div>
       ),
     },
   ];
@@ -242,38 +351,79 @@ export function ProductionModule() {
           <div className="flex justify-end gap-2 pt-2"><Button variant="secondary" type="button" onClick={() => setPkgOpen(false)}>Cancel</Button><Button variant="primary" type="submit">Pack & Post</Button></div>
         </form>
       </Modal>
-      <Modal open={Boolean(viewWo)} onClose={() => setViewWo(null)} title={`Work Order — ${viewWo ? shortId(viewWo.work_order_id, viewWo.work_order_number) : ''}`} width="max-w-lg">
-        {viewWo && (
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-3 bg-[#F7FAF9] border border-[#DCE5E1] rounded-xl p-4 text-[13px]">
-              <div><p className="text-[11px] font-bold uppercase text-slate-400">Sales Order</p><p className="font-mono font-semibold text-[#174236] mt-0.5">{viewWo.sales_order_id ? shortId(viewWo.sales_order_id) : 'Internal'}</p></div>
-              <div><p className="text-[11px] font-bold uppercase text-slate-400">Status</p><div className="mt-1"><StatusText status={viewWo.status} /></div></div>
-              <div><p className="text-[11px] font-bold uppercase text-slate-400">Planned Qty</p><p className="font-bold text-[#0F1E36] mt-0.5 tabular-nums">{viewWo.planned_qty}</p></div>
-              <div><p className="text-[11px] font-bold uppercase text-slate-400">BOM Items</p><p className="font-bold text-[#0F1E36] mt-0.5">{(viewWo.BOM_snapshot_embedded || []).length}</p></div>
-            </div>
-            {(viewWo.BOM_snapshot_embedded || []).length > 0 && (
-              <div className="rounded-xl border border-[#DCE5E1] overflow-hidden">
-                <table className="w-full text-left border-collapse text-[12.5px]">
-                  <thead>
-                    <tr className="bg-[#F5F9F7] border-b border-[#DCE5E1] text-slate-500 text-[11px] uppercase">
-                      <th className="px-3.5 py-2 font-bold">Material</th>
-                      <th className="px-3.5 py-2 font-bold text-right">Qty / Unit</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#EDF2F0]">
-                    {(viewWo.BOM_snapshot_embedded || []).map((b, idx) => (
-                      <tr key={idx}>
-                        <td className="px-3.5 py-2 font-semibold text-[#0F1E36]">{b.material_name || shortId(b.material_id)}</td>
-                        <td className="px-3.5 py-2 text-right tabular-nums">{b.quantity_required ?? b.qty_per_unit ?? '—'} {b.unit || ''}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+      <Modal open={Boolean(viewWo)} onClose={() => setViewWo(null)} title={viewWo?._isSalesOrder ? `Sales Order — ${soLabel(viewWo.sales_order_id)}` : `Work Order — ${viewWo ? shortId(viewWo.work_order_id, viewWo.work_order_number) : ''}`} width="max-w-xl">
+        {viewWo && (() => {
+          const linkedSo = viewWo._salesOrder || soById(viewWo.sales_order_id);
+          const itemRows = viewWo._isSalesOrder ? (linkedSo?.items_embedded || []) : (viewWo.production_items_embedded || []);
+          return (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 bg-[#F7FAF9] border border-[#DCE5E1] rounded-xl p-4 text-[13px]">
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">Sales Order</p><p className="font-mono font-semibold text-[#174236] mt-0.5">{soLabel(viewWo.sales_order_id)}</p></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">Customer</p><p className="font-bold text-[#0F1E36] mt-0.5">{linkedSo ? customerName(linkedSo.customer_id) : '—'}</p></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">Status</p><div className="mt-1"><StatusText status={viewWo.status} /></div></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">Order Date</p><p className="font-semibold text-slate-700 mt-0.5">{linkedSo?.order_date ? formatDate(linkedSo.order_date) : '—'}</p></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">Delivery Date</p><p className="font-semibold text-slate-700 mt-0.5">{linkedSo?.expected_delivery_date ? formatDate(linkedSo.expected_delivery_date) : '—'}</p></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">Order Total</p><p className="font-bold text-[#17523F] mt-0.5 tabular-nums">{linkedSo ? formatINR(linkedSo.total_amount) : '—'}</p></div>
               </div>
-            )}
-            <div className="flex justify-end"><Button size="sm" variant="secondary" onClick={() => setViewWo(null)}>Close</Button></div>
-          </div>
-        )}
+
+              {itemRows.length > 0 && (
+                <div className="rounded-xl border border-[#DCE5E1] overflow-hidden">
+                  <table className="w-full text-left border-collapse text-[12.5px]">
+                    <thead>
+                      <tr className="bg-[#F5F9F7] border-b border-[#DCE5E1] text-slate-500 text-[11px] uppercase">
+                        <th className="px-3.5 py-2 font-bold">Product</th>
+                        <th className="px-3.5 py-2 font-bold text-right">Qty</th>
+                        <th className="px-3.5 py-2 font-bold text-right">Rate</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#EDF2F0]">
+                      {itemRows.map((it, idx) => {
+                        const fg = products.find((p) => p.product_id === it.product_id);
+                        return (
+                          <tr key={idx}>
+                            <td className="px-3.5 py-2 font-semibold text-[#0F1E36]">{it.product_name || fg?.product_name || shortId(it.product_id)}</td>
+                            <td className="px-3.5 py-2 text-right font-bold tabular-nums">{it.ordered_qty ?? it.planned_qty} {it.unit || fg?.unit || ''}</td>
+                            <td className="px-3.5 py-2 text-right tabular-nums text-slate-600">{it.unit_price !== undefined ? formatINR(it.unit_price) : '—'}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              {(viewWo.BOM_snapshot_embedded || []).length > 0 && (
+                <div className="rounded-xl border border-[#DCE5E1] overflow-hidden">
+                  <table className="w-full text-left border-collapse text-[12.5px]">
+                    <thead>
+                      <tr className="bg-[#F5F9F7] border-b border-[#DCE5E1] text-slate-500 text-[11px] uppercase">
+                        <th className="px-3.5 py-2 font-bold">BOM Material</th>
+                        <th className="px-3.5 py-2 font-bold text-right">Qty / Unit</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#EDF2F0]">
+                      {(viewWo.BOM_snapshot_embedded || []).map((b, idx) => (
+                        <tr key={idx}>
+                          <td className="px-3.5 py-2 font-semibold text-[#0F1E36]">{b.material_name || shortId(b.material_id)}</td>
+                          <td className="px-3.5 py-2 text-right tabular-nums">{b.quantity_required ?? b.qty_per_unit ?? b.required_qty ?? '—'} {b.unit || ''}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2">
+                {viewWo._isSalesOrder && can('work_orders:create') && (
+                  <Button size="sm" variant="primary" onClick={() => { const so = viewWo._salesOrder; setViewWo(null); createWoFromConfirmedSo(so); }}>
+                    Start WO
+                  </Button>
+                )}
+                <Button size="sm" variant="secondary" onClick={() => setViewWo(null)}>Close</Button>
+              </div>
+            </div>
+          );
+        })()}
       </Modal>
 
       <Modal open={Boolean(viewPkg)} onClose={() => setViewPkg(null)} title={`Packaging — ${viewPkg ? shortId(viewPkg.packaging_id) : ''}`} width="max-w-lg">

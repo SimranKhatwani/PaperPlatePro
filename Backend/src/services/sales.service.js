@@ -6,6 +6,7 @@ import { SalesOrder } from '../models/SalesOrder.model.js';
 import { SalesInvoice } from '../models/SalesInvoice.model.js';
 import { Customer } from '../models/Customer.model.js';
 import { FinishedGood } from '../models/FinishedGood.model.js';
+import { WorkOrder } from '../models/WorkOrder.model.js';
 import { Branch } from '../models/Branch.model.js';
 import { Tenant } from '../models/Tenant.model.js';
 import { Payment } from '../models/Payment.model.js';
@@ -127,14 +128,90 @@ export const getSalesOrderByIdService = async (tenantId, salesOrderId, authConte
 };
 
 export const confirmSalesOrderService = async (tenantId, salesOrderId, actorUserId, authContext = null) => {
-  const so = await SalesOrder.findOne({ tenant_id: tenantId, sales_order_id: salesOrderId });
-  if (!so) throw new ApiError(404, 'Sales order not found.');
-  if (authContext) assertBranchAccess(authContext, so.branch_id, 'sales order');
-  if (so.status !== 'DRAFT') throw new ApiError(409, `Cannot confirm order in '${so.status}' status.`);
-  so.status = 'CONFIRMED';
-  await so.save();
-  await logAudit({ tenantId, userId: actorUserId, action: 'CONFIRM', module: 'SALES_ORDER', recordId: salesOrderId });
-  return so.toJSON();
+  return withTransaction(async (session) => {
+    const so = await SalesOrder.findOne({ tenant_id: tenantId, sales_order_id: salesOrderId }).session(session);
+    if (!so) throw new ApiError(404, 'Sales order not found.');
+    if (authContext) assertBranchAccess(authContext, so.branch_id, 'sales order');
+    if (so.status !== 'DRAFT') throw new ApiError(409, `Cannot confirm order in '${so.status}' status.`);
+    so.status = 'CONFIRMED';
+    await so.save(sessionOpt(session));
+
+    // Auto-create a PENDING Work Order so the approved Sales Order appears immediately in Production -> Pending for Production
+    const existingWo = await WorkOrder.findOne({
+      tenant_id: tenantId,
+      sales_order_id: so.sales_order_id,
+    })
+      .session(session)
+      .lean();
+
+    if (!existingWo && Array.isArray(so.items_embedded) && so.items_embedded.length > 0) {
+      const productionItems = [];
+      const bomSnapshot = [];
+      let totalPlanned = 0;
+
+      for (const item of so.items_embedded) {
+        const fg = await FinishedGood.findOne({ tenant_id: tenantId, product_id: item.product_id })
+          .session(session)
+          .lean();
+        if (!fg) continue;
+        const plannedQty = round3(toNumber(item.ordered_qty));
+        totalPlanned = round3(totalPlanned + plannedQty);
+
+        productionItems.push({
+          product_id: fg.product_id,
+          product_name: fg.product_name,
+          unit: fg.unit,
+          planned_qty: String(plannedQty),
+          produced_qty: '0',
+          packed_qty: '0',
+        });
+
+        for (const bomEntry of fg.BOM_embedded || []) {
+          const qtyPerUnit = toNumber(bomEntry.quantity_per_unit);
+          const wastagePct = toNumber(bomEntry.wastage_percent);
+          const reqQty = round3(plannedQty * qtyPerUnit * (1 + wastagePct / 100));
+          bomSnapshot.push({
+            product_id: fg.product_id,
+            material_id: bomEntry.material_id,
+            material_name: bomEntry.material_name,
+            quantity_per_unit: String(qtyPerUnit),
+            unit: bomEntry.unit,
+            wastage_percent: String(wastagePct),
+            required_qty: String(reqQty),
+          });
+        }
+      }
+
+      if (productionItems.length > 0) {
+        const woNumber = await generateDocumentNumber(WorkOrder, {
+          tenantId,
+          field: 'work_order_number',
+          prefix: 'WO',
+          session,
+        });
+        const [wo] = await WorkOrder.create(
+          [
+            {
+              work_order_id: generateId('WO'),
+              tenant_id: tenantId,
+              branch_id: so.branch_id,
+              sales_order_id: so.sales_order_id,
+              work_order_number: woNumber,
+              production_items_embedded: productionItems,
+              BOM_snapshot_embedded: bomSnapshot,
+              planned_qty: String(totalPlanned),
+              status: 'PENDING',
+            },
+          ],
+          sessionOpt(session)
+        );
+        await logAudit({ tenantId, userId: actorUserId, action: 'CREATE', module: 'WORK_ORDER', recordId: wo.work_order_id, session });
+      }
+    }
+
+    await logAudit({ tenantId, userId: actorUserId, action: 'CONFIRM', module: 'SALES_ORDER', recordId: salesOrderId, session });
+    return so.toJSON();
+  });
 };
 
 export const updateSalesOrderService = async (tenantId, salesOrderId, payload, actorUserId, authContext = null) => {
