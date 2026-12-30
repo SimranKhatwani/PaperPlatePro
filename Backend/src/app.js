@@ -2,9 +2,9 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
-import rateLimit from 'express-rate-limit';
 import { env } from './config/env.js';
 import { sanitizeRequestInput } from './middleware/validateRequest.js';
+import { generalApiLimiter, writeApiLimiter } from './middleware/rateLimiters.js';
 import { notFound } from './middleware/notFound.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { ApiError } from './utils/ApiError.js';
@@ -13,6 +13,8 @@ import apiRoutes from './routes/index.js';
 
 export const createApp = () => {
   const app = express();
+  // Trust first reverse proxy hop in production so client IPs resolve accurately
+  app.set('trust proxy', 1);
 
   // Security headers
   app.use(helmet());
@@ -45,25 +47,16 @@ export const createApp = () => {
   // Handle OPTIONS preflight requests explicitly before rate limiting and routes
   app.options('*', cors(corsOptions));
 
-  // Global API rate limiter
-  const apiLimiter = rateLimit({
-    windowMs: 15 * 60 * 1000,
-    max: 300,
-    standardHeaders: true,
-    legacyHeaders: false,
-    message: {
-      success: false,
-      statusCode: 429,
-      message: 'Too many requests. Please try again later.',
-      code: 'RATE_LIMIT_EXCEEDED',
-    },
-  });
-  app.use('/api', apiLimiter);
+  // Parse cookies before rate limiting so cookie-based JWTs resolve user keys accurately
+  app.use(cookieParser());
+
+  // Tenant/user-aware API rate limiters (health & OPTIONS preflight skipped)
+  app.use('/api', generalApiLimiter);
+  app.use('/api', writeApiLimiter);
 
   // Parsers
   app.use(express.json({ limit: '1mb' }));
   app.use(express.urlencoded({ extended: true, limit: '1mb' }));
-  app.use(cookieParser());
 
   // MongoDB operator injection protection
   app.use(sanitizeRequestInput);

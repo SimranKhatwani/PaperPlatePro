@@ -156,7 +156,7 @@ export function DashboardModule({ onNavigate }) {
     try {
       const [dashRes, invRes, poRes, payRes] = await Promise.allSettled([
         api.get('/dashboard', { params }),
-        api.get('/invoices', { params: { ...params, limit: 50 } }),
+        api.get('/sales-invoices', { params: { ...params, limit: 50 } }),
         api.get('/purchase-orders', { params: { ...params, limit: 50 } }),
         api.get('/payments', { params: { ...params, limit: 50 } }),
       ]);

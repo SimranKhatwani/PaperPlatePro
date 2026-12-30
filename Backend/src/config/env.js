@@ -19,6 +19,7 @@ const envSchema = z.object({
     .regex(/^[0-9a-fA-F]{64}$/, 'CREDENTIAL_ENCRYPTION_KEY must be a 64-character hex string (32 bytes for AES-256-GCM)'),
   JWT_EXPIRES_IN: z.string().min(1).default('1d'),
   FRONTEND_URL: z.string().min(1, 'FRONTEND_URL is required'),
+  REDIS_URL: z.string().optional(),
   SEED_DEMO_DATA: z
     .enum(['true', 'false'])
     .optional()

@@ -3,21 +3,13 @@
  * Strictly isolated from tenant ERP routes. Every management route requires authenticateSuperAdmin.
  */
 import { Router } from 'express';
-import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { authenticateSuperAdmin } from '../middleware/authenticateSuperAdmin.js';
 import { validateRequest } from '../middleware/validateRequest.js';
+import { loginLimiter, passwordResetLimiter } from '../middleware/rateLimiters.js';
 import * as ctrl from '../controllers/platform.controller.js';
 
 const router = Router();
-
-const loginLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 15,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { success: false, statusCode: 429, message: 'Too many login attempts.' },
-});
 
 const loginSchema = { body: z.object({ email: z.string().trim().email(), password: z.string().min(1) }) };
 const createAdminSchema = { body: z.object({ name: z.string().trim().min(2).max(120), email: z.string().trim().email(), password: z.string().min(10).max(128) }) };
@@ -114,7 +106,7 @@ router.patch('/tenants/:id/status', validateRequest(statusTenantSchema), ctrl.up
 router.get('/users', ctrl.listPlatformUsers);
 router.get('/tenant-users', ctrl.listAllTenantUsers);
 router.patch('/tenant-users/:id/status', validateRequest(statusTenantSchema), ctrl.updateTenantUserStatus);
-router.patch('/tenant-users/:id/password', validateRequest(resetUserPasswordSchema), ctrl.resetTenantUserPassword);
+router.patch('/tenant-users/:id/password', passwordResetLimiter, validateRequest(resetUserPasswordSchema), ctrl.resetTenantUserPassword);
 router.get('/tenant-users/:id/reveal-password', ctrl.revealTenantUserPassword);
 router.post('/users', validateRequest(createAdminSchema), ctrl.createPlatformUser);
 router.patch('/users/:id/status', validateRequest(statusActiveSchema), ctrl.updatePlatformUserStatus);
