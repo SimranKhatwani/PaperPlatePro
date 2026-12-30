@@ -305,6 +305,7 @@ export const createSalesOrderSchema = {
     branch_id: z.string().trim().min(1),
     customer_id: z.string().trim().min(1),
     order_date: z.string().optional(),
+    expected_delivery_date: z.string().nullable().optional(),
     items_embedded: z
       .array(
         z.object({

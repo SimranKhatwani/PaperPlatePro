@@ -97,6 +97,18 @@ export const createWorkOrderService = async (tenantId, branchId, payload, actorU
       sessionOpt(session)
     );
 
+    if (payload.sales_order_id) {
+      await SalesOrder.updateOne(
+        {
+          tenant_id: tenantId,
+          sales_order_id: payload.sales_order_id,
+          status: { $in: ['DRAFT', 'CONFIRMED'] },
+        },
+        { $set: { status: 'IN_PRODUCTION' } },
+        sessionOpt(session)
+      );
+    }
+
     await logAudit({ tenantId, userId: actorUserId, action: 'CREATE', module: 'WORK_ORDER', recordId: wo.work_order_id, session });
     return wo.toJSON();
   });

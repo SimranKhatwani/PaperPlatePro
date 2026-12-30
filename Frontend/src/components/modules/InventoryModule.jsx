@@ -393,7 +393,7 @@ export function InventoryModule() {
           type="button"
           onClick={onEdit}
           title={editTitle}
-          className="inline-flex items-center gap-1 px-2.5 py-1 text-[12px] font-semibold rounded-md bg-white text-[#0F1E36] hover:bg-[#F4F8F6] border border-[#D4DFDA] cursor-pointer whitespace-nowrap"
+          className="inline-flex items-center gap-1 h-[28px] px-2.5 py-1 text-[12px] font-semibold leading-none rounded-md bg-white text-[#0F1E36] hover:bg-[#F4F8F6] border border-[#D4DFDA] cursor-pointer whitespace-nowrap"
         >
           <Pencil className="w-3 h-3 text-[#2F6F5E]" /> Edit
         </button>
@@ -403,7 +403,7 @@ export function InventoryModule() {
           type="button"
           onClick={onDelete}
           title={deleteTitle}
-          className="inline-flex items-center gap-1 px-2.5 py-1 text-[12px] font-semibold rounded-md bg-white text-red-600 hover:bg-red-50 border border-red-200 cursor-pointer whitespace-nowrap"
+          className="inline-flex items-center gap-1 h-[28px] px-2.5 py-1 text-[12px] font-semibold leading-none rounded-md bg-white text-red-600 hover:bg-red-50 border border-red-200 cursor-pointer whitespace-nowrap"
         >
           <Trash2 className="w-3 h-3" /> Delete
         </button>

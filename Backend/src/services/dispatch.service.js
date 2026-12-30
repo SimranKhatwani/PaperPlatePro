@@ -6,6 +6,7 @@ import { VehicleDispatch } from '../models/VehicleDispatch.model.js';
 import { DeliveryRegister } from '../models/DeliveryRegister.model.js';
 import { Customer } from '../models/Customer.model.js';
 import { SalesInvoice } from '../models/SalesInvoice.model.js';
+import { SalesOrder } from '../models/SalesOrder.model.js';
 import { ApiError } from '../utils/ApiError.js';
 import { generateId } from '../utils/generateId.js';
 import { generateDocumentNumber } from '../utils/docNumber.js';
@@ -13,6 +14,44 @@ import { sessionOpt, withTransaction } from '../utils/dbTransaction.js';
 import { buildPaginatedResult, parsePagination } from '../utils/pagination.js';
 import { applyBranchFilter, assertBranchAccess } from '../utils/branchScope.js';
 import { logAudit } from './auditLog.service.js';
+
+const syncSalesOrderDeliveryStatus = async (tenantId, dispatchId, deliveryStatus, session) => {
+  if (!['DELIVERED', 'PARTIALLY_DELIVERED'].includes(deliveryStatus)) return;
+  const dispatch = await VehicleDispatch.findOne({ tenant_id: tenantId, dispatch_id: dispatchId })
+    .session(session)
+    .lean();
+  if (!dispatch) return;
+  const invoiceIds = (dispatch.invoice_references_embedded || [])
+    .map((ref) => ref.invoice_id)
+    .filter(Boolean);
+  if (invoiceIds.length === 0) return;
+
+  const invoices = await SalesInvoice.find({
+    tenant_id: tenantId,
+    invoice_id: { $in: invoiceIds },
+    sales_order_id: { $nin: [null, ''] },
+  })
+    .select('sales_order_id -_id')
+    .session(session)
+    .lean();
+  const soIds = [...new Set(invoices.map((i) => i.sales_order_id).filter(Boolean))];
+  if (soIds.length === 0) return;
+
+  const eligibleStatuses =
+    deliveryStatus === 'DELIVERED'
+      ? ['DRAFT', 'CONFIRMED', 'IN_PRODUCTION', 'PARTIALLY_DELIVERED']
+      : ['DRAFT', 'CONFIRMED', 'IN_PRODUCTION'];
+
+  await SalesOrder.updateMany(
+    {
+      tenant_id: tenantId,
+      sales_order_id: { $in: soIds },
+      status: { $in: eligibleStatuses },
+    },
+    { $set: { status: deliveryStatus } },
+    sessionOpt(session)
+  );
+};
 
 export const createDispatchService = async (tenantId, branchId, payload, actorUserId) => {
   return withTransaction(async (session) => {
@@ -124,9 +163,11 @@ export const createDeliveryService = async (tenantId, branchId, payload, actorUs
     if (delivery.delivery_status === 'DELIVERED') {
       dispatch.status = 'DELIVERED';
       await dispatch.save(sessionOpt(session));
+      await syncSalesOrderDeliveryStatus(tenantId, dispatch.dispatch_id, 'DELIVERED', session);
     } else if (delivery.delivery_status === 'PARTIALLY_DELIVERED') {
       dispatch.status = 'PARTIALLY_DELIVERED';
       await dispatch.save(sessionOpt(session));
+      await syncSalesOrderDeliveryStatus(tenantId, dispatch.dispatch_id, 'PARTIALLY_DELIVERED', session);
     }
 
     await logAudit({ tenantId, userId: actorUserId, action: 'CREATE', module: 'DELIVERY_REGISTER', recordId: delivery.delivery_id, session });
@@ -150,6 +191,7 @@ export const updateDeliveryStatusService = async (tenantId, deliveryId, payload,
         { $set: { status: payload.delivery_status } },
         sessionOpt(session)
       );
+      await syncSalesOrderDeliveryStatus(tenantId, delivery.dispatch_id, payload.delivery_status, session);
     }
 
     await logAudit({ tenantId, userId: actorUserId, action: 'STATUS_UPDATE', module: 'DELIVERY_REGISTER', recordId: deliveryId, session });

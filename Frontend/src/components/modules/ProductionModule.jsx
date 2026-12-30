@@ -155,7 +155,7 @@ export function ProductionModule() {
         <button
           type="button"
           onClick={() => setViewWo(r)}
-          className="inline-flex items-center gap-1 px-2.5 py-1 text-[12px] font-semibold rounded-md bg-white text-[#0F1E36] hover:bg-[#F4F8F6] border border-[#D4DFDA] cursor-pointer whitespace-nowrap"
+          className="inline-flex items-center gap-1 h-[28px] px-2.5 py-1 text-[12px] font-semibold leading-none rounded-md bg-white text-[#0F1E36] hover:bg-[#F4F8F6] border border-[#D4DFDA] cursor-pointer whitespace-nowrap"
         >
           <Eye className="w-3 h-3 text-[#2F6F5E]" /> View
         </button>
@@ -178,7 +178,7 @@ export function ProductionModule() {
         <button
           type="button"
           onClick={() => setViewPkg(r)}
-          className="inline-flex items-center gap-1 px-2.5 py-1 text-[12px] font-semibold rounded-md bg-white text-[#0F1E36] hover:bg-[#F4F8F6] border border-[#D4DFDA] cursor-pointer whitespace-nowrap"
+          className="inline-flex items-center gap-1 h-[28px] px-2.5 py-1 text-[12px] font-semibold leading-none rounded-md bg-white text-[#0F1E36] hover:bg-[#F4F8F6] border border-[#D4DFDA] cursor-pointer whitespace-nowrap"
         >
           <Eye className="w-3 h-3 text-[#2F6F5E]" /> View
         </button>

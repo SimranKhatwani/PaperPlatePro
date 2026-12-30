@@ -139,13 +139,13 @@ export function DispatchModule() {
         key: 'actions',
         label: 'Actions',
         render: (r) => (
-          <button
-            type="button"
-            onClick={() => setViewDsp(r)}
-            className="inline-flex items-center gap-1 px-2.5 py-1 text-[12px] font-semibold rounded-md bg-white text-[#0F1E36] hover:bg-[#F4F8F6] border border-[#D4DFDA] cursor-pointer whitespace-nowrap"
-          >
-            <Eye className="w-3 h-3 text-[#2F6F5E]" /> View
-          </button>
+            <button
+              type="button"
+              onClick={() => setViewDsp(r)}
+              className="inline-flex items-center gap-1 h-[28px] px-2.5 py-1 text-[12px] font-semibold leading-none rounded-md bg-white text-[#0F1E36] hover:bg-[#F4F8F6] border border-[#D4DFDA] cursor-pointer whitespace-nowrap"
+            >
+              <Eye className="w-3 h-3 text-[#2F6F5E]" /> View
+            </button>
         ),
       },
     ],
@@ -164,7 +164,7 @@ export function DispatchModule() {
             <button
               type="button"
               onClick={() => setViewDel(r)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 text-[12px] font-semibold rounded-md bg-white text-[#0F1E36] hover:bg-[#F4F8F6] border border-[#D4DFDA] cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1 h-[28px] px-2.5 py-1 text-[12px] font-semibold leading-none rounded-md bg-white text-[#0F1E36] hover:bg-[#F4F8F6] border border-[#D4DFDA] cursor-pointer whitespace-nowrap"
             >
               <Eye className="w-3 h-3 text-[#2F6F5E]" /> View
             </button>
@@ -172,13 +172,19 @@ export function DispatchModule() {
               <button
                 type="button"
                 onClick={() => { setEditDel(r); setEditDelStatus(r.delivery_status || 'PENDING'); }}
-                className="inline-flex items-center gap-1 px-2.5 py-1 text-[12px] font-semibold rounded-md bg-white text-[#0F1E36] hover:bg-[#F4F8F6] border border-[#D4DFDA] cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1 h-[28px] px-2.5 py-1 text-[12px] font-semibold leading-none rounded-md bg-white text-[#0F1E36] hover:bg-[#F4F8F6] border border-[#D4DFDA] cursor-pointer whitespace-nowrap"
               >
                 <Pencil className="w-3 h-3 text-[#2F6F5E]" /> Status
               </button>
             )}
             {r.delivery_status !== 'DELIVERED' && can('delivery:update') && (
-              <Button size="sm" variant="primary" onClick={() => markDelivered(r.delivery_id)}>Delivered</Button>
+              <button
+                type="button"
+                onClick={() => markDelivered(r.delivery_id)}
+                className="inline-flex items-center justify-center h-[28px] px-2.5 py-1 text-[12px] font-semibold leading-none rounded-md bg-[#174236] hover:bg-[#1E5345] text-white cursor-pointer whitespace-nowrap"
+              >
+                Delivered
+              </button>
             )}
           </div>
         ),

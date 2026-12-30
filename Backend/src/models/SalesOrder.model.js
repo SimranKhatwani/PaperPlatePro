@@ -34,6 +34,7 @@ const salesOrderSchema = new mongoose.Schema(
     customer_id: { type: String, required: true, trim: true, index: true },
     order_number: { type: String, required: true, trim: true },
     order_date: { type: Date, required: true, default: Date.now },
+    expected_delivery_date: { type: Date, default: null },
     items_embedded: { type: [salesOrderItemSchema], default: [] },
     total_amount: {
       type: mongoose.Schema.Types.Decimal128,

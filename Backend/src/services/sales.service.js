@@ -87,6 +87,7 @@ export const createSalesOrderService = async (tenantId, branchId, payload, actor
           customer_id: customer.customer_id,
           order_number: orderNumber,
           order_date: payload.order_date ? new Date(payload.order_date) : new Date(),
+          expected_delivery_date: payload.expected_delivery_date ? new Date(payload.expected_delivery_date) : null,
           items_embedded: items,
           total_amount: String(totalAmount),
           status: 'DRAFT',
