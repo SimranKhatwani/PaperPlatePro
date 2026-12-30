@@ -15,12 +15,14 @@ export function FinancialAdjustmentsModule() {
   const [rows, setRows] = useState([]);
   const [customers, setCustomers] = useState([]);
   const [suppliers, setSuppliers] = useState([]);
+  const [supplierBalances, setSupplierBalances] = useState({});
   const [grns, setGrns] = useState([]);
   const [purchaseOrders, setPurchaseOrders] = useState([]);
   const [invoices, setInvoices] = useState([]);
   const [returnsList, setReturnsList] = useState([]);
   const [payments, setPayments] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [busyId, setBusyId] = useState(null);
   const [error, setError] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
   const [viewAdj, setViewAdj] = useState(null);
@@ -41,9 +43,25 @@ export function FinancialAdjustmentsModule() {
         api.get('/returns', { params: branchParams }).catch(() => null),
         api.get('/payments', { params: branchParams }).catch(() => null),
       ]);
+      const supList = extractItems(sRes);
       setRows(extractItems(aRes));
       setCustomers(extractItems(cRes));
-      setSuppliers(extractItems(sRes));
+      setSuppliers(supList);
+      if (supList.length > 0) {
+        const entries = await Promise.all(
+          supList.map(async (s) => {
+            try {
+              const d = await api.get(`/suppliers/${s.supplier_id}`);
+              return [s.supplier_id, d.data?.balance || null];
+            } catch {
+              return [s.supplier_id, null];
+            }
+          })
+        );
+        setSupplierBalances(Object.fromEntries(entries));
+      } else {
+        setSupplierBalances({});
+      }
       setGrns(gRes ? extractItems(gRes) : []);
       setPurchaseOrders(poRes ? extractItems(poRes) : []);
       setInvoices(iRes ? extractItems(iRes) : []);
@@ -79,20 +97,8 @@ export function FinancialAdjustmentsModule() {
         IGST: Number(form.IGST || 0),
         reason: form.reason,
       });
-      toast('Financial adjustment created.');
+      toast('Financial adjustment applied to outstanding balance.');
       setCreateOpen(false);
-      load();
-    } catch (err) {
-      toast(err.message, 'error');
-    }
-  };
-
-  const postAdjustment = async (id) => {
-    const ok = await askConfirm({ title: 'Post Adjustment?', message: 'Posted adjustments update party outstanding balances.', confirmLabel: 'Post' });
-    if (!ok) return;
-    try {
-      await api.post(`/financial-adjustments/${id}/post`);
-      toast('Adjustment posted.');
       load();
     } catch (err) {
       toast(err.message, 'error');
@@ -102,12 +108,16 @@ export function FinancialAdjustmentsModule() {
   const cancelAdjustment = async (id) => {
     const ok = await askConfirm({ title: 'Cancel Adjustment?', message: 'Cancelled adjustments are excluded from outstanding balances.', confirmLabel: 'Cancel', danger: true });
     if (!ok) return;
+    setBusyId(id);
     try {
-      await api.post(`/financial-adjustments/${id}/cancel`);
+      await api.post(`/financial-adjustments/${id}/cancel`, {});
       toast('Adjustment cancelled.', 'info');
+      setViewAdj(null);
       load();
     } catch (err) {
       toast(err.message, 'error');
+    } finally {
+      setBusyId(null);
     }
   };
 
@@ -192,7 +202,18 @@ export function FinancialAdjustmentsModule() {
     { key: 'reference_id', label: 'Reference', render: (r) => <span className="font-mono text-[12.5px] text-slate-700" title={r.reference_id}>{refLabel(r)}</span> },
     { key: 'amount', label: 'Amount', render: (r) => formatINR(r.amount) },
     { key: 'reason', label: 'Reason' },
-    { key: 'status', label: 'Status', render: (r) => <StatusText status={r.status} /> },
+    {
+      key: 'status',
+      label: 'Status',
+      render: (r) => {
+        if (r.status === 'CANCELLED') return <StatusText status="CANCELLED" />;
+        const supBal = r.supplier_id ? supplierBalances[r.supplier_id] : null;
+        if (supBal && (Number(supBal.total_billed || 0) > 0 || Number(supBal.total_paid || 0) > 0) && Number(supBal.outstanding_balance || 0) <= 0.01) {
+          return <StatusText status="PAID" />;
+        }
+        return <StatusText status={r.status} />;
+      },
+    },
     {
       key: 'actions',
       label: 'Actions',
@@ -201,12 +222,20 @@ export function FinancialAdjustmentsModule() {
           <button
             type="button"
             onClick={() => setViewAdj(r)}
-            className="inline-flex items-center gap-1 px-2.5 py-1 text-[12px] font-semibold rounded-md bg-white text-[#0F1E36] hover:bg-[#F4F8F6] border border-[#D4DFDA] cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-1 px-2.5 py-1 text-[12px] font-semibold leading-none h-[28px] rounded-md bg-white text-[#0F1E36] hover:bg-[#F4F8F6] border border-[#D4DFDA] cursor-pointer whitespace-nowrap"
           >
             <Eye className="w-3 h-3 text-[#2F6F5E]" /> View
           </button>
-          {r.status === 'DRAFT' && can('financial_adjustments:approve') && <Button size="sm" variant="primary" onClick={() => postAdjustment(r.adjustment_id)}>Post</Button>}
-          {r.status !== 'CANCELLED' && can('financial_adjustments:cancel') && <Button size="sm" variant="dangerOutline" onClick={() => cancelAdjustment(r.adjustment_id)}>Cancel</Button>}
+          {r.status !== 'CANCELLED' && can('financial_adjustments:cancel') && (
+            <button
+              type="button"
+              disabled={busyId === r.adjustment_id}
+              onClick={() => cancelAdjustment(r.adjustment_id)}
+              className="inline-flex items-center justify-center px-2.5 py-1 text-[12px] font-semibold leading-none h-[28px] rounded-md bg-white text-red-600 hover:bg-red-50 border border-red-200 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+            >
+              Cancel
+            </button>
+          )}
         </div>
       ),
     },
@@ -279,7 +308,6 @@ export function FinancialAdjustmentsModule() {
               <div className="col-span-2"><p className="text-[11px] font-bold uppercase text-slate-400">Reason</p><p className="text-slate-700 mt-0.5">{viewAdj.reason || '—'}</p></div>
             </div>
             <div className="flex justify-end gap-2">
-              {viewAdj.status === 'DRAFT' && can('financial_adjustments:approve') && <Button size="sm" variant="primary" onClick={() => { setViewAdj(null); postAdjustment(viewAdj.adjustment_id); }}>Post</Button>}
               {viewAdj.status !== 'CANCELLED' && can('financial_adjustments:cancel') && <Button size="sm" variant="dangerOutline" onClick={() => { setViewAdj(null); cancelAdjustment(viewAdj.adjustment_id); }}>Cancel</Button>}
               <Button size="sm" variant="secondary" onClick={() => setViewAdj(null)}>Close</Button>
             </div>

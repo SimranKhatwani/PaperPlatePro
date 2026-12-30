@@ -58,7 +58,7 @@ export const calculateSupplierOutstanding = async (tenantId, supplierId) => {
       : [],
     Payment.find({ tenant_id: tenantId, supplier_id: supplierId, payment_type: 'SUPPLIER_PAYMENT', status: 'POSTED' }).lean(),
     ReturnDoc.find({ tenant_id: tenantId, supplier_id: supplierId, return_type: 'PURCHASE_RETURN', status: { $in: ['APPROVED', 'COMPLETED'] } }).lean(),
-    FinancialAdjustment.find({ tenant_id: tenantId, supplier_id: supplierId, status: 'POSTED' }).lean(),
+    FinancialAdjustment.find({ tenant_id: tenantId, supplier_id: supplierId, status: { $ne: 'CANCELLED' } }).lean(),
   ]);
 
   const totalBilled = grns.reduce((s, d) => s + toNumber(d.bill_amount), 0);
@@ -77,6 +77,13 @@ export const calculateSupplierOutstanding = async (tenantId, supplierId) => {
     total_purchase_returns: round2(totalReturns),
     total_debit_adjustments: round2(totalDebitAdj),
     total_credit_adjustments: round2(totalCreditAdj),
+    adjustments: adjustments.map((a) => ({
+      adjustment_id: a.adjustment_id,
+      adjustment_number: a.adjustment_number,
+      adjustment_type: a.adjustment_type,
+      amount: round2(toNumber(a.amount)),
+      reason: a.reason || '',
+    })),
     outstanding_balance: round2(totalBilled + totalCreditAdj - totalPaid - totalReturns - totalDebitAdj),
   };
 };

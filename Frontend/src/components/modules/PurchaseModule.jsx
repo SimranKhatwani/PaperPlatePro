@@ -65,6 +65,8 @@ export function PurchaseModule() {
   // Detail modals
   const [viewPo, setViewPo] = useState(null);
   const [viewGrn, setViewGrn] = useState(null);
+  const [viewSupHistory, setViewSupHistory] = useState(null);
+  const [viewSupLoading, setViewSupLoading] = useState(false);
 
   // Create PO modal
   const [poOpen, setPoOpen] = useState(false);
@@ -615,6 +617,19 @@ export function PurchaseModule() {
     }
   };
 
+  const openSupplierHistory = async (supplierRow) => {
+    setViewSupLoading(true);
+    setViewSupHistory({ supplier: supplierRow, balance: supplierRow, grns: [], payments: [], returns: [] });
+    try {
+      const res = await api.get(`/suppliers/${supplierRow.supplier_id}/history`);
+      setViewSupHistory(res?.data || { supplier: supplierRow, balance: supplierRow, grns: [], payments: [], returns: [] });
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      setViewSupLoading(false);
+    }
+  };
+
   // ---------------- Payment Helpers ----------------
   const openPaymentModal = (presetSupplier = null) => {
     setPayForm({
@@ -842,7 +857,7 @@ export function PurchaseModule() {
               <tbody className="divide-y divide-[#EDF2F0]">
                 {filteredRows.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="px-5 py-12 text-center">
+                    <td colSpan={9} className="px-5 py-12 text-center">
                       <FileText className="w-8 h-8 text-slate-300 mx-auto mb-2" />
                       <p className="text-[14.5px] font-semibold text-[#0F1E36]">{loading ? 'Loading purchase orders...' : 'No purchase orders found'}</p>
                     </td>
@@ -910,7 +925,7 @@ export function PurchaseModule() {
               <tbody className="divide-y divide-[#EDF2F0]">
                 {filteredRows.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="px-5 py-12 text-center">
+                    <td colSpan={9} className="px-5 py-12 text-center">
                       <PackageCheck className="w-8 h-8 text-slate-300 mx-auto mb-2" />
                       <p className="text-[14.5px] font-semibold text-[#0F1E36]">{loading ? 'Loading GRNs...' : 'No GRN records found'}</p>
                     </td>
@@ -950,14 +965,16 @@ export function PurchaseModule() {
                   <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider text-right">Total Billed</th>
                   <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider text-right">Paid</th>
                   <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider text-right">Returns</th>
+                  <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider text-right">Adjustments</th>
                   <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider text-right">Outstanding</th>
+                  <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider">Status</th>
                   <th className="px-4 py-3.5 text-[11.5px] font-bold uppercase tracking-wider text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#EDF2F0]">
                 {filteredRows.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="px-5 py-12 text-center">
+                    <td colSpan={9} className="px-5 py-12 text-center">
                       <Wallet className="w-8 h-8 text-slate-300 mx-auto mb-2" />
                       <p className="text-[14.5px] font-semibold text-[#0F1E36]">{loading ? 'Loading balances...' : 'No suppliers found'}</p>
                     </td>
@@ -970,19 +987,66 @@ export function PurchaseModule() {
                       <td className="px-4 py-3.5 text-[13.5px] text-slate-700 text-right tabular-nums whitespace-nowrap">{formatINR(r.total_billed || 0)}</td>
                       <td className="px-4 py-3.5 text-[13.5px] font-semibold text-[#17523F] text-right tabular-nums whitespace-nowrap">{formatINR(r.total_paid || 0)}</td>
                       <td className="px-4 py-3.5 text-[13.5px] text-slate-600 text-right tabular-nums whitespace-nowrap">{formatINR(r.total_purchase_returns || 0)}</td>
+                      <td className="px-4 py-3.5 text-right align-top">
+                        {(() => {
+                          const netAdj = Number(r.total_credit_adjustments || 0) - Number(r.total_debit_adjustments || 0);
+                          const adjList = Array.isArray(r.adjustments) ? r.adjustments : [];
+                          if (netAdj === 0 && adjList.length === 0) {
+                            return <span className="text-[13px] text-slate-400">₹0.00</span>;
+                          }
+                          return (
+                            <div className="space-y-0.5">
+                              <div className={`text-[13px] font-bold tabular-nums whitespace-nowrap ${netAdj > 0 ? 'text-amber-700' : netAdj < 0 ? 'text-[#17523F]' : 'text-slate-600'}`}>
+                                {netAdj > 0 ? '+' : ''}{formatINR(netAdj)}
+                              </div>
+                              {adjList.map((a, aIdx) => (
+                                <div key={aIdx} className="text-[11px] text-slate-500 max-w-[190px] ml-auto leading-snug" title={a.reason}>
+                                  {a.reason || a.adjustment_type} ({a.adjustment_type === 'SUPPLIER_CREDIT' ? '+' : '−'}{formatINR(a.amount)})
+                                </div>
+                              ))}
+                            </div>
+                          );
+                        })()}
+                      </td>
                       <td className={`px-4 py-3.5 text-[14px] font-extrabold text-right tabular-nums whitespace-nowrap ${(r.outstanding_balance || 0) > 0 ? 'text-amber-700' : 'text-[#17523F]'}`}>
                         {formatINR(r.outstanding_balance || 0)}
                       </td>
+                      <td className="px-4 py-3.5 whitespace-nowrap">
+                        {(() => {
+                          const out = Number(r.outstanding_balance || 0);
+                          const billed = Number(r.total_billed || 0);
+                          const paid = Number(r.total_paid || 0);
+                          if ((billed > 0 || paid > 0) && out <= 0.01) {
+                            return <StatusText status="PAID" />;
+                          }
+                          if (paid > 0 && out > 0.01) {
+                            return <StatusText status="PARTIAL" />;
+                          }
+                          if (out > 0.01) {
+                            return <StatusText status="PENDING" />;
+                          }
+                          return <span className="text-[12.5px] text-slate-400">—</span>;
+                        })()}
+                      </td>
                       <td className="px-4 py-3.5 text-right">
-                        {can('payments:create') && (
+                        <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => openPaymentModal(r)}
-                            className="px-3 py-1.5 text-[12px] font-semibold rounded-md bg-[#174236] hover:bg-[#1E5345] text-white cursor-pointer whitespace-nowrap"
+                            onClick={() => openSupplierHistory(r)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[12px] font-semibold rounded-md bg-white text-[#0F1E36] hover:bg-[#F4F8F6] border border-[#D4DFDA] cursor-pointer whitespace-nowrap"
                           >
-                            Record Payment
+                            <Eye className="w-3.5 h-3.5 text-[#2F6F5E]" /> View
                           </button>
-                        )}
+                          {can('payments:create') && (
+                            <button
+                              type="button"
+                              onClick={() => openPaymentModal(r)}
+                              className="px-3 py-1.5 text-[12px] font-semibold rounded-md bg-[#174236] hover:bg-[#1E5345] text-white cursor-pointer whitespace-nowrap"
+                            >
+                              Record Payment
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))
@@ -1601,6 +1665,181 @@ export function PurchaseModule() {
             </Button>
           </div>
         </form>
+      </Modal>
+
+      {/* Supplier Ledger & Payment Breakdown Modal */}
+      <Modal
+        open={Boolean(viewSupHistory)}
+        onClose={() => setViewSupHistory(null)}
+        title={`Supplier Ledger — ${viewSupHistory?.supplier?.supplier_name || ''}`}
+        subtitle={viewSupHistory?.supplier?.supplier_code ? `Code: ${viewSupHistory.supplier.supplier_code}` : 'Complete breakdown of bills, adjustments, returns, and payments'}
+        width="max-w-3xl"
+      >
+        {viewSupHistory && (() => {
+          const bal = viewSupHistory.balance || {};
+          const grnsList = viewSupHistory.grns || [];
+          const payList = viewSupHistory.payments || [];
+          const adjList = bal.adjustments || [];
+          const retList = viewSupHistory.returns || [];
+          const netAdj = Number(bal.total_credit_adjustments || 0) - Number(bal.total_debit_adjustments || 0);
+          const grnNum = (id) => grnsList.find((g) => g.grn_id === id)?.grn_number || allGrns.find((g) => g.grn_id === id)?.grn_number || id;
+
+          return (
+            <div className="space-y-4">
+              {viewSupLoading && <p className="text-[13px] text-slate-500">Loading ledger history...</p>}
+
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 bg-[#F4F9F6] border border-[#CFE2DA] rounded-xl p-3.5 text-[12.5px]">
+                <div><p className="text-[10.5px] font-bold uppercase text-slate-500">Total Billed</p><p className="font-bold text-[#0F1E36] mt-0.5 tabular-nums">{formatINR(bal.total_billed || 0)}</p></div>
+                <div><p className="text-[10.5px] font-bold uppercase text-slate-500">Adjustments</p><p className={`font-bold mt-0.5 tabular-nums ${netAdj > 0 ? 'text-amber-700' : netAdj < 0 ? 'text-[#17523F]' : 'text-slate-600'}`}>{netAdj > 0 ? '+' : ''}{formatINR(netAdj)}</p></div>
+                <div><p className="text-[10.5px] font-bold uppercase text-slate-500">Returns</p><p className="font-semibold text-slate-700 mt-0.5 tabular-nums">{formatINR(bal.total_purchase_returns || 0)}</p></div>
+                <div><p className="text-[10.5px] font-bold uppercase text-slate-500">Total Paid</p><p className="font-bold text-[#17523F] mt-0.5 tabular-nums">{formatINR(bal.total_paid || 0)}</p></div>
+                <div><p className="text-[10.5px] font-bold uppercase text-slate-500">Outstanding</p><p className="font-extrabold text-amber-700 mt-0.5 tabular-nums">{formatINR(bal.outstanding_balance || 0)}</p></div>
+              </div>
+
+              {/* GRN Bills */}
+              <div className="space-y-1.5">
+                <p className="text-[11.5px] font-bold uppercase tracking-wider text-slate-500">GRN Bills ({grnsList.length})</p>
+                <div className="rounded-xl border border-[#DCE5E1] overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-[12.5px]">
+                    <thead>
+                      <tr className="bg-[#F5F9F7] border-b border-[#DCE5E1] text-slate-500 text-[11px] uppercase">
+                        <th className="px-3.5 py-2 font-bold">GRN #</th>
+                        <th className="px-3 py-2 font-bold">Date</th>
+                        <th className="px-3 py-2 font-bold">Bill #</th>
+                        <th className="px-3 py-2 font-bold text-right">Amount</th>
+                        <th className="px-3.5 py-2 font-bold">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#EDF2F0]">
+                      {grnsList.length === 0 ? (
+                        <tr><td colSpan={5} className="px-3.5 py-4 text-center text-slate-400">No GRN bills recorded.</td></tr>
+                      ) : grnsList.map((g) => (
+                        <tr key={g.grn_id}>
+                          <td className="px-3.5 py-2 font-mono font-bold text-[#174236]">{g.grn_number}</td>
+                          <td className="px-3 py-2 text-slate-600">{formatDate(g.received_date)}</td>
+                          <td className="px-3 py-2 text-slate-700">{g.supplier_bill_number || '—'}</td>
+                          <td className="px-3 py-2 text-right font-bold tabular-nums">{formatINR(g.bill_amount)}</td>
+                          <td className="px-3.5 py-2"><StatusText status={g.status} /></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* Financial Adjustments */}
+              {adjList.length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="text-[11.5px] font-bold uppercase tracking-wider text-slate-500">Financial Adjustments ({adjList.length})</p>
+                  <div className="rounded-xl border border-[#DCE5E1] overflow-x-auto">
+                    <table className="w-full text-left border-collapse text-[12.5px]">
+                      <thead>
+                        <tr className="bg-[#F5F9F7] border-b border-[#DCE5E1] text-slate-500 text-[11px] uppercase">
+                          <th className="px-3.5 py-2 font-bold">Adj #</th>
+                          <th className="px-3 py-2 font-bold">Type</th>
+                          <th className="px-3 py-2 font-bold">Reason</th>
+                          <th className="px-3.5 py-2 font-bold text-right">Amount</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#EDF2F0]">
+                        {adjList.map((a, idx) => (
+                          <tr key={idx}>
+                            <td className="px-3.5 py-2 font-mono font-semibold text-[#174236]">{a.adjustment_number}</td>
+                            <td className="px-3 py-2 text-slate-600">{a.adjustment_type}</td>
+                            <td className="px-3 py-2 text-[#0F1E36] font-medium">{a.reason || '—'}</td>
+                            <td className={`px-3.5 py-2 text-right font-bold tabular-nums ${a.adjustment_type === 'SUPPLIER_CREDIT' ? 'text-amber-700' : 'text-[#17523F]'}`}>
+                              {a.adjustment_type === 'SUPPLIER_CREDIT' ? '+' : '−'}{formatINR(a.amount)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* Payments Made */}
+              <div className="space-y-1.5">
+                <p className="text-[11.5px] font-bold uppercase tracking-wider text-slate-500">Payments Made ({payList.length})</p>
+                <div className="rounded-xl border border-[#DCE5E1] overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-[12.5px]">
+                    <thead>
+                      <tr className="bg-[#F5F9F7] border-b border-[#DCE5E1] text-slate-500 text-[11px] uppercase">
+                        <th className="px-3.5 py-2 font-bold">Date</th>
+                        <th className="px-3 py-2 font-bold">Mode</th>
+                        <th className="px-3 py-2 font-bold">Paid Against / Breakdown</th>
+                        <th className="px-3 py-2 font-bold text-right">Amount Paid</th>
+                        <th className="px-3.5 py-2 font-bold">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#EDF2F0]">
+                      {payList.length === 0 ? (
+                        <tr><td colSpan={5} className="px-3.5 py-4 text-center text-slate-400">No payments recorded yet.</td></tr>
+                      ) : payList.map((p) => (
+                        <tr key={p.payment_id}>
+                          <td className="px-3.5 py-2 text-slate-600 whitespace-nowrap">{formatDate(p.payment_date)}</td>
+                          <td className="px-3 py-2 font-semibold text-slate-700 whitespace-nowrap">{p.payment_mode}</td>
+                          <td className="px-3 py-2 text-slate-700">
+                            {(p.allocations_embedded || []).length > 0
+                              ? (p.allocations_embedded || []).map((al, i) => (
+                                  <div key={i} className="leading-snug">
+                                    <span className="font-mono font-semibold text-[#174236]">{grnNum(al.document_id)}</span>
+                                    <span className="text-slate-500 ml-1 tabular-nums">({formatINR(al.allocated_amount)})</span>
+                                  </div>
+                                ))
+                              : <span className="text-slate-500">On Account / Unallocated</span>}
+                          </td>
+                          <td className="px-3 py-2 text-right font-extrabold text-[#17523F] tabular-nums whitespace-nowrap">{formatINR(p.amount)}</td>
+                          <td className="px-3.5 py-2"><StatusText status={p.status} /></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* Purchase Returns */}
+              {retList.length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="text-[11.5px] font-bold uppercase tracking-wider text-slate-500">Purchase Returns ({retList.length})</p>
+                  <div className="rounded-xl border border-[#DCE5E1] overflow-x-auto">
+                    <table className="w-full text-left border-collapse text-[12.5px]">
+                      <thead>
+                        <tr className="bg-[#F5F9F7] border-b border-[#DCE5E1] text-slate-500 text-[11px] uppercase">
+                          <th className="px-3.5 py-2 font-bold">Return #</th>
+                          <th className="px-3 py-2 font-bold">Date</th>
+                          <th className="px-3 py-2 font-bold">Reason</th>
+                          <th className="px-3 py-2 font-bold text-right">Amount</th>
+                          <th className="px-3.5 py-2 font-bold">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#EDF2F0]">
+                        {retList.map((ret) => (
+                          <tr key={ret.return_id}>
+                            <td className="px-3.5 py-2 font-mono font-semibold text-[#174236]">{ret.return_number}</td>
+                            <td className="px-3 py-2 text-slate-600">{formatDate(ret.return_date)}</td>
+                            <td className="px-3 py-2 text-slate-700">{ret.reason || '—'}</td>
+                            <td className="px-3 py-2 text-right font-bold tabular-nums">{formatINR(ret.total_amount)}</td>
+                            <td className="px-3.5 py-2"><StatusText status={ret.status} /></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-[#E6ECE9]">
+                {can('payments:create') && (
+                  <Button variant="accent" size="sm" onClick={() => { const s = viewSupHistory.supplier; setViewSupHistory(null); openPaymentModal(s); }}>
+                    Record Payment
+                  </Button>
+                )}
+                <Button variant="secondary" size="sm" onClick={() => setViewSupHistory(null)}>Close</Button>
+              </div>
+            </div>
+          );
+        })()}
       </Modal>
 
       {/* Redesigned Record Supplier Payment Modal */}

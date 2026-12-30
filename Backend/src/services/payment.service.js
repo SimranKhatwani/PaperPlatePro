@@ -43,13 +43,13 @@ const getGrnOutstanding = async (tenantId, grnId, session) => {
     .lean();
   const returned = returns.reduce((s, r) => s + toNumber(r.total_amount), 0);
 
-  // Include posted GRN-linked supplier financial adjustments
+  // Include all non-cancelled GRN-linked supplier financial adjustments (matches computeSupplierBalance)
   const adjustments = await FinancialAdjustment.find({
     tenant_id: tenantId,
     reference_type: 'GRN',
     reference_id: grnId,
     adjustment_type: { $in: ['SUPPLIER_DEBIT', 'SUPPLIER_CREDIT'] },
-    status: 'POSTED',
+    status: { $ne: 'CANCELLED' },
   })
     .session(session)
     .lean();
@@ -174,6 +174,16 @@ export const createPaymentService = async (tenantId, branchId, payload, actorUse
     );
 
     await logAudit({ tenantId, userId: actorUserId, action: 'CREATE', module: 'PAYMENT', recordId: payment.payment_id, session });
+
+    // Keep any legacy DRAFT adjustments linked to this supplier/GRN in sync as POSTED
+    if (paymentType === 'SUPPLIER_PAYMENT' && supplierId) {
+      await FinancialAdjustment.updateMany(
+        { tenant_id: tenantId, supplier_id: supplierId, status: 'DRAFT' },
+        { $set: { status: 'POSTED' } },
+        sessionOpt(session)
+      );
+    }
+
     return payment.toJSON();
   });
 };

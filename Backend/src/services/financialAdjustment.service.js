@@ -68,7 +68,7 @@ export const createFinancialAdjustmentService = async (tenantId, branchId, paylo
           SGST: String(sgst),
           IGST: String(igst),
           reason: payload.reason.trim(),
-          status: 'DRAFT',
+          status: 'POSTED',
         },
       ],
       sessionOpt(session)
