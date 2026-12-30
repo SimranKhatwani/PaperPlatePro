@@ -266,6 +266,20 @@ export const createWorkOrderSchema = {
   }),
 };
 
+export const moveToWipSchema = {
+  body: z.object({
+    branch_id: z.string().trim().min(1),
+    sales_order_id: z.string().trim().min(1),
+    product_id: z.string().trim().min(1),
+    production_qty: posNum,
+    start_date: z.string().min(1),
+    expected_completion_date: z.string().min(1),
+    priority: z.enum(['LOW', 'NORMAL', 'HIGH', 'URGENT']).optional(),
+    shift: z.enum(['MORNING', 'EVENING', 'NIGHT']).optional(),
+    production_notes: z.string().trim().max(1000).optional(),
+  }),
+};
+
 export const createMaterialIssueSchema = {
   body: z.object({
     branch_id: z.string().trim().min(1),

@@ -161,6 +161,148 @@ export const createWorkOrderService = async (tenantId, branchId, payload, actorU
   });
 };
 
+export const moveToWipService = async (tenantId, branchId, payload, actorUserId) => {
+  return withTransaction(async (session) => {
+    const startDate = new Date(payload.start_date);
+    const completionDate = new Date(payload.expected_completion_date);
+    if (Number.isNaN(startDate.getTime()) || Number.isNaN(completionDate.getTime())) {
+      throw new ApiError(400, 'Valid start date and expected completion date are required.');
+    }
+    if (completionDate < startDate) {
+      throw new ApiError(400, 'Expected completion date cannot be earlier than production start date.');
+    }
+
+    const so = await SalesOrder.findOne({
+      tenant_id: tenantId,
+      branch_id: branchId,
+      sales_order_id: payload.sales_order_id,
+    }).session(session);
+    if (!so) throw new ApiError(404, 'Sales order not found in this branch.');
+    if (!['CONFIRMED', 'IN_PRODUCTION'].includes(so.status)) {
+      throw new ApiError(409, `Only CONFIRMED or IN_PRODUCTION sales orders can be moved to WIP (current: ${so.status}).`);
+    }
+
+    const soLineIdx = (so.items_embedded || []).findIndex((i) => i.product_id === payload.product_id);
+    if (soLineIdx < 0) {
+      throw new ApiError(400, `Product '${payload.product_id}' is not part of sales order '${so.order_number}'.`);
+    }
+    const soLine = so.items_embedded[soLineIdx];
+    const orderedQty = toNumber(soLine.ordered_qty);
+
+    // Sum already-allocated quantities from non-cancelled WIP/active WOs (safe against over-allocation)
+    const activeWos = await WorkOrder.find({
+      tenant_id: tenantId,
+      sales_order_id: so.sales_order_id,
+      status: { $in: ['WORK_IN_PROCESS', 'PACKAGING', 'COMPLETED'] },
+    })
+      .session(session)
+      .lean();
+
+    let alreadyAllocated = 0;
+    for (const ew of activeWos) {
+      for (const pi of ew.production_items_embedded || []) {
+        if (pi.product_id === payload.product_id) {
+          alreadyAllocated = round3(alreadyAllocated + toNumber(pi.planned_qty));
+        }
+      }
+    }
+
+    const remainingQty = round3(Math.max(0, orderedQty - alreadyAllocated));
+    const prodQtyNow = round3(payload.production_qty);
+    if (prodQtyNow <= 0) {
+      throw new ApiError(400, 'Production quantity must be greater than zero.');
+    }
+    if (prodQtyNow > remainingQty + 0.001) {
+      throw new ApiError(
+        409,
+        `Production quantity (${prodQtyNow}) exceeds remaining quantity (${remainingQty}) for '${soLine.product_name || payload.product_id}'.`
+      );
+    }
+
+    const fg = await FinishedGood.findOne({ tenant_id: tenantId, product_id: payload.product_id })
+      .session(session)
+      .lean();
+    if (!fg) throw new ApiError(404, `Finished good '${payload.product_id}' not found.`);
+
+    const bomSnapshot = [];
+    for (const bomEntry of fg.BOM_embedded || []) {
+      const qtyPerUnit = toNumber(bomEntry.quantity_per_unit);
+      const wastagePct = toNumber(bomEntry.wastage_percent);
+      const reqQty = round3(prodQtyNow * qtyPerUnit * (1 + wastagePct / 100));
+      bomSnapshot.push({
+        product_id: fg.product_id,
+        material_id: bomEntry.material_id,
+        material_name: bomEntry.material_name,
+        quantity_per_unit: String(qtyPerUnit),
+        unit: bomEntry.unit,
+        wastage_percent: String(wastagePct),
+        required_qty: String(reqQty),
+      });
+    }
+
+    const woNumber = await generateDocumentNumber(WorkOrder, {
+      tenantId,
+      field: 'work_order_number',
+      prefix: 'WO',
+      session,
+    });
+
+    // IMPORTANT: Do NOT deduct raw material stock here (happens only on Material Issue).
+    const [wo] = await WorkOrder.create(
+      [
+        {
+          work_order_id: generateId('WO'),
+          tenant_id: tenantId,
+          branch_id: branchId,
+          sales_order_id: so.sales_order_id,
+          work_order_number: woNumber,
+          work_order_date: startDate,
+          target_completion_date: completionDate,
+          priority: payload.priority || 'NORMAL',
+          production_shift: payload.shift || 'MORNING',
+          production_notes: payload.production_notes ? payload.production_notes.trim() : '',
+          is_draft: false,
+          production_items_embedded: [
+            {
+              product_id: fg.product_id,
+              product_name: fg.product_name,
+              unit: fg.unit,
+              planned_qty: String(prodQtyNow),
+              produced_qty: '0',
+              packed_qty: '0',
+            },
+          ],
+          BOM_snapshot_embedded: bomSnapshot,
+          planned_qty: String(prodQtyNow),
+          status: 'WORK_IN_PROCESS',
+        },
+      ],
+      sessionOpt(session)
+    );
+
+    // Update Sales Order allocated quantity & move status to IN_PRODUCTION
+    so.items_embedded[soLineIdx].processed_qty = String(round3(alreadyAllocated + prodQtyNow));
+    so.status = 'IN_PRODUCTION';
+    so.markModified('items_embedded');
+    await so.save(sessionOpt(session));
+
+    await logAudit({
+      tenantId,
+      userId: actorUserId,
+      action: 'MOVE_TO_WIP',
+      module: 'WORK_ORDER',
+      recordId: wo.work_order_id,
+      session,
+    });
+
+    return {
+      work_order: wo.toJSON(),
+      remaining_qty: round3(Math.max(0, remainingQty - prodQtyNow)),
+      sales_order_status: so.status,
+    };
+  });
+};
+
 export const listWorkOrdersService = async (tenantId, query = {}, authContext = null) => {
   const { page, limit, skip, sort } = parsePagination(query);
   const filter = { tenant_id: tenantId };

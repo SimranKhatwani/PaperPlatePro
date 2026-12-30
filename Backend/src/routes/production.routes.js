@@ -17,6 +17,7 @@ router.use(['/work-orders', '/material-issues', '/production-entries', '/packagi
 
 // Work Orders
 router.post('/work-orders', validateRequest(v.createWorkOrderSchema), branchAccess(), authorizePermission(PERMISSIONS.WORK_ORDERS_CREATE), ctrl.createWorkOrder);
+router.post('/work-orders/move-to-wip', validateRequest(v.moveToWipSchema), branchAccess(), authorizePermission(PERMISSIONS.WORK_ORDERS_CREATE), ctrl.moveToWip);
 router.get('/work-orders', branchAccess({ required: false }), authorizePermission(PERMISSIONS.WORK_ORDERS_READ), ctrl.listWorkOrders);
 router.get('/work-orders/:id', authorizePermission(PERMISSIONS.WORK_ORDERS_READ), ctrl.getWorkOrderById);
 

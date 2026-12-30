@@ -59,6 +59,20 @@ export function ProductionModule() {
   const [viewPkg, setViewPkg] = useState(null);
   const [viewQc, setViewQc] = useState(null);
 
+  // Move to WIP popup state
+  const [wipOpen, setWipOpen] = useState(false);
+  const [wipSaving, setWipSaving] = useState(false);
+  const [wipSo, setWipSo] = useState(null);
+  const [wipForm, setWipForm] = useState({
+    product_id: '',
+    production_qty: '',
+    start_date: todayStr(),
+    expected_completion_date: plusDaysStr(7),
+    priority: 'NORMAL',
+    shift: 'MORNING',
+    production_notes: '',
+  });
+
   const loadRefs = useCallback(async () => {
     try {
       const [fgRes, rmRes, lRes, woRes, peRes, soRes, cRes] = await Promise.all([
@@ -88,29 +102,57 @@ export function ProductionModule() {
     try {
       const params = { branch_id: activeBranchId || undefined, limit: 100 };
       if (tab === 'pending') {
-        const [woPendingRes, soConfRes] = await Promise.all([
-          api.get('/work-orders', { params: { ...params, status: 'PENDING' } }),
-          api.get('/sales-orders', { params: { ...params, status: 'CONFIRMED' } }).catch(() => null),
+        const [woAllRes, soAllRes] = await Promise.all([
+          api.get('/work-orders', { params: { ...params, limit: 100 } }),
+          api.get('/sales-orders', { params: { ...params, limit: 100 } }).catch(() => null),
         ]);
-        const pendingWos = extractItems(woPendingRes);
-        const linkedSoIds = new Set(pendingWos.map((w) => w.sales_order_id).filter(Boolean));
-        const confirmedSos = soConfRes ? extractItems(soConfRes) : [];
-        const orphanSoRows = confirmedSos
-          .filter((so) => !linkedSoIds.has(so.sales_order_id))
+        const allWos = extractItems(woAllRes);
+        const pendingWos = allWos.filter((w) => w.status === 'PENDING');
+        const activeWos = allWos.filter((w) => ['WORK_IN_PROCESS', 'PACKAGING', 'COMPLETED'].includes(w.status));
+        const allSos = soAllRes ? extractItems(soAllRes) : [];
+        const eligibleSos = allSos.filter((so) => ['CONFIRMED', 'IN_PRODUCTION'].includes(so.status));
+
+        // Calculate remaining unallocated qty for each eligible Sales Order
+        const allocatedBySoProd = {};
+        for (const aw of activeWos) {
+          if (!aw.sales_order_id) continue;
+          for (const pi of aw.production_items_embedded || []) {
+            const k = `${aw.sales_order_id}::${pi.product_id}`;
+            allocatedBySoProd[k] = (allocatedBySoProd[k] || 0) + Number(pi.planned_qty || 0);
+          }
+        }
+
+        const pendingSoRows = eligibleSos
           .map((so) => {
-            const totalQty = (so.items_embedded || []).reduce((s, i) => s + Number(i.ordered_qty || 0), 0);
-            return {
-              work_order_id: `PENDING_SO_${so.sales_order_id}`,
-              work_order_number: 'Awaiting WO',
-              sales_order_id: so.sales_order_id,
-              planned_qty: totalQty,
-              BOM_snapshot_embedded: [],
-              status: 'CONFIRMED',
-              _isSalesOrder: true,
-              _salesOrder: so,
-            };
-          });
-        setRows([...pendingWos, ...orphanSoRows]);
+            let totalRemaining = 0;
+            let totalOrdered = 0;
+            for (const item of so.items_embedded || []) {
+              const ordered = Number(item.ordered_qty || 0);
+              const allocated = allocatedBySoProd[`${so.sales_order_id}::${item.product_id}`] || 0;
+              totalOrdered += ordered;
+              totalRemaining += Math.max(0, Number((ordered - allocated).toFixed(3)));
+            }
+            return { so, totalOrdered, totalRemaining };
+          })
+          .filter(({ totalRemaining }) => totalRemaining > 0)
+          .map(({ so, totalRemaining }) => ({
+            work_order_id: `PENDING_SO_${so.sales_order_id}`,
+            work_order_number: 'Awaiting WIP',
+            sales_order_id: so.sales_order_id,
+            planned_qty: Number(totalRemaining.toFixed(3)),
+            BOM_snapshot_embedded: [],
+            status: so.status,
+            _isSalesOrder: true,
+            _salesOrder: so,
+            _allocatedMap: allocatedBySoProd,
+          }));
+
+        const pendingWoIds = new Set(pendingWos.map((w) => w.sales_order_id).filter(Boolean));
+        const merged = [
+          ...pendingWos,
+          ...pendingSoRows.filter((row) => !pendingWoIds.has(row.sales_order_id) || row.status === 'IN_PRODUCTION'),
+        ];
+        setRows(merged);
       }
       if (tab === 'wip') setRows(extractItems(await api.get('/work-orders', { params: { ...params, status: 'WORK_IN_PROCESS' } })));
       if (tab === 'outboundQc') setRows(extractItems(await api.get('/qc-inspections', { params: { ...params, qc_type: 'OUTBOUND' } })));
@@ -328,6 +370,137 @@ export function ProductionModule() {
     }
   };
 
+  // ---------------- Move to WIP Helpers ----------------
+  const getWipLineStats = useCallback(
+    (so, productId) => {
+      if (!so || !productId) return { ordered: 0, allocated: 0, remaining: 0, line: null };
+      const line = (so.items_embedded || []).find((i) => i.product_id === productId) || null;
+      const ordered = Number(line?.ordered_qty || 0);
+      let allocated = 0;
+      for (const ew of workOrders) {
+        if (ew.sales_order_id !== so.sales_order_id) continue;
+        if (!['WORK_IN_PROCESS', 'PACKAGING', 'COMPLETED'].includes(ew.status)) continue;
+        for (const pi of ew.production_items_embedded || []) {
+          if (pi.product_id === productId) allocated += Number(pi.planned_qty || 0);
+        }
+      }
+      allocated = Number(allocated.toFixed(3));
+      const remaining = Math.max(0, Number((ordered - allocated).toFixed(3)));
+      return { ordered, allocated, remaining, line };
+    },
+    [workOrders]
+  );
+
+  const openMoveToWip = async (soOrRow) => {
+    const soId = soOrRow?._salesOrder?.sales_order_id || soOrRow?.sales_order_id;
+    if (!soId) return;
+    let freshSo = soOrRow?._salesOrder || soById(soId);
+    try {
+      const res = await api.get(`/sales-orders/${soId}`, { skipCache: true });
+      if (res?.data) freshSo = res.data;
+    } catch {
+      // fallback to loaded SO
+    }
+    if (!freshSo) {
+      toast('Could not load Sales Order details.', 'error');
+      return;
+    }
+    const items = freshSo.items_embedded || [];
+    const firstWithRemaining = items.find((it) => getWipLineStats(freshSo, it.product_id).remaining > 0) || items[0];
+    const firstProdId = firstWithRemaining?.product_id || '';
+    const stats = getWipLineStats(freshSo, firstProdId);
+
+    setWipSo(freshSo);
+    setWipForm({
+      product_id: firstProdId,
+      production_qty: stats.remaining > 0 ? String(stats.remaining) : '',
+      start_date: todayStr(),
+      expected_completion_date: freshSo.expected_delivery_date
+        ? String(freshSo.expected_delivery_date).slice(0, 10)
+        : plusDaysStr(7),
+      priority: 'NORMAL',
+      shift: 'MORNING',
+      production_notes: '',
+    });
+    setWipOpen(true);
+  };
+
+  const wipStats = useMemo(
+    () => getWipLineStats(wipSo, wipForm.product_id),
+    [getWipLineStats, wipSo, wipForm.product_id]
+  );
+
+  const wipBomPreview = useMemo(() => {
+    if (!wipForm.product_id) return [];
+    const fg = products.find((p) => p.product_id === wipForm.product_id);
+    const qty = Math.max(0, Number(wipForm.production_qty || 0) || 0);
+    return (fg?.BOM_embedded || []).map((b) => {
+      const mat = materials.find((m) => m.material_id === b.material_id);
+      const qpu = Number(b.quantity_per_unit || 0);
+      const waste = Number(b.wastage_percent || 0);
+      const required = Number((qty * qpu * (1 + waste / 100)).toFixed(3));
+      const available = Number(mat?.current_stock || 0);
+      return {
+        material_id: b.material_id,
+        material_name: b.material_name || mat?.material_name || shortId(b.material_id),
+        unit: (b.unit || mat?.unit || 'KG').toUpperCase(),
+        required_qty: required,
+        available_stock: available,
+        shortage: Math.max(0, Number((required - available).toFixed(3))),
+      };
+    });
+  }, [wipForm.product_id, wipForm.production_qty, products, materials]);
+
+  const submitMoveToWip = async (e) => {
+    e.preventDefault();
+    if (!wipSo || !wipForm.product_id) return;
+    const qty = Number(wipForm.production_qty);
+    if (!Number.isFinite(qty) || qty <= 0) {
+      toast('Production quantity must be greater than zero.', 'error');
+      return;
+    }
+    if (qty > wipStats.remaining + 0.001) {
+      toast(`Production quantity (${qty}) cannot exceed remaining quantity (${wipStats.remaining}).`, 'error');
+      return;
+    }
+    if (!wipForm.expected_completion_date) {
+      toast('Expected completion date is required.', 'error');
+      return;
+    }
+    if (wipForm.expected_completion_date < wipForm.start_date) {
+      toast('Expected completion date cannot be earlier than start date.', 'error');
+      return;
+    }
+    setWipSaving(true);
+    try {
+      const res = await api.post('/work-orders/move-to-wip', {
+        branch_id: wipSo.branch_id || activeBranchId,
+        sales_order_id: wipSo.sales_order_id,
+        product_id: wipForm.product_id,
+        production_qty: qty,
+        start_date: wipForm.start_date,
+        expected_completion_date: wipForm.expected_completion_date,
+        priority: wipForm.priority,
+        shift: wipForm.shift,
+        production_notes: wipForm.production_notes.trim(),
+      });
+      const woNum = res?.data?.work_order?.work_order_number || '';
+      const rem = res?.data?.remaining_qty ?? 0;
+      toast(
+        rem > 0
+          ? `Moved to WIP — ${woNum} created! (${rem} remaining in Pending)`
+          : `Moved to WIP — ${woNum} created!`
+      );
+      setWipOpen(false);
+      setWipSo(null);
+      await Promise.all([load(), loadRefs()]);
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      setWipSaving(false);
+    }
+  };
+
   const submitIssue = async (e) => {
     e.preventDefault();
     try {
@@ -462,13 +635,13 @@ export function ProductionModule() {
           >
             <Eye className="w-3 h-3 text-[#2F6F5E]" /> View
           </button>
-          {r._isSalesOrder && can('work_orders:create') && (
+          {tab === 'pending' && r.sales_order_id && can('work_orders:create') && (
             <button
               type="button"
-              onClick={() => createWoFromConfirmedSo(r._salesOrder)}
+              onClick={() => openMoveToWip(r)}
               className="inline-flex items-center justify-center h-[28px] px-2.5 py-1 text-[12px] font-semibold leading-none rounded-md bg-[#174236] hover:bg-[#1E5345] text-white cursor-pointer whitespace-nowrap"
             >
-              Start WO
+              Move to WIP
             </button>
           )}
         </div>
@@ -1142,6 +1315,184 @@ export function ProductionModule() {
             </div>
             <div className="flex justify-end"><Button size="sm" variant="secondary" onClick={() => setViewQc(null)}>Close</Button></div>
           </div>
+        )}
+      </Modal>
+      {/* Move to Work in Progress Modal */}
+      <Modal
+        open={wipOpen}
+        onClose={() => !wipSaving && setWipOpen(false)}
+        title="Move to Work in Progress"
+        subtitle={wipSo ? `Sales Order: ${wipSo.order_number} — Allocate production quantity & create WIP Work Order` : ''}
+        width="max-w-2xl"
+      >
+        {wipSo && (
+          <form onSubmit={submitMoveToWip} className="space-y-5">
+            {/* Section A: Sales Order Information (Read-only) */}
+            <div className="space-y-2.5">
+              <p className="text-[12px] font-bold uppercase tracking-wider text-[#174236] border-b border-[#E6ECE9] pb-1.5">
+                Section A — Sales Order Information
+              </p>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 bg-[#F4F8F6] border border-[#DCE5E1] rounded-xl p-3.5 text-[13px]">
+                <div>
+                  <p className="text-[10.5px] font-bold uppercase text-slate-400">Sales Order #</p>
+                  <p className="font-mono font-bold text-[#174236] mt-0.5">{wipSo.order_number}</p>
+                </div>
+                <div className="col-span-1 sm:col-span-2">
+                  <p className="text-[10.5px] font-bold uppercase text-slate-400">Customer Name</p>
+                  <p className="font-bold text-[#0F1E36] mt-0.5">{customerName(wipSo.customer_id)}</p>
+                </div>
+                <div className="col-span-2 sm:col-span-3">
+                  <label className="block text-[10.5px] font-bold uppercase text-slate-400 mb-1">Finished Good / Product</label>
+                  {(wipSo.items_embedded || []).length > 1 ? (
+                    <select
+                      className={`${selectClass} py-2 bg-white`}
+                      value={wipForm.product_id}
+                      onChange={(e) => {
+                        const nextId = e.target.value;
+                        const nextStats = getWipLineStats(wipSo, nextId);
+                        setWipForm((prev) => ({
+                          ...prev,
+                          product_id: nextId,
+                          production_qty: nextStats.remaining > 0 ? String(nextStats.remaining) : '',
+                        }));
+                      }}
+                    >
+                      {(wipSo.items_embedded || []).map((it) => {
+                        const st = getWipLineStats(wipSo, it.product_id);
+                        return (
+                          <option key={it.product_id} value={it.product_id}>
+                            {it.product_name || shortId(it.product_id)} (Remaining: {st.remaining} {it.unit || ''})
+                          </option>
+                        );
+                      })}
+                    </select>
+                  ) : (
+                    <p className="font-semibold text-[#0F1E36]">{wipStats.line?.product_name || shortId(wipForm.product_id)}</p>
+                  )}
+                </div>
+                <div>
+                  <p className="text-[10.5px] font-bold uppercase text-slate-400">Ordered Qty</p>
+                  <p className="font-bold text-[#0F1E36] mt-0.5 tabular-nums">{wipStats.ordered} {wipStats.line?.unit || ''}</p>
+                </div>
+                <div>
+                  <p className="text-[10.5px] font-bold uppercase text-slate-400">Sent to Production</p>
+                  <p className="font-semibold text-slate-700 mt-0.5 tabular-nums">{wipStats.allocated} {wipStats.line?.unit || ''}</p>
+                </div>
+                <div>
+                  <p className="text-[10.5px] font-bold uppercase text-slate-400">Remaining Qty</p>
+                  <p className="font-extrabold text-amber-700 mt-0.5 tabular-nums">{wipStats.remaining} {wipStats.line?.unit || ''}</p>
+                </div>
+              </div>
+            </div>
+
+            {/* Section B: Production Details */}
+            <div className="space-y-2.5">
+              <p className="text-[12px] font-bold uppercase tracking-wider text-[#174236] border-b border-[#E6ECE9] pb-1.5">
+                Section B — Production Details
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <Field label={`Production Quantity (${wipStats.line?.unit || 'QTY'})`} required hint={`Max remaining: ${wipStats.remaining}`}>
+                  <input
+                    type="number"
+                    step="0.001"
+                    min="0.001"
+                    max={wipStats.remaining}
+                    required
+                    className={`${inputClass} font-bold text-[#174236]`}
+                    value={wipForm.production_qty}
+                    onChange={(e) => setWipForm({ ...wipForm, production_qty: e.target.value })}
+                  />
+                </Field>
+                <Field label="Priority">
+                  <select className={selectClass} value={wipForm.priority} onChange={(e) => setWipForm({ ...wipForm, priority: e.target.value })}>
+                    <option value="LOW">Low</option>
+                    <option value="NORMAL">Normal</option>
+                    <option value="HIGH">High</option>
+                    <option value="URGENT">Urgent</option>
+                  </select>
+                </Field>
+                <Field label="Production Start Date" required>
+                  <input type="date" required className={inputClass} value={wipForm.start_date} onChange={(e) => setWipForm({ ...wipForm, start_date: e.target.value })} />
+                </Field>
+                <Field label="Expected Completion Date" required>
+                  <input type="date" required min={wipForm.start_date} className={inputClass} value={wipForm.expected_completion_date} onChange={(e) => setWipForm({ ...wipForm, expected_completion_date: e.target.value })} />
+                </Field>
+                <Field label="Production Shift">
+                  <select className={selectClass} value={wipForm.shift} onChange={(e) => setWipForm({ ...wipForm, shift: e.target.value })}>
+                    <option value="MORNING">Morning</option>
+                    <option value="EVENING">Evening</option>
+                    <option value="NIGHT">Night</option>
+                  </select>
+                </Field>
+                <Field label="Production Notes (optional)">
+                  <input className={inputClass} placeholder="Machine / shift instructions..." value={wipForm.production_notes} onChange={(e) => setWipForm({ ...wipForm, production_notes: e.target.value })} />
+                </Field>
+              </div>
+            </div>
+
+            {/* Section C: Raw Material Availability */}
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E6ECE9] pb-1.5">
+                <p className="text-[12px] font-bold uppercase tracking-wider text-[#174236]">
+                  Section C — Raw Material Availability
+                </p>
+                <span className="text-[11.5px] text-slate-500">Preview only — no stock deducted yet</span>
+              </div>
+              {wipBomPreview.some((m) => m.shortage > 0) && (
+                <div className="flex items-center gap-2 rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-[12.5px] text-amber-800">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  Warning: Some BOM raw materials have insufficient stock for this quantity.
+                </div>
+              )}
+              <div className="rounded-xl border border-[#DCE5E1] overflow-x-auto no-scrollbar">
+                <table className="w-full text-left border-collapse text-[12.5px]">
+                  <thead>
+                    <tr className="bg-[#F5F9F7] border-b border-[#DCE5E1] text-slate-500 text-[11px] uppercase">
+                      <th className="px-3.5 py-2 font-bold">Raw Material</th>
+                      <th className="px-3 py-2 font-bold text-right">Required Qty</th>
+                      <th className="px-3 py-2 font-bold text-right">Available Stock</th>
+                      <th className="px-3.5 py-2 font-bold text-right">Shortage</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#EDF2F0]">
+                    {wipBomPreview.length === 0 ? (
+                      <tr>
+                        <td colSpan={4} className="px-3.5 py-4 text-center text-slate-400">
+                          No BOM materials linked to this product yet.
+                        </td>
+                      </tr>
+                    ) : (
+                      wipBomPreview.map((rm) => (
+                        <tr key={rm.material_id}>
+                          <td className="px-3.5 py-2 font-semibold text-[#0F1E36]">{rm.material_name}</td>
+                          <td className="px-3 py-2 text-right font-bold tabular-nums">{rm.required_qty} {rm.unit}</td>
+                          <td className="px-3 py-2 text-right font-semibold text-[#17523F] tabular-nums">{rm.available_stock} {rm.unit}</td>
+                          <td className="px-3.5 py-2 text-right tabular-nums">
+                            {rm.shortage > 0 ? (
+                              <span className="inline-flex items-center gap-1 font-bold text-red-600">
+                                <AlertTriangle className="w-3.5 h-3.5" /> {rm.shortage} {rm.unit}
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 font-semibold text-[#17523F]">
+                                <CheckCircle2 className="w-3.5 h-3.5" /> OK
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2.5 pt-2 border-t border-[#E6ECE9]">
+              <Button variant="secondary" type="button" disabled={wipSaving} onClick={() => setWipOpen(false)}>Cancel</Button>
+              <Button variant="accent" type="submit" disabled={wipSaving || wipStats.remaining <= 0}>
+                {wipSaving ? 'Moving to WIP...' : 'Confirm & Move to WIP'}
+              </Button>
+            </div>
+          </form>
         )}
       </Modal>
     </div>

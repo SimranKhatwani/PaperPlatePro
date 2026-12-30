@@ -55,6 +55,13 @@ const workOrderSchema = new mongoose.Schema(
       uppercase: true,
       trim: true,
     },
+    production_shift: {
+      type: String,
+      enum: ['MORNING', 'EVENING', 'NIGHT'],
+      default: 'MORNING',
+      uppercase: true,
+      trim: true,
+    },
     production_notes: { type: String, trim: true, default: '' },
     internal_remarks: { type: String, trim: true, default: '' },
     is_draft: { type: Boolean, default: false },

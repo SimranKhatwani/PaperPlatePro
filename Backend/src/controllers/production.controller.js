@@ -9,6 +9,9 @@ import * as prod from '../services/production.service.js';
 export const createWorkOrder = asyncHandler(async (req, res) =>
   ApiResponse.created(res, 'Work order created.', await prod.createWorkOrderService(req.tenantId, req.branchId, req.body, req.auth.user_id))
 );
+export const moveToWip = asyncHandler(async (req, res) =>
+  ApiResponse.created(res, 'Moved to Work in Process.', await prod.moveToWipService(req.tenantId, req.branchId, req.body, req.auth.user_id))
+);
 export const listWorkOrders = asyncHandler(async (req, res) =>
   ApiResponse.ok(res, 'Work orders fetched.', await prod.listWorkOrdersService(req.tenantId, req.query, req.auth))
 );
