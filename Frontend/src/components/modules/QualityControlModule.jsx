@@ -37,11 +37,37 @@ export function QualityControlModule() {
         api.get('/production-entries', { params: { branch_id: activeBranchId || undefined, limit: 100 } }),
       ]);
       const items = extractItems(qcRes);
-      if (tab === 'passed') setRows(items.filter((i) => Number(i.passed_qty) > 0));
-      else if (tab === 'rejected') setRows(items.filter((i) => Number(i.rejected_qty) > 0));
-      else setRows(items);
+      const prods = extractItems(prodRes);
+      if (tab === 'passed') {
+        setRows(items.filter((i) => Number(i.passed_qty) > 0));
+      } else if (tab === 'rejected') {
+        const qcRejects = items
+          .filter((i) => Number(i.rejected_qty) > 0)
+          .map((i) => ({
+            ...i,
+            rejection_stage: i.qc_type === 'INBOUND' ? 'INBOUND QC' : 'OUTBOUND QC',
+          }));
+        const prodRejects = prods
+          .filter((p) => Number(p.rejected_qty || 0) > 0)
+          .map((p) => ({
+            qc_id: p.production_id,
+            qc_type: 'PRODUCTION',
+            rejection_stage: 'PRODUCTION',
+            production_id: p.production_id,
+            work_order_id: p.work_order_id,
+            inspected_qty: p.produced_qty,
+            passed_qty: Math.max(0, Number((Number(p.produced_qty || 0) - Number(p.rejected_qty || 0)).toFixed(3))),
+            rejected_qty: Number(p.rejected_qty || 0),
+            remarks: p.notes || 'Rejected during manufacturing stage',
+            status: 'REJECTED',
+            _isProdReject: true,
+          }));
+        setRows([...qcRejects, ...prodRejects]);
+      } else {
+        setRows(items);
+      }
       setGrns(extractItems(grnRes));
-      setProductions(extractItems(prodRes));
+      setProductions(prods);
     } catch (err) {
       setError(err.message);
       setRows([]);
@@ -158,12 +184,33 @@ export function QualityControlModule() {
   };
 
   const columns = [
-    { key: 'qc_id', label: 'QC Code', render: (r) => <span className="font-mono text-[12.5px] font-semibold text-[#174236]" title={r.qc_id}>{shortId(r.qc_id)}</span> },
-    { key: 'qc_type', label: 'Type' },
+    { key: 'qc_id', label: 'Code', render: (r) => <span className="font-mono text-[12.5px] font-semibold text-[#174236]" title={r.qc_id}>{shortId(r.qc_id)}</span> },
+    tab === 'rejected'
+      ? {
+          key: 'rejection_stage',
+          label: 'Rejected Stage',
+          render: (r) => {
+            const stage = r.rejection_stage || (r.qc_type === 'INBOUND' ? 'INBOUND QC' : r.qc_type === 'OUTBOUND' ? 'OUTBOUND QC' : 'PRODUCTION');
+            const cls =
+              stage === 'INBOUND QC'
+                ? 'bg-amber-50 text-amber-800 border-amber-200'
+                : stage === 'OUTBOUND QC'
+                  ? 'bg-red-50 text-red-700 border-red-200'
+                  : 'bg-rose-50 text-rose-800 border-rose-200';
+            return (
+              <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold border whitespace-nowrap ${cls}`}>
+                {stage}
+              </span>
+            );
+          },
+        }
+      : { key: 'qc_type', label: 'Type' },
     { key: 'ref', label: 'Reference', render: (r) => <span className="font-mono text-[12.5px] text-slate-700" title={r.grn_id || r.production_id || ''}>{qcRefLabel(r)}</span> },
-    { key: 'inspected_qty', label: 'Inspected' },
-    { key: 'passed_qty', label: 'Passed' },
-    { key: 'rejected_qty', label: 'Rejected' },
+    { key: 'inspected_qty', label: tab === 'rejected' ? 'Total Qty' : 'Inspected' },
+    ...(tab === 'rejected'
+      ? [{ key: 'remarks', label: 'Reason / Remarks', render: (r) => <span className="text-[12.5px] text-slate-600 max-w-[180px] truncate block">{r.remarks || '—'}</span> }]
+      : [{ key: 'passed_qty', label: 'Passed' }]),
+    { key: 'rejected_qty', label: 'Rejected', render: (r) => <span className="font-bold text-red-600 tabular-nums">{r.rejected_qty}</span> },
     { key: 'status', label: 'Status', render: (r) => <StatusText status={r.status} /> },
     {
       key: 'actions',

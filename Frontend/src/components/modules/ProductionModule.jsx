@@ -740,10 +740,9 @@ export function ProductionModule() {
     e.preventDefault();
     try {
       await api.post('/packaging', { branch_id: activeBranchId, ...pkgForm, packed_qty: Number(pkgForm.packed_qty) });
-      toast('Packaging completed and FG stock posted.');
+      toast('Packaging approved — Finished Goods inventory updated!');
       setPkgOpen(false);
-      load();
-      loadRefs();
+      await Promise.all([load(), loadRefs()]);
     } catch (err) {
       toast(err.message, 'error');
     }
@@ -1437,13 +1436,69 @@ export function ProductionModule() {
         </form>
       </Modal>
 
-      <Modal open={pkgOpen} onClose={() => setPkgOpen(false)} title="Pack QC-Passed Finished Goods">
-        <form onSubmit={submitPkg} className="space-y-3">
-          <Field label="Production Entry" required><select className={selectClass} required value={pkgForm.production_id} onChange={(e) => setPkgForm({ ...pkgForm, production_id: e.target.value })}>{productions.map((p) => <option key={p.production_id} value={p.production_id}>{p.production_id} ({p.status})</option>)}</select></Field>
-          <Field label="FG Store Location" required><select className={selectClass} required value={pkgForm.location_id} onChange={(e) => setPkgForm({ ...pkgForm, location_id: e.target.value })}>{locations.map((l) => <option key={l.location_id} value={l.location_id}>{l.location_name}</option>)}</select></Field>
-          <Field label="Packed Qty" required><input type="number" step="0.001" required className={inputClass} value={pkgForm.packed_qty} onChange={(e) => setPkgForm({ ...pkgForm, packed_qty: e.target.value })} /></Field>
-          <Field label="Packaging Type"><input className={inputClass} value={pkgForm.packaging_type} onChange={(e) => setPkgForm({ ...pkgForm, packaging_type: e.target.value })} /></Field>
-          <div className="flex justify-end gap-2 pt-2"><Button variant="secondary" type="button" onClick={() => setPkgOpen(false)}>Cancel</Button><Button variant="primary" type="submit">Pack & Post</Button></div>
+      <Modal
+        open={pkgOpen}
+        onClose={() => setPkgOpen(false)}
+        title="Pack & Approve Finished Goods"
+        subtitle="Confirm quantity packed — approved goods are added directly to Finished Goods inventory"
+        width="max-w-lg"
+      >
+        <form onSubmit={submitPkg} className="space-y-4">
+          <Field label="Production Entry" required>
+            <select className={selectClass} required value={pkgForm.production_id} onChange={(e) => setPkgForm({ ...pkgForm, production_id: e.target.value })}>
+              {productions.map((p) => (
+                <option key={p.production_id} value={p.production_id}>
+                  {shortId(p.production_id)} ({p.status})
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="FG Store Location" required>
+            <select className={selectClass} required value={pkgForm.location_id} onChange={(e) => setPkgForm({ ...pkgForm, location_id: e.target.value })}>
+              {locations.map((l) => (
+                <option key={l.location_id} value={l.location_id}>
+                  {l.location_name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <Field label="Quantity to Pack" required hint={(() => {
+              const p = productions.find((x) => x.production_id === pkgForm.production_id);
+              const maxQ = p ? Number(p.sent_to_qc_qty ?? p.produced_qty ?? 0) : 0;
+              return maxQ > 0 ? `Max available: ${maxQ}` : undefined;
+            })()}>
+              <input
+                type="number"
+                step="0.001"
+                min="0.001"
+                max={(() => {
+                  const p = productions.find((x) => x.production_id === pkgForm.production_id);
+                  const maxQ = p ? Number(p.sent_to_qc_qty ?? p.produced_qty ?? 0) : 0;
+                  return maxQ > 0 ? maxQ : undefined;
+                })()}
+                required
+                className={`${inputClass} font-bold text-[#174236]`}
+                value={pkgForm.packed_qty}
+                onChange={(e) => setPkgForm({ ...pkgForm, packed_qty: e.target.value })}
+              />
+            </Field>
+            <Field label="Packaging Type">
+              <select className={selectClass} value={pkgForm.packaging_type} onChange={(e) => setPkgForm({ ...pkgForm, packaging_type: e.target.value })}>
+                <option value="CARTON">CARTON</option>
+                <option value="BOX">BOX</option>
+                <option value="PACK">PACK</option>
+                <option value="BUNDLE">BUNDLE</option>
+              </select>
+            </Field>
+          </div>
+          <div className="rounded-lg bg-[#F4F9F6] border border-[#CFE2DA] px-3.5 py-2.5 text-[12.5px] text-[#174236]">
+            Approving will post <strong>{pkgForm.packed_qty || 0}</strong> units directly into <strong>Inventory &rarr; Finished Goods</strong>.
+          </div>
+          <div className="flex justify-end gap-2.5 pt-2 border-t border-[#E6ECE9]">
+            <Button variant="secondary" type="button" onClick={() => setPkgOpen(false)}>Cancel</Button>
+            <Button variant="accent" type="submit">Approve &amp; Update FG Stock</Button>
+          </div>
         </form>
       </Modal>
       <Modal open={Boolean(viewWo)} onClose={() => setViewWo(null)} title={viewWo?._isSalesOrder ? `Sales Order — ${soLabel(viewWo.sales_order_id)}` : `Work Order — ${viewWo ? shortId(viewWo.work_order_id, viewWo.work_order_number) : ''}`} width="max-w-xl">
