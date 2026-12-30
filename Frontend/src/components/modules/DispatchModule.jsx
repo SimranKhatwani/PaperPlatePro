@@ -8,6 +8,7 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import { Button, Field, inputClass, Modal, PageHeader, sanitizePhone, SectionTabs, selectClass, StatusText } from '../ui/Primitives.jsx';
 import { extractItems, LiveTable } from '../ui/LiveTable.jsx';
 import { formatDate } from '../../utils/calculations.js';
+import { shortId } from '../../utils/formatId.js';
 
 export function DispatchModule() {
   const { activeBranchId, can, toast } = useAuth();
@@ -102,23 +103,28 @@ export function DispatchModule() {
     }
   };
 
+  const dispatchLabel = (id) => {
+    const d = dispatches.find((x) => x.dispatch_id === id);
+    return shortId(id, d?.dispatch_number);
+  };
+
   const columnsMap = {
     dispatches: [
-      { key: 'dispatch_number', label: 'Dispatch #' },
+      { key: 'dispatch_number', label: 'Dispatch #', render: (r) => <span className="font-mono text-[12.5px] font-semibold text-[#174236]" title={r.dispatch_id}>{shortId(r.dispatch_id, r.dispatch_number)}</span> },
       { key: 'dispatch_date', label: 'Date', render: (r) => formatDate(r.dispatch_date) },
       { key: 'vehicle_number', label: 'Vehicle' },
       { key: 'driver_name', label: 'Driver' },
       { key: 'driver_phone', label: 'Phone' },
       { key: 'invoices', label: 'Invoices', render: (r) => (r.invoice_references_embedded || []).length },
-      { key: 'status', label: 'Status', render: (r) => <StatusText value={r.status} /> },
+      { key: 'status', label: 'Status', render: (r) => <StatusText status={r.status} /> },
     ],
     deliveries: [
-      { key: 'delivery_number', label: 'Delivery #' },
+      { key: 'delivery_number', label: 'Delivery #', render: (r) => <span className="font-mono text-[12.5px] font-semibold text-[#174236]" title={r.delivery_id}>{shortId(r.delivery_id, r.delivery_number)}</span> },
       { key: 'delivery_date', label: 'Date', render: (r) => formatDate(r.delivery_date) },
-      { key: 'dispatch_id', label: 'Dispatch ID' },
+      { key: 'dispatch_id', label: 'Dispatch #', render: (r) => <span className="font-mono text-[12.5px] font-semibold text-[#174236]" title={r.dispatch_id}>{dispatchLabel(r.dispatch_id)}</span> },
       { key: 'receiver_name', label: 'Receiver' },
       { key: 'delivery_address', label: 'Address' },
-      { key: 'delivery_status', label: 'Status', render: (r) => <StatusText value={r.delivery_status} /> },
+      { key: 'delivery_status', label: 'Status', render: (r) => <StatusText status={r.delivery_status} /> },
       { key: 'actions', label: 'Actions', render: (r) => r.delivery_status !== 'DELIVERED' && can('delivery:update') ? <Button size="sm" variant="primary" onClick={() => markDelivered(r.delivery_id)}>Mark Delivered</Button> : null },
     ],
   };

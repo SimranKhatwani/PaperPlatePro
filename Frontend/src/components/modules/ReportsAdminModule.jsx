@@ -8,6 +8,7 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import { Button, Field, inputClass, PageHeader, sanitizePhone, SectionTabs, selectClass } from '../ui/Primitives.jsx';
 import { extractItems, LiveTable } from '../ui/LiveTable.jsx';
 import { formatDate } from '../../utils/calculations.js';
+import { shortId } from '../../utils/formatId.js';
 
 export function ReportsAdminModule() {
   const { activeBranchId, can, toast } = useAuth();
@@ -66,8 +67,8 @@ export function ReportsAdminModule() {
     { key: 'created_at', label: 'Timestamp', render: (r) => formatDate(r.created_at) },
     { key: 'module', label: 'Module' },
     { key: 'action', label: 'Action' },
-    { key: 'record_id', label: 'Record ID' },
-    { key: 'user_id', label: 'User ID' },
+    { key: 'record_id', label: 'Record', render: (r) => <span className="font-mono text-[12.5px] font-semibold text-[#174236]" title={r.record_id}>{shortId(r.record_id)}</span> },
+    { key: 'user_id', label: 'User', render: (r) => <span className="font-mono text-[12.5px] text-slate-700" title={r.user_id}>{shortId(r.user_id)}</span> },
   ];
 
   return (

@@ -9,6 +9,7 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import { Button, Field, inputClass, Modal, PageHeader, SectionTabs, selectClass, StatusText } from '../ui/Primitives.jsx';
 import { extractItems, LiveTable } from '../ui/LiveTable.jsx';
 import { formatDate, formatINR } from '../../utils/calculations.js';
+import { shortId } from '../../utils/formatId.js';
 
 export function SalesModule() {
   const { activeBranchId, can, toast, askConfirm } = useAuth();
@@ -167,24 +168,29 @@ export function SalesModule() {
     }
   };
 
+  const customerLabel = (id) => {
+    const c = customers.find((x) => x.customer_id === id);
+    return c ? `${shortId(c.customer_id, c.customer_code)} — ${c.customer_name}` : shortId(id);
+  };
+
   const columnsMap = {
     orders: [
-      { key: 'order_number', label: 'Order #' },
+      { key: 'order_number', label: 'Order #', render: (r) => <span className="font-mono text-[12.5px] font-semibold text-[#174236]" title={r.sales_order_id}>{shortId(r.sales_order_id, r.order_number)}</span> },
       { key: 'order_date', label: 'Date', render: (r) => formatDate(r.order_date) },
-      { key: 'customer_id', label: 'Customer ID' },
+      { key: 'customer_id', label: 'Customer', render: (r) => customerLabel(r.customer_id) },
       { key: 'total_amount', label: 'Amount', render: (r) => formatINR(r.total_amount) },
-      { key: 'status', label: 'Status', render: (r) => <StatusText value={r.status} /> },
+      { key: 'status', label: 'Status', render: (r) => <StatusText status={r.status} /> },
       { key: 'actions', label: 'Actions', render: (r) => r.status === 'DRAFT' && can('sales_orders:approve') ? <Button size="sm" variant="primary" onClick={() => confirmOrder(r.sales_order_id)}>Confirm</Button> : null },
     ],
     invoices: [
-      { key: 'invoice_number', label: 'Invoice #' },
+      { key: 'invoice_number', label: 'Invoice #', render: (r) => <span className="font-mono text-[12.5px] font-semibold text-[#174236]" title={r.invoice_id}>{shortId(r.invoice_id, r.invoice_number)}</span> },
       { key: 'invoice_date', label: 'Date', render: (r) => formatDate(r.invoice_date) },
       { key: 'taxable_amount', label: 'Taxable', render: (r) => formatINR(r.taxable_amount) },
       { key: 'CGST', label: 'CGST', render: (r) => formatINR(r.CGST) },
       { key: 'SGST', label: 'SGST', render: (r) => formatINR(r.SGST) },
       { key: 'IGST', label: 'IGST', render: (r) => formatINR(r.IGST) },
       { key: 'grand_total', label: 'Total', render: (r) => formatINR(r.grand_total) },
-      { key: 'status', label: 'Status', render: (r) => <StatusText value={r.status} /> },
+      { key: 'status', label: 'Status', render: (r) => <StatusText status={r.status} /> },
       {
         key: 'actions',
         label: 'Actions',
@@ -198,12 +204,12 @@ export function SalesModule() {
     ],
     payments: [
       { key: 'payment_date', label: 'Date', render: (r) => formatDate(r.payment_date) },
-      { key: 'payment_id', label: 'Payment ID' },
-      { key: 'customer_id', label: 'Customer ID' },
+      { key: 'payment_id', label: 'Payment Code', render: (r) => <span className="font-mono text-[12.5px] font-semibold text-[#174236]" title={r.payment_id}>{shortId(r.payment_id)}</span> },
+      { key: 'customer_id', label: 'Customer', render: (r) => customerLabel(r.customer_id) },
       { key: 'payment_mode', label: 'Mode' },
       { key: 'amount', label: 'Amount', render: (r) => formatINR(r.amount) },
       { key: 'allocated_amount', label: 'Allocated', render: (r) => formatINR(r.allocated_amount) },
-      { key: 'status', label: 'Status', render: (r) => <StatusText value={r.status} /> },
+      { key: 'status', label: 'Status', render: (r) => <StatusText status={r.status} /> },
     ],
     outstanding: [
       { key: 'customer_name', label: 'Customer' },

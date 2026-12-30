@@ -8,6 +8,7 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import { Button, Field, inputClass, Modal, PageHeader, selectClass, StatusText } from '../ui/Primitives.jsx';
 import { extractItems, LiveTable } from '../ui/LiveTable.jsx';
 import { formatDate, formatINR } from '../../utils/calculations.js';
+import { shortId } from '../../utils/formatId.js';
 
 export function FinancialAdjustmentsModule() {
   const { activeBranchId, can, toast, askConfirm } = useAuth();
@@ -93,15 +94,27 @@ export function FinancialAdjustmentsModule() {
     }
   };
 
+  const partyLabel = (r) => {
+    if (r.customer_id) {
+      const c = customers.find((x) => x.customer_id === r.customer_id);
+      return c ? `${shortId(c.customer_id, c.customer_code)} — ${c.customer_name}` : shortId(r.customer_id);
+    }
+    if (r.supplier_id) {
+      const s = suppliers.find((x) => x.supplier_id === r.supplier_id);
+      return s ? `${shortId(s.supplier_id, s.supplier_code)} — ${s.supplier_name}` : shortId(r.supplier_id);
+    }
+    return '—';
+  };
+
   const columns = [
-    { key: 'adjustment_number', label: 'Adjustment #' },
+    { key: 'adjustment_number', label: 'Adjustment #', render: (r) => <span className="font-mono text-[12.5px] font-semibold text-[#174236]" title={r.adjustment_id}>{shortId(r.adjustment_id, r.adjustment_number)}</span> },
     { key: 'adjustment_date', label: 'Date', render: (r) => formatDate(r.adjustment_date) },
     { key: 'adjustment_type', label: 'Type' },
-    { key: 'party', label: 'Party ID', render: (r) => r.customer_id || r.supplier_id || '—' },
-    { key: 'reference_id', label: 'Reference' },
+    { key: 'party', label: 'Party', render: (r) => partyLabel(r) },
+    { key: 'reference_id', label: 'Reference', render: (r) => <span className="font-mono text-[12.5px] text-slate-700" title={r.reference_id}>{shortId(r.reference_id)}</span> },
     { key: 'amount', label: 'Amount', render: (r) => formatINR(r.amount) },
     { key: 'reason', label: 'Reason' },
-    { key: 'status', label: 'Status', render: (r) => <StatusText value={r.status} /> },
+    { key: 'status', label: 'Status', render: (r) => <StatusText status={r.status} /> },
     {
       key: 'actions',
       label: 'Actions',

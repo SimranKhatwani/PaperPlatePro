@@ -7,6 +7,7 @@ import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { Button, Field, inputClass, Modal, PageHeader, SectionTabs, selectClass, StatusText } from '../ui/Primitives.jsx';
 import { extractItems, LiveTable } from '../ui/LiveTable.jsx';
+import { shortId } from '../../utils/formatId.js';
 
 export function QualityControlModule() {
   const { activeBranchId, can, toast, askConfirm } = useAuth();
@@ -82,14 +83,25 @@ export function QualityControlModule() {
     }
   };
 
+  const qcRefLabel = (r) => {
+    if (r.grn_id) {
+      const g = grns.find((x) => x.grn_id === r.grn_id);
+      return shortId(r.grn_id, g?.grn_number);
+    }
+    if (r.production_id) {
+      return shortId(r.production_id);
+    }
+    return '—';
+  };
+
   const columns = [
-    { key: 'qc_id', label: 'QC ID' },
+    { key: 'qc_id', label: 'QC Code', render: (r) => <span className="font-mono text-[12.5px] font-semibold text-[#174236]" title={r.qc_id}>{shortId(r.qc_id)}</span> },
     { key: 'qc_type', label: 'Type' },
-    { key: 'ref', label: 'Reference', render: (r) => r.grn_id || r.production_id || '—' },
+    { key: 'ref', label: 'Reference', render: (r) => <span className="font-mono text-[12.5px] text-slate-700" title={r.grn_id || r.production_id || ''}>{qcRefLabel(r)}</span> },
     { key: 'inspected_qty', label: 'Inspected' },
     { key: 'passed_qty', label: 'Passed' },
     { key: 'rejected_qty', label: 'Rejected' },
-    { key: 'status', label: 'Status', render: (r) => <StatusText value={r.status} /> },
+    { key: 'status', label: 'Status', render: (r) => <StatusText status={r.status} /> },
     {
       key: 'actions',
       label: 'Actions',

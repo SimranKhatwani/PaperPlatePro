@@ -8,6 +8,7 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import { Button, Field, inputClass, Modal, PageHeader, SectionTabs, selectClass, StatusText } from '../ui/Primitives.jsx';
 import { extractItems, LiveTable } from '../ui/LiveTable.jsx';
 import { formatDate, formatINR } from '../../utils/calculations.js';
+import { shortId } from '../../utils/formatId.js';
 
 export function ReturnsModule() {
   const { activeBranchId, can, toast, askConfirm } = useAuth();
@@ -75,13 +76,13 @@ export function ReturnsModule() {
   };
 
   const columns = [
-    { key: 'return_number', label: 'Return #' },
+    { key: 'return_number', label: 'Return #', render: (r) => <span className="font-mono text-[12.5px] font-semibold text-[#174236]" title={r.return_id}>{shortId(r.return_id, r.return_number)}</span> },
     { key: 'return_date', label: 'Date', render: (r) => formatDate(r.return_date) },
     { key: 'return_type', label: 'Type' },
-    { key: 'source_id', label: 'Source Doc' },
+    { key: 'source_id', label: 'Source Doc', render: (r) => <span className="font-mono text-[12.5px] text-slate-700" title={r.source_id}>{shortId(r.source_id)}</span> },
     { key: 'total_amount', label: 'Amount', render: (r) => formatINR(r.total_amount) },
     { key: 'reason', label: 'Reason' },
-    { key: 'status', label: 'Status', render: (r) => <StatusText value={r.status} /> },
+    { key: 'status', label: 'Status', render: (r) => <StatusText status={r.status} /> },
     { key: 'actions', label: 'Actions', render: (r) => r.status === 'DRAFT' && can('returns:approve') ? <Button size="sm" variant="primary" onClick={() => approveReturn(r.return_id)}>Approve</Button> : null },
   ];
 

@@ -9,9 +9,10 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import { Button, Field, inputClass, Modal, PageHeader, SectionTabs, selectClass, StatusText } from '../ui/Primitives.jsx';
 import { extractItems, LiveTable } from '../ui/LiveTable.jsx';
 import { formatDate } from '../../utils/calculations.js';
+import { shortId } from '../../utils/formatId.js';
 
 export function InventoryModule() {
-  const { activeBranchId, can, toast } = useAuth();
+  const { activeBranchId, branches = [], can, toast } = useAuth();
   const [tab, setTab] = useState('rawMaterials');
   const [rows, setRows] = useState([]);
   const [locations, setLocations] = useState([]);
@@ -113,47 +114,69 @@ export function InventoryModule() {
     }
   };
 
+  const materialCode = (id) => {
+    const m = rawMaterials.find((x) => x.material_id === id);
+    return shortId(id, m?.item_code);
+  };
+  const productCode = (id) => {
+    const p = finishedGoods.find((x) => x.product_id === id);
+    return shortId(id, p?.item_code);
+  };
+  const locationLabel = (id) => {
+    const l = locations.find((x) => x.location_id === id);
+    return l ? (l.location_code || l.location_name) : shortId(id);
+  };
+  const branchLabel = (id) => {
+    const b = branches.find((x) => x.branch_id === id);
+    return b ? (b.branch_code || b.branch_name) : shortId(id);
+  };
+  const codeBadge = (full, display) => (
+    <span className="font-mono text-[12.5px] font-semibold text-[#174236] whitespace-nowrap" title={full || ''}>
+      {display}
+    </span>
+  );
+
   const columnsMap = {
     rawMaterials: [
-      { key: 'material_id', label: 'ID' },
+      { key: 'item_code', label: 'Code', render: (r) => codeBadge(r.material_id, shortId(r.material_id, r.item_code)) },
       { key: 'material_name', label: 'Raw Material' },
       { key: 'unit', label: 'Unit' },
       { key: 'reorder_level', label: 'Reorder Level' },
       { key: 'current_stock', label: 'Current Stock' },
-      { key: 'is_low_stock', label: 'Alert', render: (r) => <StatusText value={r.is_low_stock ? 'LOW' : 'OK'} /> },
+      { key: 'is_low_stock', label: 'Alert', render: (r) => <StatusText status={r.is_low_stock ? 'LOW' : 'OK'} /> },
     ],
     finishedGoods: [
-      { key: 'product_id', label: 'ID' },
+      { key: 'item_code', label: 'Code', render: (r) => codeBadge(r.product_id, shortId(r.product_id, r.item_code)) },
       { key: 'product_name', label: 'Finished Good' },
       { key: 'size', label: 'Size' },
       { key: 'unit', label: 'Unit' },
       { key: 'current_stock', label: 'Current Stock' },
     ],
     rolls: [
-      { key: 'roll_number', label: 'Roll #' },
-      { key: 'material_id', label: 'Material ID' },
+      { key: 'roll_number', label: 'Roll #', render: (r) => codeBadge(r.roll_id, shortId(r.roll_id, r.roll_number)) },
+      { key: 'material_id', label: 'Material', render: (r) => codeBadge(r.material_id, materialCode(r.material_id)) },
       { key: 'received_weight', label: 'Received' },
       { key: 'consumed_weight', label: 'Consumed' },
       { key: 'remaining_weight', label: 'Remaining' },
-      { key: 'loc', label: 'Current Location', render: (r) => r.current_location?.location_name || r.current_location?.location_id || '—' },
-      { key: 'status', label: 'Status', render: (r) => <StatusText value={r.status} /> },
+      { key: 'loc', label: 'Current Location', render: (r) => r.current_location?.location_name || r.current_location?.location_code || locationLabel(r.current_location?.location_id) || '—' },
+      { key: 'status', label: 'Status', render: (r) => <StatusText status={r.status} /> },
     ],
     ledger: [
       { key: 'transaction_date', label: 'Date', render: (r) => formatDate(r.transaction_date) },
       { key: 'transaction_type', label: 'Type' },
       { key: 'item_type', label: 'Item Type' },
-      { key: 'item_id', label: 'Item ID' },
-      { key: 'location_id', label: 'Location' },
+      { key: 'item_id', label: 'Item Code', render: (r) => codeBadge(r.item_id, r.item_type === 'FINISHED_GOOD' ? productCode(r.item_id) : materialCode(r.item_id)) },
+      { key: 'location_id', label: 'Location', render: (r) => locationLabel(r.location_id) },
       { key: 'quantity_in', label: 'In' },
       { key: 'quantity_out', label: 'Out' },
       { key: 'balance_qty', label: 'Balance' },
     ],
     locations: [
-      { key: 'location_code', label: 'Code' },
+      { key: 'location_code', label: 'Code', render: (r) => codeBadge(r.location_id, shortId(r.location_id, r.location_code)) },
       { key: 'location_name', label: 'Location Name' },
       { key: 'location_type', label: 'Type' },
-      { key: 'branch_id', label: 'Branch ID' },
-      { key: 'is_active', label: 'Status', render: (r) => <StatusText value={r.is_active ? 'ACTIVE' : 'INACTIVE'} /> },
+      { key: 'branch_id', label: 'Branch', render: (r) => codeBadge(r.branch_id, branchLabel(r.branch_id)) },
+      { key: 'is_active', label: 'Status', render: (r) => <StatusText status={r.is_active ? 'ACTIVE' : 'INACTIVE'} /> },
     ],
   };
 

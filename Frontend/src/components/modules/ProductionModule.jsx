@@ -8,6 +8,7 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import { Button, Field, inputClass, Modal, PageHeader, SectionTabs, selectClass, StatusText } from '../ui/Primitives.jsx';
 import { extractItems, LiveTable } from '../ui/LiveTable.jsx';
 import { formatDate } from '../../utils/calculations.js';
+import { shortId } from '../../utils/formatId.js';
 
 export function ProductionModule() {
   const { activeBranchId, can, toast } = useAuth();
@@ -133,22 +134,27 @@ export function ProductionModule() {
     }
   };
 
+  const locLabel = (id) => {
+    const l = locations.find((x) => x.location_id === id);
+    return l ? (l.location_code || l.location_name) : shortId(id);
+  };
+
   const woColumns = [
-    { key: 'work_order_number', label: 'WO #' },
-    { key: 'sales_order_id', label: 'Sales Order', render: (r) => r.sales_order_id || 'Internal' },
+    { key: 'work_order_number', label: 'WO #', render: (r) => <span className="font-mono text-[12.5px] font-semibold text-[#174236]" title={r.work_order_id}>{shortId(r.work_order_id, r.work_order_number)}</span> },
+    { key: 'sales_order_id', label: 'Sales Order', render: (r) => r.sales_order_id ? <span className="font-mono text-[12.5px] text-slate-700" title={r.sales_order_id}>{shortId(r.sales_order_id)}</span> : 'Internal' },
     { key: 'planned_qty', label: 'Planned Qty' },
     { key: 'bom', label: 'BOM Snapshot', render: (r) => `${(r.BOM_snapshot_embedded || []).length} items` },
-    { key: 'status', label: 'Status', render: (r) => <StatusText value={r.status} /> },
+    { key: 'status', label: 'Status', render: (r) => <StatusText status={r.status} /> },
   ];
 
   const pkgColumns = [
-    { key: 'packaging_id', label: 'Packaging ID' },
+    { key: 'packaging_id', label: 'Packaging Code', render: (r) => <span className="font-mono text-[12.5px] font-semibold text-[#174236]" title={r.packaging_id}>{shortId(r.packaging_id)}</span> },
     { key: 'packaging_date', label: 'Date', render: (r) => formatDate(r.packaging_date) },
-    { key: 'production_id', label: 'Production ID' },
-    { key: 'location_id', label: 'FG Location' },
+    { key: 'production_id', label: 'Production Code', render: (r) => <span className="font-mono text-[12.5px] text-slate-700" title={r.production_id}>{shortId(r.production_id)}</span> },
+    { key: 'location_id', label: 'FG Location', render: (r) => locLabel(r.location_id) },
     { key: 'packed_qty', label: 'Packed Qty' },
     { key: 'packaging_type', label: 'Type' },
-    { key: 'status', label: 'Status', render: (r) => <StatusText value={r.status} /> },
+    { key: 'status', label: 'Status', render: (r) => <StatusText status={r.status} /> },
   ];
 
   return (
