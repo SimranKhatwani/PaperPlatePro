@@ -6,10 +6,17 @@
  *  - Preserves existing API metadata fields (`storage_key: "gridfs:<objectId>"`)
  */
 import crypto from 'crypto';
+import fs from 'fs';
 import path from 'path';
 import { Readable } from 'stream';
+import { fileURLToPath } from 'url';
 import mongoose from 'mongoose';
 import { ApiError } from './ApiError.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const LEGACY_UPLOAD_ROOT = path.resolve(__dirname, '../../uploads/grn-invoices');
+const safeSegment = (val) => String(val || '').replace(/[^a-zA-Z0-9_-]/g, '_');
 
 export const MAX_INVOICE_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
 export const GRIDFS_BUCKET_NAME = 'supplier_invoices';
@@ -128,11 +135,17 @@ export const saveSupplierInvoiceFile = async ({ tenantId, originalName, mimeType
   };
 };
 
-/** Opens a readable MongoDB GridFS download stream after verifying tenant ownership. */
+/** Opens a readable MongoDB GridFS download stream (with read-only fallback for legacy pre-GridFS uploads). */
 export const openTenantAttachmentStream = async (tenantId, storageKey) => {
   const rawKey = String(storageKey || '').trim();
   if (!rawKey.startsWith('gridfs:')) {
-    throw new ApiError(404, 'Attachment is not stored in GridFS.');
+    const tenantDir = path.resolve(LEGACY_UPLOAD_ROOT, safeSegment(tenantId));
+    const filename = path.basename(rawKey);
+    const fullPath = path.resolve(tenantDir, filename);
+    if (filename && fullPath.startsWith(tenantDir) && fs.existsSync(fullPath)) {
+      return fs.createReadStream(fullPath);
+    }
+    throw new ApiError(404, 'Attachment file not found.');
   }
   const idStr = rawKey.slice('gridfs:'.length).trim();
   if (!mongoose.Types.ObjectId.isValid(idStr)) {

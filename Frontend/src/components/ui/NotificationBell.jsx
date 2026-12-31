@@ -520,13 +520,13 @@ export function NotificationBell({ onNavigate }) {
           detail: qty ? `${qty} packed and moved to Finished Goods stock.` : 'New packed stock added to Finished Goods.',
           targetPage: 'inventory',
         };
-      } else if (method === 'POST' && p.includes('/stock-adjustments')) {
-        const qty = d.quantity ?? d.adjusted_qty ?? d.delta ?? '';
+      } else if (method === 'POST' && (p.includes('/inventory/adjust') || p.includes('/inventory/transfer') || p.includes('/stock-adjustments'))) {
+        const qty = d.quantity ?? d.quantity_in ?? d.quantity_out ?? d.adjusted_qty ?? d.delta ?? '';
         const itemType = String(d.item_type || '').toUpperCase() === 'FINISHED_GOOD' ? 'Finished Good' : 'Stock';
         event = {
           id: `evt-adj-${Date.now()}`,
-          title: `${itemType} updated`,
-          detail: qty !== '' ? `Adjustment posted (Qty: ${qty}).` : 'Stock balance updated in Stock Ledger.',
+          title: p.includes('/inventory/transfer') ? 'Stock transferred' : `${itemType} updated`,
+          detail: qty !== '' ? `Stock ledger updated (Qty: ${qty}).` : 'Stock balance updated in Stock Ledger.',
           targetPage: 'inventory',
         };
       } else if (method === 'POST' && p.startsWith('/grns') && !p.includes('/attachment')) {

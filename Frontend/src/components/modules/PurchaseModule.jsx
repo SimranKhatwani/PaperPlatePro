@@ -1242,11 +1242,11 @@ export function PurchaseModule() {
       <Modal open={Boolean(viewGrn)} onClose={closeViewGrn} title={`GRN Details — ${viewGrn?.grn_number || ''}`} width="max-w-2xl">
         {viewGrn && (
           <div className="space-y-4">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-[#F7FAF9] border border-[#DCE5E1] rounded-xl p-4 text-[13px]">
-              <div><p className="text-[11px] font-bold uppercase text-slate-400">PO Reference</p><p className="font-mono font-bold text-[#174236] mt-0.5">{poNumberById(viewGrn.po_id)}</p></div>
-              <div><p className="text-[11px] font-bold uppercase text-slate-400">Status</p><div className="mt-1"><StatusText status={viewGrn.status} /></div></div>
-              <div><p className="text-[11px] font-bold uppercase text-slate-400">Supplier Bill #</p><p className="font-semibold text-slate-700 mt-0.5">{viewGrn.supplier_bill_number || '—'}</p></div>
-              <div><p className="text-[11px] font-bold uppercase text-slate-400">Bill Amount</p><p className="font-extrabold text-[#0F1E36] mt-0.5 tabular-nums">{formatINR(viewGrn.bill_amount)}</p></div>
+            <div className="grid grid-cols-2 gap-4 bg-[#F7FAF9] border border-[#DCE5E1] rounded-xl p-4 text-[13px]">
+              <div className="min-w-0"><p className="text-[11px] font-bold uppercase text-slate-400">PO Reference</p><p className="font-mono font-bold text-[#174236] mt-0.5 truncate">{poNumberById(viewGrn.po_id)}</p></div>
+              <div className="min-w-0"><p className="text-[11px] font-bold uppercase text-slate-400">Status</p><div className="mt-1"><StatusText status={viewGrn.status} /></div></div>
+              <div className="min-w-0"><p className="text-[11px] font-bold uppercase text-slate-400">Supplier Bill #</p><p className="font-semibold text-slate-700 mt-0.5 truncate">{viewGrn.supplier_bill_number || '—'}</p></div>
+              <div className="min-w-0"><p className="text-[11px] font-bold uppercase text-slate-400">Bill Amount</p><p className="font-extrabold text-[#0F1E36] mt-0.5 tabular-nums">{formatINR(viewGrn.bill_amount)}</p></div>
             </div>
             <div className="rounded-xl border border-[#DCE5E1] overflow-hidden">
               <table className="w-full text-left border-collapse text-[13px]">
@@ -1350,7 +1350,6 @@ export function PurchaseModule() {
                   </div>
 
                   {grnAttPreview.loading && <p className="text-[12px] text-slate-500">Loading attachment preview...</p>}
-                  {grnAttPreview.error && <p className="text-[12px] font-semibold text-red-600">{grnAttPreview.error}</p>}
                   {!grnAttPreview.loading && grnAttPreview.url && (
                     grnAttPreview.mimeType === 'application/pdf' ? (
                       <iframe
