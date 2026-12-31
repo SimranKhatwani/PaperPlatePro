@@ -22,6 +22,7 @@ import {
   CreditCard,
   TrendingUp,
 } from 'lucide-react';
+import { PendingShortagesCard } from '../ui/PendingShortagesCard.jsx';
 import {
   ResponsiveContainer,
   AreaChart,
@@ -702,6 +703,8 @@ export function DashboardModule({ onNavigate }) {
           </div>
         </div>
       </section>
+
+      <PendingShortagesCard onNavigate={onNavigate} />
     </div>
   );
 }

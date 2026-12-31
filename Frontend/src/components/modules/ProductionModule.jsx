@@ -1689,10 +1689,27 @@ export function ProductionModule() {
                     min="0.001"
                     max={wipStats.remaining}
                     required
-                    className={`${inputClass} font-bold text-[#174236]`}
+                    className={`${inputClass} font-bold ${wipBomPreview.some((m) => m.shortage > 0) ? 'text-red-700 border-red-400' : 'text-[#174236]'}`}
                     value={wipForm.production_qty}
                     onChange={(e) => setWipForm({ ...wipForm, production_qty: e.target.value })}
                   />
+                  {wipBomPreview.length > 0 && (
+                    wipBomPreview.some((m) => m.shortage > 0) ? (
+                      <div className="mt-1.5 space-y-0.5">
+                        {wipBomPreview
+                          .filter((m) => m.shortage > 0)
+                          .map((m) => (
+                            <p key={m.material_id} className="text-[11.5px] font-bold text-red-600">
+                              ● {m.shortage} {m.unit} less raw material ({m.material_name}). Required: {m.required_qty} {m.unit} | Available: {m.available_qty} {m.unit}.
+                            </p>
+                          ))}
+                      </div>
+                    ) : (
+                      <p className="text-[11.5px] font-semibold text-[#174236] mt-1">
+                        ✓ Sufficient QC-passed raw material stock available.
+                      </p>
+                    )
+                  )}
                 </Field>
                 <Field label="Priority">
                   <select className={selectClass} value={wipForm.priority} onChange={(e) => setWipForm({ ...wipForm, priority: e.target.value })}>

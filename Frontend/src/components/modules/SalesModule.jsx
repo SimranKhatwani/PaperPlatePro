@@ -376,10 +376,34 @@ export function SalesModule() {
           const first = items[0];
           const totalQty = items.reduce((s, i) => s + Number(i.ordered_qty || 0), 0);
           const unit = items.length === 1 ? (first.unit || '') : 'units';
+          const showCheck = ['DRAFT', 'CONFIRMED', 'IN_PRODUCTION'].includes(r.status);
+          let shortageMsg = null;
+          if (showCheck) {
+            const fg = products.find((p) => p.product_id === first.product_id);
+            if (fg) {
+              const masterUnit = String(fg.selling_unit || fg.unit || 'PCS').toUpperCase();
+              const lineUnit = String(first.unit || masterUnit).toUpperCase();
+              const ppp = Number(first.pieces_per_pack || fg.pieces_per_pack || 1) || 1;
+              const availBase = Math.max(0, Number(fg.current_stock || 0));
+              const availInLine =
+                masterUnit === 'PCS' && lineUnit !== 'PCS'
+                  ? Math.floor(availBase / ppp)
+                  : masterUnit !== 'PCS' && lineUnit === 'PCS'
+                    ? availBase * ppp
+                    : availBase;
+              const shortage = Math.max(0, Number((Number(first.ordered_qty || 0) - availInLine).toFixed(3)));
+              shortageMsg = shortage > 0
+                ? <div className="text-[10.5px] font-bold text-red-600 whitespace-nowrap mt-0.5">● {shortage} {lineUnit} less in stock</div>
+                : <div className="text-[10.5px] font-semibold text-[#174236] whitespace-nowrap mt-0.5">✓ Sufficient stock</div>;
+            }
+          }
           return (
-            <span className="font-semibold tabular-nums whitespace-nowrap text-[#0F1E36]">
-              {totalQty} <span className="text-[11px] font-bold text-[#174236]">{unit}</span>
-            </span>
+            <div className="leading-tight">
+              <span className="font-semibold tabular-nums whitespace-nowrap text-[#0F1E36]">
+                {totalQty} <span className="text-[11px] font-bold text-[#174236]">{unit}</span>
+              </span>
+              {shortageMsg}
+            </div>
           );
         },
       },
@@ -885,6 +909,35 @@ export function SalesModule() {
                   {(viewSo.items_embedded || []).map((i) => `${i.ordered_qty} ${i.unit || ''}`).join(', ') || '—'}
                 </p>
               </div>
+              {['DRAFT', 'CONFIRMED', 'IN_PRODUCTION'].includes(viewSo.status) && (() => {
+                const line = (viewSo.items_embedded || [])[0];
+                if (!line) return null;
+                const fg = products.find((p) => p.product_id === line.product_id);
+                if (!fg) return null;
+                const masterUnit = String(fg.selling_unit || fg.unit || 'PCS').toUpperCase();
+                const lineUnit = String(line.unit || masterUnit).toUpperCase();
+                const ppp = Number(line.pieces_per_pack || fg.pieces_per_pack || 1) || 1;
+                const availBase = Math.max(0, Number(fg.current_stock || 0));
+                const availInLine =
+                  masterUnit === 'PCS' && lineUnit !== 'PCS'
+                    ? Math.floor(availBase / ppp)
+                    : masterUnit !== 'PCS' && lineUnit === 'PCS'
+                      ? availBase * ppp
+                      : availBase;
+                const ordered = Number(line.ordered_qty || 0);
+                const shortage = Math.max(0, Number((ordered - availInLine).toFixed(3)));
+                return (
+                  <div className={`col-span-2 rounded-lg px-3 py-2 text-[12px] font-semibold border ${
+                    shortage > 0
+                      ? 'bg-red-50 border-red-200 text-red-700'
+                      : 'bg-[#EEF6F3] border-[#C0E1D2] text-[#174236]'
+                  }`}>
+                    {shortage > 0
+                      ? `● ${shortage} ${lineUnit} less in stock. ${availInLine} ${lineUnit} available. ${shortage} ${lineUnit} required for production.`
+                      : `✓ Sufficient stock available (${availInLine} ${lineUnit} in stock).`}
+                  </div>
+                );
+              })()}
             </div>
             <div className="flex justify-end gap-2">
               {viewSo.status === 'FINISHED' && (() => {
