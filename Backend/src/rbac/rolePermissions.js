@@ -213,16 +213,30 @@ export const getEffectivePermissions = (roleAssignments = [], branchId = null) =
       continue;
     }
 
-    const basePermissions = ROLE_PERMISSIONS[assignment.role_name] || [];
-    for (const perm of basePermissions) {
-      permissionSet.add(perm);
+    // TENANT_ADMIN always has full permissions.
+    if (assignment.role_name === ROLES.TENANT_ADMIN) {
+      for (const perm of ALL_PERMISSIONS) {
+        permissionSet.add(perm);
+      }
+      continue;
     }
 
-    if (Array.isArray(assignment.assigned_permissions)) {
+    // When custom permissions have been explicitly assigned on this role,
+    // treat them as authoritative instead of unioning back unchecked role defaults.
+    const hasCustomPermissions =
+      Array.isArray(assignment.assigned_permissions) &&
+      assignment.assigned_permissions.length > 0;
+
+    if (hasCustomPermissions) {
       for (const perm of assignment.assigned_permissions) {
         if (VALID_PERMISSION_SET.has(perm)) {
           permissionSet.add(perm);
         }
+      }
+    } else {
+      const basePermissions = ROLE_PERMISSIONS[assignment.role_name] || [];
+      for (const perm of basePermissions) {
+        permissionSet.add(perm);
       }
     }
   }
