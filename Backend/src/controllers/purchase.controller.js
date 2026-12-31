@@ -34,3 +34,36 @@ export const listGrns = asyncHandler(async (req, res) =>
 export const getGrnById = asyncHandler(async (req, res) =>
   ApiResponse.ok(res, 'GRN fetched.', await purchase.getGrnByIdService(req.tenantId, req.params.id, req.auth))
 );
+
+export const uploadGrnAttachment = asyncHandler(async (req, res) =>
+  ApiResponse.ok(
+    res,
+    'Supplier invoice attachment saved.',
+    await purchase.uploadGrnAttachmentService(req.tenantId, req.params.id, req.body, req.auth.user_id, req.auth)
+  )
+);
+
+export const downloadGrnAttachment = asyncHandler(async (req, res) => {
+  const { filePath, attachment } = await purchase.getGrnAttachmentFileService(
+    req.tenantId,
+    req.params.id,
+    req.auth.user_id,
+    req.auth
+  );
+  const isDownload = req.query.download === '1' || req.query.download === 'true';
+  res.setHeader('Content-Type', attachment.mime_type);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader(
+    'Content-Disposition',
+    `${isDownload ? 'attachment' : 'inline'}; filename="${encodeURIComponent(attachment.original_name)}"`
+  );
+  return res.sendFile(filePath);
+});
+
+export const removeGrnAttachment = asyncHandler(async (req, res) =>
+  ApiResponse.ok(
+    res,
+    'Supplier invoice attachment removed.',
+    await purchase.removeGrnAttachmentService(req.tenantId, req.params.id, req.auth.user_id, req.auth)
+  )
+);

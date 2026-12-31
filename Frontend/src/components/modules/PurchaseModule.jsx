@@ -2,7 +2,7 @@
  * @file Module 3: Purchase — Redesigned Purchase Orders (with View Detail modal),
  * GRN material receipt (pending inbound QC), and Supplier Outstanding + Payments.
  */
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Plus,
   RefreshCw,
@@ -11,13 +11,22 @@ import {
   Eye,
   Search,
   Download,
+  ExternalLink,
   IndianRupee,
   CheckCircle2,
   Wallet,
   FileText,
   PackageCheck,
+  Paperclip,
+  Replace,
 } from 'lucide-react';
 import { api } from '../../api/client.js';
+import {
+  fetchGrnAttachmentObjectUrl,
+  formatFileSize,
+  SupplierInvoiceUploader,
+  uploadGrnAttachmentFile,
+} from '../ui/SupplierInvoiceUploader.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { Button, Field, inputClass, Modal, PageHeader, SectionTabs, selectClass, StatusText } from '../ui/Primitives.jsx';
 import { extractItems } from '../ui/LiveTable.jsx';
@@ -65,6 +74,12 @@ export function PurchaseModule() {
   // Detail modals
   const [viewPo, setViewPo] = useState(null);
   const [viewGrn, setViewGrn] = useState(null);
+  const [grnFile, setGrnFile] = useState(null);
+  const [grnUploadProgress, setGrnUploadProgress] = useState(0);
+  const [grnAttPreview, setGrnAttPreview] = useState({ url: '', mimeType: '', loading: false, error: '' });
+  const [grnReplaceProgress, setGrnReplaceProgress] = useState(0);
+  const [grnAttBusy, setGrnAttBusy] = useState(false);
+  const grnReplaceInputRef = useRef(null);
   const [viewSupHistory, setViewSupHistory] = useState(null);
   const [viewSupLoading, setViewSupLoading] = useState(false);
 
@@ -430,6 +445,8 @@ export function PurchaseModule() {
       bill_amount_override: '',
       items: buildGrnItemsFromPo(firstPo, firstLocId),
     });
+    setGrnFile(null);
+    setGrnUploadProgress(0);
     setGrnOpen(true);
   };
 
@@ -518,7 +535,7 @@ export function PurchaseModule() {
     }
     setGrnSaving(true);
     try {
-      await api.post('/grns', {
+      const createRes = await api.post('/grns', {
         branch_id: activeBranchId,
         po_id: grnForm.po_id,
         received_date: grnForm.received_date,
@@ -538,7 +555,22 @@ export function PurchaseModule() {
           };
         }),
       });
-      toast('GRN created (pending inbound QC).');
+      const createdGrnId = createRes?.data?.grn?.grn_id || createRes?.data?.grn_id;
+      if (grnFile && createdGrnId) {
+        try {
+          await uploadGrnAttachmentFile(createdGrnId, grnFile, {
+            branchId: activeBranchId,
+            onProgress: (p) => setGrnUploadProgress(p),
+          });
+          toast('GRN created and supplier invoice attached.');
+        } catch (uploadErr) {
+          toast(`GRN created, but attachment upload failed: ${uploadErr.message}`, 'error');
+        }
+      } else {
+        toast('GRN created (pending inbound QC).');
+      }
+      setGrnFile(null);
+      setGrnUploadProgress(0);
       setGrnOpen(false);
       load();
       loadRefs();
@@ -546,6 +578,85 @@ export function PurchaseModule() {
       toast(err.message, 'error');
     } finally {
       setGrnSaving(false);
+    }
+  };
+
+  const openViewGrn = async (r) => {
+    setViewGrn(r);
+    setGrnReplaceProgress(0);
+    if (grnAttPreview.url) URL.revokeObjectURL(grnAttPreview.url);
+    if (!r?.supplier_invoice_attachment) {
+      setGrnAttPreview({ url: '', mimeType: '', loading: false, error: '' });
+      return;
+    }
+    setGrnAttPreview({ url: '', mimeType: r.supplier_invoice_attachment.mime_type || '', loading: true, error: '' });
+    try {
+      const { objectUrl, mimeType } = await fetchGrnAttachmentObjectUrl(r.grn_id);
+      setGrnAttPreview({ url: objectUrl, mimeType: mimeType || r.supplier_invoice_attachment.mime_type || '', loading: false, error: '' });
+    } catch (err) {
+      setGrnAttPreview({ url: '', mimeType: '', loading: false, error: err.message });
+    }
+  };
+
+  const closeViewGrn = () => {
+    if (grnAttPreview.url) URL.revokeObjectURL(grnAttPreview.url);
+    setGrnAttPreview({ url: '', mimeType: '', loading: false, error: '' });
+    setViewGrn(null);
+  };
+
+  const handleDownloadGrnAtt = async (grn) => {
+    try {
+      const { objectUrl } = await fetchGrnAttachmentObjectUrl(grn.grn_id, { download: true });
+      const a = document.createElement('a');
+      a.href = objectUrl;
+      a.download = grn.supplier_invoice_attachment?.original_name || `${grn.grn_number}_invoice`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  };
+
+  const handleReplaceGrnAtt = async (file) => {
+    if (!file || !viewGrn) return;
+    setGrnAttBusy(true);
+    setGrnReplaceProgress(0);
+    try {
+      const updated = await uploadGrnAttachmentFile(viewGrn.grn_id, file, {
+        branchId: viewGrn.branch_id || activeBranchId,
+        onProgress: (p) => setGrnReplaceProgress(p),
+      });
+      toast('Supplier invoice attachment saved.');
+      await openViewGrn(updated);
+      load();
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      setGrnAttBusy(false);
+    }
+  };
+
+  const handleRemoveGrnAtt = async () => {
+    if (!viewGrn) return;
+    const ok = await askConfirm({
+      title: 'Remove Supplier Invoice Attachment?',
+      message: 'This detaches the file from the GRN while preserving history in audit logs.',
+      confirmLabel: 'Remove',
+      danger: true,
+    });
+    if (!ok) return;
+    setGrnAttBusy(true);
+    try {
+      const res = await api.delete(`/grns/${viewGrn.grn_id}/attachment`);
+      toast('Attachment removed from GRN.', 'info');
+      await openViewGrn(res?.data || { ...viewGrn, supplier_invoice_attachment: null });
+      load();
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      setGrnAttBusy(false);
     }
   };
 
@@ -943,7 +1054,7 @@ export function PurchaseModule() {
                       <td className="px-4 py-3.5 text-right">
                         <button
                           type="button"
-                          onClick={() => setViewGrn(r)}
+                          onClick={() => openViewGrn(r)}
                           className="inline-flex items-center gap-1 px-2.5 py-1 text-[12px] font-semibold rounded-md bg-white text-[#0F1E36] hover:bg-[#F4F8F6] border border-[#D4DFDA] cursor-pointer whitespace-nowrap"
                         >
                           <Eye className="w-3 h-3 text-[#2F6F5E]" /> View
@@ -1128,10 +1239,10 @@ export function PurchaseModule() {
       </Modal>
 
       {/* View GRN Detail Modal */}
-      <Modal open={Boolean(viewGrn)} onClose={() => setViewGrn(null)} title={`GRN Details — ${viewGrn?.grn_number || ''}`} width="max-w-xl">
+      <Modal open={Boolean(viewGrn)} onClose={closeViewGrn} title={`GRN Details — ${viewGrn?.grn_number || ''}`} width="max-w-2xl">
         {viewGrn && (
           <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-3 bg-[#F7FAF9] border border-[#DCE5E1] rounded-xl p-4 text-[13px]">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-[#F7FAF9] border border-[#DCE5E1] rounded-xl p-4 text-[13px]">
               <div><p className="text-[11px] font-bold uppercase text-slate-400">PO Reference</p><p className="font-mono font-bold text-[#174236] mt-0.5">{poNumberById(viewGrn.po_id)}</p></div>
               <div><p className="text-[11px] font-bold uppercase text-slate-400">Status</p><div className="mt-1"><StatusText status={viewGrn.status} /></div></div>
               <div><p className="text-[11px] font-bold uppercase text-slate-400">Supplier Bill #</p><p className="font-semibold text-slate-700 mt-0.5">{viewGrn.supplier_bill_number || '—'}</p></div>
@@ -1157,7 +1268,109 @@ export function PurchaseModule() {
                 </tbody>
               </table>
             </div>
-            <div className="flex justify-end"><Button variant="secondary" size="sm" onClick={() => setViewGrn(null)}>Close</Button></div>
+
+            {/* Supplier Invoice Attachment Section */}
+            <div className="rounded-xl border border-[#DCE5E1] bg-[#F8FBFA] p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <p className="text-[12px] font-extrabold uppercase tracking-wider text-[#174236] flex items-center gap-1.5">
+                  <Paperclip className="w-3.5 h-3.5" /> Supplier Invoice Attachment
+                </p>
+                <input
+                  ref={grnReplaceInputRef}
+                  type="file"
+                  accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) handleReplaceGrnAtt(f);
+                    e.target.value = '';
+                  }}
+                />
+                {can('grn:create') && (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={grnAttBusy}
+                      onClick={() => grnReplaceInputRef.current?.click()}
+                      className="inline-flex items-center gap-1 h-[28px] px-2.5 text-[11.5px] font-semibold rounded-md bg-white text-[#0F1E36] hover:bg-[#F4F8F6] border border-[#D4DFDA] cursor-pointer"
+                    >
+                      <Replace className="w-3 h-3 text-[#2F6F5E]" />
+                      {viewGrn.supplier_invoice_attachment ? 'Replace' : 'Upload Invoice'}
+                    </button>
+                    {viewGrn.supplier_invoice_attachment && (
+                      <button
+                        type="button"
+                        disabled={grnAttBusy}
+                        onClick={handleRemoveGrnAtt}
+                        className="inline-flex items-center gap-1 h-[28px] px-2.5 text-[11.5px] font-semibold rounded-md bg-white text-red-600 hover:bg-red-50 border border-red-200 cursor-pointer"
+                      >
+                        <Trash2 className="w-3 h-3" /> Remove
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {grnReplaceProgress > 0 && grnReplaceProgress < 100 && (
+                <div className="w-full h-1.5 bg-[#E6ECE9] rounded-full overflow-hidden">
+                  <div className="h-full bg-[#174236] transition-all duration-150" style={{ width: `${grnReplaceProgress}%` }} />
+                </div>
+              )}
+
+              {!viewGrn.supplier_invoice_attachment ? (
+                <p className="text-[12.5px] text-slate-500 italic">No supplier invoice attached to this GRN.</p>
+              ) : (
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-3 flex-wrap bg-white border border-[#DCE5E1] rounded-lg px-3 py-2">
+                    <div className="min-w-0">
+                      <p className="text-[12.5px] font-bold text-[#0F1E36] truncate">{viewGrn.supplier_invoice_attachment.original_name}</p>
+                      <p className="text-[11px] text-slate-500">
+                        {formatFileSize(viewGrn.supplier_invoice_attachment.file_size)} · Uploaded {formatDate(viewGrn.supplier_invoice_attachment.uploaded_at)}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {grnAttPreview.url && (
+                        <a
+                          href={grnAttPreview.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 h-[28px] px-2.5 text-[11.5px] font-semibold rounded-md bg-white text-[#0F1E36] hover:bg-[#F4F8F6] border border-[#D4DFDA]"
+                        >
+                          <ExternalLink className="w-3 h-3 text-[#2F6F5E]" /> Open
+                        </a>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadGrnAtt(viewGrn)}
+                        className="inline-flex items-center gap-1 h-[28px] px-2.5 text-[11.5px] font-semibold rounded-md bg-[#174236] hover:bg-[#1E5345] text-white cursor-pointer"
+                      >
+                        <Download className="w-3 h-3" /> Download
+                      </button>
+                    </div>
+                  </div>
+
+                  {grnAttPreview.loading && <p className="text-[12px] text-slate-500">Loading attachment preview...</p>}
+                  {grnAttPreview.error && <p className="text-[12px] font-semibold text-red-600">{grnAttPreview.error}</p>}
+                  {!grnAttPreview.loading && grnAttPreview.url && (
+                    grnAttPreview.mimeType === 'application/pdf' ? (
+                      <iframe
+                        src={grnAttPreview.url}
+                        title="Supplier Invoice PDF Preview"
+                        className="w-full h-[360px] rounded-lg border border-[#DCE5E1] bg-white"
+                      />
+                    ) : (
+                      <img
+                        src={grnAttPreview.url}
+                        alt={viewGrn.supplier_invoice_attachment.original_name}
+                        className="max-h-[360px] w-auto mx-auto rounded-lg border border-[#DCE5E1] bg-white object-contain"
+                      />
+                    )
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-end"><Button variant="secondary" size="sm" onClick={closeViewGrn}>Close</Button></div>
           </div>
         )}
       </Modal>
@@ -1475,6 +1688,13 @@ export function PurchaseModule() {
               </select>
             </div>
           </div>
+
+          <SupplierInvoiceUploader
+            file={grnFile}
+            onChange={setGrnFile}
+            progress={grnUploadProgress}
+            disabled={grnSaving}
+          />
 
           <div className="space-y-3 pt-2 border-t border-[#E6ECE9]">
             <div className="flex items-center justify-between gap-2">

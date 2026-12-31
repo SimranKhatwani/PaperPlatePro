@@ -16,6 +16,7 @@ import { buildPaginatedResult, parsePagination, round2, round3, toNumber } from 
 import { applyBranchFilter, assertBranchAccess } from '../utils/branchScope.js';
 import { logAudit } from './auditLog.service.js';
 import { validatePoReceiptQuantity } from './quantityControl.service.js';
+import { resolveTenantAttachmentPath, saveSupplierInvoiceFile } from '../utils/invoiceFileStorage.js';
 
 const buildPoItems = async (tenantId, items, options = {}, session = null) => {
   const built = [];
@@ -244,15 +245,25 @@ export const createGrnService = async (tenantId, branchId, payload, actorUserId)
       throw new ApiError(409, `GRN can only be created for APPROVED or PARTIALLY_RECEIVED PO (current: ${po.status}).`);
     }
 
+    const rawBillNo = String(payload.supplier_bill_number || '').trim();
+    const normBillNo = rawBillNo.toLowerCase();
+
+    // Cross-PO duplicate supplier invoice detection (normalized case + whitespace)
     const dupBill = await Grn.findOne({
       tenant_id: tenantId,
-      po_id: po.po_id,
-      supplier_bill_number: payload.supplier_bill_number.trim(),
+      status: { $ne: 'CANCELLED' },
+      $or: [
+        { po_id: po.po_id, supplier_bill_number: { $regex: `^${rawBillNo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' } },
+        { supplier_id: po.supplier_id, supplier_bill_number_normalized: normBillNo },
+      ],
     })
       .session(session)
       .lean();
     if (dupBill) {
-      throw new ApiError(409, `Duplicate supplier bill number '${payload.supplier_bill_number}' for this PO.`);
+      throw new ApiError(
+        409,
+        `Duplicate supplier bill number '${rawBillNo}' is already recorded on GRN '${dupBill.grn_number}'.`
+      );
     }
 
     const grnNumber = await generateDocumentNumber(Grn, {
@@ -354,10 +365,12 @@ export const createGrnService = async (tenantId, branchId, payload, actorUserId)
           tenant_id: tenantId,
           branch_id: branchId,
           po_id: po.po_id,
+          supplier_id: po.supplier_id,
           grn_number: grnNumber,
           received_date: payload.received_date ? new Date(payload.received_date) : new Date(),
           received_items_embedded: normalizedItems,
-          supplier_bill_number: payload.supplier_bill_number.trim(),
+          supplier_bill_number: rawBillNo,
+          supplier_bill_number_normalized: normBillNo,
           supplier_bill_date: new Date(payload.supplier_bill_date),
           bill_amount: String(round2(payload.bill_amount)),
           status: 'PENDING_QC',
@@ -395,4 +408,89 @@ export const getGrnByIdService = async (tenantId, grnId, authContext = null) => 
   if (authContext) assertBranchAccess(authContext, grn.branch_id, 'GRN');
   const rolls = await Roll.find({ tenant_id: tenantId, grn_id: grnId });
   return { grn: grn.toJSON(), rolls: rolls.map((r) => r.toJSON()) };
+};
+
+// ---------------- GRN Supplier Invoice Attachments ----------------
+export const uploadGrnAttachmentService = async (tenantId, grnId, payload, actorUserId, authContext = null) => {
+  const grn = await Grn.findOne({ tenant_id: tenantId, grn_id: grnId });
+  if (!grn) throw new ApiError(404, 'GRN not found.');
+  if (authContext) assertBranchAccess(authContext, grn.branch_id, 'GRN');
+
+  const saved = saveSupplierInvoiceFile({
+    tenantId,
+    originalName: payload.file_name,
+    mimeType: payload.mime_type,
+    base64Data: payload.content_base64,
+  });
+
+  const isReplace = Boolean(grn.supplier_invoice_attachment);
+  if (isReplace) {
+    grn.supplier_invoice_attachment_history.push(grn.supplier_invoice_attachment);
+    grn.markModified('supplier_invoice_attachment_history');
+  }
+
+  grn.supplier_invoice_attachment = {
+    ...saved,
+    uploaded_at: new Date(),
+    uploaded_by: actorUserId,
+  };
+  await grn.save();
+
+  await logAudit({
+    tenantId,
+    userId: actorUserId,
+    action: isReplace ? 'REPLACE_ATTACHMENT' : 'UPLOAD_ATTACHMENT',
+    module: 'GRN',
+    recordId: grnId,
+  });
+
+  return grn.toJSON();
+};
+
+export const getGrnAttachmentFileService = async (tenantId, grnId, actorUserId, authContext = null) => {
+  const grn = await Grn.findOne({ tenant_id: tenantId, grn_id: grnId }).lean();
+  if (!grn) throw new ApiError(404, 'GRN not found.');
+  if (authContext) assertBranchAccess(authContext, grn.branch_id, 'GRN');
+  if (!grn.supplier_invoice_attachment) {
+    throw new ApiError(404, 'No supplier invoice attachment found for this GRN.');
+  }
+
+  const filePath = resolveTenantAttachmentPath(tenantId, grn.supplier_invoice_attachment.storage_key);
+  await logAudit({
+    tenantId,
+    userId: actorUserId,
+    action: 'VIEW_ATTACHMENT',
+    module: 'GRN',
+    recordId: grnId,
+  });
+
+  return {
+    filePath,
+    attachment: grn.supplier_invoice_attachment,
+  };
+};
+
+export const removeGrnAttachmentService = async (tenantId, grnId, actorUserId, authContext = null) => {
+  const grn = await Grn.findOne({ tenant_id: tenantId, grn_id: grnId });
+  if (!grn) throw new ApiError(404, 'GRN not found.');
+  if (authContext) assertBranchAccess(authContext, grn.branch_id, 'GRN');
+  if (!grn.supplier_invoice_attachment) {
+    throw new ApiError(404, 'No supplier invoice attachment to remove.');
+  }
+
+  // Never silently delete previously uploaded files; preserve in history
+  grn.supplier_invoice_attachment_history.push(grn.supplier_invoice_attachment);
+  grn.markModified('supplier_invoice_attachment_history');
+  grn.supplier_invoice_attachment = null;
+  await grn.save();
+
+  await logAudit({
+    tenantId,
+    userId: actorUserId,
+    action: 'REMOVE_ATTACHMENT',
+    module: 'GRN',
+    recordId: grnId,
+  });
+
+  return grn.toJSON();
 };

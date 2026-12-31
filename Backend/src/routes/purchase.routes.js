@@ -27,5 +27,8 @@ router.post('/purchase-orders/:id/cancel', authorizePermission(PERMISSIONS.PURCH
 router.post('/grns', validateRequest(v.createGrnSchema), branchAccess(), authorizePermission(PERMISSIONS.GRN_CREATE), ctrl.createGrn);
 router.get('/grns', branchAccess({ required: false }), authorizePermission(PERMISSIONS.GRN_READ), ctrl.listGrns);
 router.get('/grns/:id', authorizePermission(PERMISSIONS.GRN_READ), ctrl.getGrnById);
+router.post('/grns/:id/attachment', authorizePermission(PERMISSIONS.GRN_CREATE), ctrl.uploadGrnAttachment);
+router.get('/grns/:id/attachment', authorizePermission(PERMISSIONS.GRN_READ), ctrl.downloadGrnAttachment);
+router.delete('/grns/:id/attachment', authorizePermission(PERMISSIONS.GRN_CREATE), ctrl.removeGrnAttachment);
 
 export default router;

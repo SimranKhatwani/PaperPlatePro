@@ -19,17 +19,35 @@ const grnItemSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const grnAttachmentSchema = new mongoose.Schema(
+  {
+    original_name: { type: String, required: true, trim: true },
+    stored_filename: { type: String, required: true, trim: true },
+    storage_key: { type: String, required: true, trim: true },
+    mime_type: { type: String, required: true, trim: true },
+    extension: { type: String, required: true, trim: true },
+    file_size: { type: Number, required: true, min: 0 },
+    uploaded_at: { type: Date, required: true, default: Date.now },
+    uploaded_by: { type: String, required: true, trim: true },
+  },
+  { _id: false }
+);
+
 const grnSchema = new mongoose.Schema(
   {
     grn_id: { type: String, required: true, unique: true, trim: true, index: true },
     tenant_id: { type: String, required: true, trim: true, index: true },
     branch_id: { type: String, required: true, trim: true, index: true },
     po_id: { type: String, required: true, trim: true, index: true },
+    supplier_id: { type: String, trim: true, default: null, index: true },
     grn_number: { type: String, required: true, trim: true },
     received_date: { type: Date, required: true, default: Date.now },
     received_items_embedded: { type: [grnItemSchema], default: [] },
     supplier_bill_number: { type: String, required: true, trim: true },
+    supplier_bill_number_normalized: { type: String, trim: true, lowercase: true, default: '', index: true },
     supplier_bill_date: { type: Date, required: true },
+    supplier_invoice_attachment: { type: grnAttachmentSchema, default: null },
+    supplier_invoice_attachment_history: { type: [grnAttachmentSchema], default: [] },
     bill_amount: {
       type: mongoose.Schema.Types.Decimal128,
       required: true,

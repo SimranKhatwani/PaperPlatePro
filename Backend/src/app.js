@@ -54,8 +54,13 @@ export const createApp = () => {
   app.use('/api', generalApiLimiter);
   app.use('/api', writeApiLimiter);
 
-  // Parsers
-  app.use(express.json({ limit: '1mb' }));
+  // Parsers (allow up to 15 MB JSON only for GRN supplier invoice attachments; keep global limit at 1 MB)
+  app.use((req, res, next) => {
+    if (req.method === 'POST' && /^\/api\/v1\/grns\/[^/]+\/attachment$/.test(req.path)) {
+      return express.json({ limit: '15mb' })(req, res, next);
+    }
+    return express.json({ limit: '1mb' })(req, res, next);
+  });
   app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
   // MongoDB operator injection protection
