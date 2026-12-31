@@ -14,6 +14,7 @@ const router = Router();
 router.use(['/dashboard', '/reports', '/audit-logs'], authenticate, tenantAccess);
 
 router.get('/dashboard', branchAccess({ required: false }), authorizePermission(PERMISSIONS.DASHBOARD_VIEW), ctrl.getDashboardSummary);
+router.get('/reports/financial/:section', branchAccess({ required: false }), authorizePermission(PERMISSIONS.REPORTS_VIEW), ctrl.getFinancialReport);
 router.get('/reports/:type', branchAccess({ required: false }), authorizePermission(PERMISSIONS.REPORTS_VIEW), ctrl.getReport);
 router.get('/audit-logs', authorizePermission(PERMISSIONS.AUDIT_LOGS_VIEW), ctrl.listAuditLogs);
 

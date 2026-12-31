@@ -58,20 +58,16 @@ export function SalesModule() {
   const [viewPay, setViewPay] = useState(null);
 
   const loadRefs = useCallback(async () => {
-    try {
-      const [cRes, pRes, oRes, iRes] = await Promise.all([
-        api.get('/customers', { params: { limit: 100 } }),
-        api.get('/finished-goods', { params: { branch_id: activeBranchId || undefined, limit: 100 } }),
-        api.get('/sales-orders', { params: { branch_id: activeBranchId || undefined, limit: 100 } }),
-        api.get('/sales-invoices', { params: { branch_id: activeBranchId || undefined, limit: 100 } }),
-      ]);
-      setCustomers(extractItems(cRes));
-      setProducts(extractItems(pRes));
-      setOrders(extractItems(oRes));
-      setInvoices(extractItems(iRes));
-    } catch {
-      // handled per tab
-    }
+    const [cRes, pRes, oRes, iRes] = await Promise.all([
+      api.get('/customers', { params: { limit: 100 } }).catch(() => null),
+      api.get('/finished-goods', { params: { branch_id: activeBranchId || undefined, limit: 100 }, skipCache: true }).catch(() => null),
+      api.get('/sales-orders', { params: { branch_id: activeBranchId || undefined, limit: 100 } }).catch(() => null),
+      api.get('/sales-invoices', { params: { branch_id: activeBranchId || undefined, limit: 100 } }).catch(() => null),
+    ]);
+    if (cRes) setCustomers(extractItems(cRes));
+    if (pRes) setProducts(extractItems(pRes));
+    if (oRes) setOrders(extractItems(oRes));
+    if (iRes) setInvoices(extractItems(iRes));
   }, [activeBranchId]);
 
   const load = useCallback(async () => {
@@ -380,22 +376,20 @@ export function SalesModule() {
           let shortageMsg = null;
           if (showCheck) {
             const fg = products.find((p) => p.product_id === first.product_id);
-            if (fg) {
-              const masterUnit = String(fg.selling_unit || fg.unit || 'PCS').toUpperCase();
-              const lineUnit = String(first.unit || masterUnit).toUpperCase();
-              const ppp = Number(first.pieces_per_pack || fg.pieces_per_pack || 1) || 1;
-              const availBase = Math.max(0, Number(fg.current_stock || 0));
-              const availInLine =
-                masterUnit === 'PCS' && lineUnit !== 'PCS'
-                  ? Math.floor(availBase / ppp)
-                  : masterUnit !== 'PCS' && lineUnit === 'PCS'
-                    ? availBase * ppp
-                    : availBase;
-              const shortage = Math.max(0, Number((Number(first.ordered_qty || 0) - availInLine).toFixed(3)));
-              shortageMsg = shortage > 0
-                ? <div className="text-[10.5px] font-bold text-red-600 whitespace-nowrap mt-0.5">● {shortage} {lineUnit} less in stock</div>
-                : <div className="text-[10.5px] font-semibold text-[#174236] whitespace-nowrap mt-0.5">✓ Sufficient stock</div>;
-            }
+            const masterUnit = String(fg?.selling_unit || fg?.unit || first.unit || 'PCS').toUpperCase();
+            const lineUnit = String(first.unit || masterUnit).toUpperCase();
+            const ppp = Number(first.pieces_per_pack || fg?.pieces_per_pack || 1) || 1;
+            const availBase = Math.max(0, Number(fg?.current_stock || 0));
+            const availInLine =
+              masterUnit === 'PCS' && lineUnit !== 'PCS'
+                ? Math.floor(availBase / ppp)
+                : masterUnit !== 'PCS' && lineUnit === 'PCS'
+                  ? availBase * ppp
+                  : availBase;
+            const shortage = Math.max(0, Number((Number(first.ordered_qty || 0) - availInLine).toFixed(3)));
+            shortageMsg = shortage > 0
+              ? <div className="text-[10.5px] font-bold text-red-600 whitespace-nowrap mt-0.5">● {shortage} {lineUnit} less in stock</div>
+              : <div className="text-[10.5px] font-semibold text-[#174236] whitespace-nowrap mt-0.5">✓ Sufficient stock</div>;
           }
           return (
             <div className="leading-tight">
@@ -913,11 +907,10 @@ export function SalesModule() {
                 const line = (viewSo.items_embedded || [])[0];
                 if (!line) return null;
                 const fg = products.find((p) => p.product_id === line.product_id);
-                if (!fg) return null;
-                const masterUnit = String(fg.selling_unit || fg.unit || 'PCS').toUpperCase();
+                const masterUnit = String(fg?.selling_unit || fg?.unit || line.unit || 'PCS').toUpperCase();
                 const lineUnit = String(line.unit || masterUnit).toUpperCase();
-                const ppp = Number(line.pieces_per_pack || fg.pieces_per_pack || 1) || 1;
-                const availBase = Math.max(0, Number(fg.current_stock || 0));
+                const ppp = Number(line.pieces_per_pack || fg?.pieces_per_pack || 1) || 1;
+                const availBase = Math.max(0, Number(fg?.current_stock || 0));
                 const availInLine =
                   masterUnit === 'PCS' && lineUnit !== 'PCS'
                     ? Math.floor(availBase / ppp)

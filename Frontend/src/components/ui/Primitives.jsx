@@ -79,9 +79,15 @@ export function StatusText({ status }) {
 }
 
 // Section tab strip
-export function SectionTabs({ tabs, active, onChange }) {
+export function SectionTabs({ tabs, active, onChange, wrap = false }) {
   return (
-    <div className="flex items-center gap-1.5 overflow-x-auto pb-0 border-b border-[#DCE5E1] print-hide">
+    <div
+      className={`flex items-center border-b border-[#DCE5E1] print-hide ${
+        wrap
+          ? 'flex-wrap gap-x-1 gap-y-0.5'
+          : 'gap-1.5 overflow-x-auto no-scrollbar pb-0'
+      }`}
+    >
       {tabs.map((tab) => {
         const isActive = active === tab.id;
         return (
@@ -89,7 +95,7 @@ export function SectionTabs({ tabs, active, onChange }) {
             key={tab.id}
             type="button"
             onClick={() => onChange(tab.id)}
-            className={`px-4 py-3 text-[14.5px] whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
+            className={`${wrap ? 'px-3 py-2.5 text-[13px]' : 'px-4 py-3 text-[14.5px]'} whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
               isActive
                 ? 'border-[#1E5345] text-[#174236] font-bold'
                 : 'border-transparent text-slate-500 font-medium hover:text-[#0F1E36] hover:border-slate-300'

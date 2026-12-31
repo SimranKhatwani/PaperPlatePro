@@ -379,6 +379,9 @@ export function DashboardModule({ onNavigate }) {
         </div>
       )}
 
+      {/* Prominent Red Low Stock Alert Banner at Top of Dashboard */}
+      <PendingShortagesCard onNavigate={onNavigate} />
+
       {/* 4 Essential KPI Cards */}
       <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {/* Card 1: Sales Revenue */}
@@ -703,8 +706,6 @@ export function DashboardModule({ onNavigate }) {
           </div>
         </div>
       </section>
-
-      <PendingShortagesCard onNavigate={onNavigate} />
     </div>
   );
 }

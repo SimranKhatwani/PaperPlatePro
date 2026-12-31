@@ -825,7 +825,45 @@ export function ProductionModule() {
         return so?.expected_delivery_date ? formatDate(so.expected_delivery_date) : '—';
       },
     },
-    { key: 'planned_qty', label: 'Qty', render: (r) => <span className="font-bold tabular-nums">{r.planned_qty}</span> },
+    {
+      key: 'planned_qty',
+      label: 'Qty',
+      render: (r) => {
+        if (tab !== 'pending') {
+          return <span className="font-bold tabular-nums">{r.planned_qty}</span>;
+        }
+        const items = r._isSalesOrder ? (r._salesOrder?.items_embedded || []) : (r.production_items_embedded || []);
+        const rmShorts = [];
+        for (const item of items) {
+          const fg = products.find((p) => p.product_id === item.product_id);
+          if (!fg) continue;
+          const unit = String(item.unit || fg.selling_unit || fg.unit || 'PCS').toUpperCase();
+          const ppp = Number(item.pieces_per_pack || fg.pieces_per_pack || 1) || 1;
+          const qty = Number(item.ordered_qty ?? item.planned_qty ?? 0);
+          const pcs = unit === 'PCS' ? qty : qty * ppp;
+          for (const b of fg.BOM_embedded || []) {
+            const mat = materials.find((m) => m.material_id === b.material_id);
+            const eff = Number(b.quantity_per_unit || 0) * (1 + Number(b.wastage_percent || 0) / 100);
+            const req = Number((pcs * eff).toFixed(3));
+            const avail = Number(mat?.current_stock || 0);
+            const shortage = Math.max(0, Number((req - avail).toFixed(3)));
+            if (shortage > 0.001) {
+              rmShorts.push(`${b.material_name || mat?.material_name || b.material_id}: -${shortage} ${b.unit || mat?.unit || 'KG'}`);
+            }
+          }
+        }
+        return (
+          <div className="leading-tight">
+            <span className="font-bold tabular-nums">{r.planned_qty}</span>
+            {rmShorts.length > 0 && (
+              <div className="text-[10.5px] font-bold text-red-600 mt-0.5 whitespace-nowrap">
+                ● {rmShorts.join(', ')}
+              </div>
+            )}
+          </div>
+        );
+      },
+    },
     { key: 'status', label: 'Status', render: (r) => <StatusText status={r.status} /> },
     {
       key: 'actions',
