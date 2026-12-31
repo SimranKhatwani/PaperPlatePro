@@ -154,6 +154,18 @@ function ErpShell() {
     [canAny]
   );
 
+  const visibleItems = useMemo(() => visibleGroups.flatMap((g) => g.items), [visibleGroups]);
+
+  // If the current page is not permitted for this user, redirect to their first allowed module
+  useEffect(() => {
+    if (!user || loading || visibleItems.length === 0) return;
+    if (!visibleItems.some((item) => item.id === activePage)) {
+      const firstAllowed = visibleItems[0];
+      setActivePage(firstAllowed.id);
+      window.history.replaceState(null, '', firstAllowed.path);
+    }
+  }, [user, loading, activePage, visibleItems]);
+
   const navigate = (id) => {
     const target = NAV_ITEMS.find((n) => n.id === id) || NAV_ITEMS[0];
     setActivePage(target.id);

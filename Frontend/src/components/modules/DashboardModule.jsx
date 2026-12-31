@@ -130,7 +130,7 @@ function CustomTooltip({ active, payload, label, currency = true }) {
 }
 
 export function DashboardModule({ onNavigate }) {
-  const { user, tenant, branches, activeBranchId } = useAuth();
+  const { user, tenant, branches, activeBranchId, can } = useAuth();
   const [data, setData] = useState(null);
   const [invoices, setInvoices] = useState([]);
   const [purchaseOrders, setPurchaseOrders] = useState([]);
@@ -156,27 +156,27 @@ export function DashboardModule({ onNavigate }) {
     const params = { branch_id: activeBranchId || undefined };
     try {
       const [dashRes, invRes, poRes, payRes] = await Promise.allSettled([
-        api.get('/dashboard', { params }),
-        api.get('/sales-invoices', { params: { ...params, limit: 50 } }),
-        api.get('/purchase-orders', { params: { ...params, limit: 50 } }),
-        api.get('/payments', { params: { ...params, limit: 50 } }),
+        can('dashboard:view') ? api.get('/dashboard', { params }) : Promise.resolve({ data: null }),
+        can('invoices:read') ? api.get('/sales-invoices', { params: { ...params, limit: 50 } }) : Promise.resolve(null),
+        can('purchase_orders:read') ? api.get('/purchase-orders', { params: { ...params, limit: 50 } }) : Promise.resolve(null),
+        can('payments:read') ? api.get('/payments', { params: { ...params, limit: 50 } }) : Promise.resolve(null),
       ]);
 
       if (dashRes.status === 'fulfilled') {
-        setData(dashRes.value.data);
+        if (dashRes.value?.data) setData(dashRes.value.data);
       } else {
         setError(dashRes.reason?.message || 'Failed to load dashboard data.');
       }
 
-      if (invRes.status === 'fulfilled') setInvoices(extractItems(invRes.value));
-      if (poRes.status === 'fulfilled') setPurchaseOrders(extractItems(poRes.value));
-      if (payRes.status === 'fulfilled') setPayments(extractItems(payRes.value));
+      if (invRes.status === 'fulfilled' && invRes.value) setInvoices(extractItems(invRes.value));
+      if (poRes.status === 'fulfilled' && poRes.value) setPurchaseOrders(extractItems(poRes.value));
+      if (payRes.status === 'fulfilled' && payRes.value) setPayments(extractItems(payRes.value));
     } catch (err) {
       setError(err.message);
     } finally {
       setLoading(false);
     }
-  }, [activeBranchId]);
+  }, [activeBranchId, can]);
 
   useEffect(() => {
     load();
