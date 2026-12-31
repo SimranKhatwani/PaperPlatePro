@@ -40,18 +40,21 @@ export function PendingShortagesCard({ onNavigate }) {
         const cust = customers.find((c) => c.customer_id === so.customer_id);
         for (const line of so.items_embedded || []) {
           const fg = products.find((p) => p.product_id === line.product_id);
-          const masterUnit = String(fg?.selling_unit || fg?.unit || line.unit || 'PCS').toUpperCase();
-          const lineUnit = String(line.unit || masterUnit).toUpperCase();
+          const stockUnit = String(fg?.base_unit || fg?.unit || 'PCS').toUpperCase();
+          const lineUnit = String(line.unit || fg?.selling_unit || stockUnit).toUpperCase();
           const ppp = Number(line.pieces_per_pack || fg?.pieces_per_pack || 1) || 1;
           const ordered = Number(line.ordered_qty || 0);
+          const delivered = Number(line.delivered_qty || 0);
+          const remaining = Math.max(0, Number((ordered - delivered).toFixed(3)));
+          if (remaining <= 0) continue;
           const availBase = Math.max(0, Number(fg?.current_stock || 0));
           const availInLine =
-            masterUnit === 'PCS' && lineUnit !== 'PCS'
+            stockUnit === 'PCS' && lineUnit !== 'PCS'
               ? Math.floor(availBase / ppp)
-              : masterUnit !== 'PCS' && lineUnit === 'PCS'
+              : stockUnit !== 'PCS' && lineUnit === 'PCS'
                 ? availBase * ppp
                 : availBase;
-          const prodRequired = Math.max(0, Number((ordered - availInLine).toFixed(3)));
+          const prodRequired = Math.max(0, Number((remaining - availInLine).toFixed(3)));
           const prodPcs = lineUnit === 'PCS' ? prodRequired : prodRequired * ppp;
 
           const rmShortTexts = [];
@@ -70,7 +73,9 @@ export function PendingShortagesCard({ onNavigate }) {
             }
           }
 
-          if (prodRequired > 0 || rmShortTexts.length > 0) {
+          // Trigger Dashboard red alert ONLY when QC-approved Raw Material stock is insufficient.
+          // Once QC-approved RM stock covers the BOM requirement, this alert disappears instantly.
+          if (rmShortTexts.length > 0) {
             shortages.push({
               id: `${so.sales_order_id}-${line.product_id}`,
               orderNumber: so.order_number,
@@ -79,10 +84,10 @@ export function PendingShortagesCard({ onNavigate }) {
               ordered: `${ordered} ${lineUnit}`,
               fgAvail: `${availInLine} ${lineUnit}`,
               prodReq: `${prodRequired} ${lineUnit}`,
-              rmShortage: rmShortTexts.length > 0 ? rmShortTexts.join(', ') : 'None',
-              hasRmShortage: rmShortTexts.length > 0,
+              rmShortage: rmShortTexts.join(', '),
+              hasRmShortage: true,
               status: so.status,
-              targetPage: rmShortTexts.length > 0 ? 'production' : 'sales',
+              targetPage: 'production',
             });
           }
         }
@@ -96,6 +101,14 @@ export function PendingShortagesCard({ onNavigate }) {
 
   useEffect(() => {
     load();
+    const onDataChanged = () => load();
+    const onFocus = () => load();
+    window.addEventListener('paperflow:data-changed', onDataChanged);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      window.removeEventListener('paperflow:data-changed', onDataChanged);
+      window.removeEventListener('focus', onFocus);
+    };
   }, [load]);
 
   if (rows.length === 0) {

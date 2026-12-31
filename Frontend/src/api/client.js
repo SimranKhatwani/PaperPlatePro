@@ -16,6 +16,17 @@ const DEFAULT_GET_TTL_MS = 10 * 1000;
 const inflightGets = new Map();
 const getCache = new Map();
 let globalRateLimitUntil = 0;
+let dataChangedTimer = null;
+
+const notifyDataChanged = (method, path) => {
+  if (typeof window === 'undefined') return;
+  if (String(path || '').startsWith('/auth')) return;
+  if (dataChangedTimer) clearTimeout(dataChangedTimer);
+  dataChangedTimer = setTimeout(() => {
+    dataChangedTimer = null;
+    window.dispatchEvent(new CustomEvent('paperflow:data-changed', { detail: { method, path } }));
+  }, 600);
+};
 
 export const getStoredToken = () => {
   try {
@@ -131,6 +142,7 @@ export async function apiRequest(path, { method = 'GET', body, branchId, params,
     } else {
       // Any write mutation invalidates cached GET responses so lists stay fresh
       getCache.clear();
+      notifyDataChanged(upperMethod, path);
     }
 
     return payload;
