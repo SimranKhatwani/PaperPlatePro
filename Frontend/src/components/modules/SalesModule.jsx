@@ -363,9 +363,9 @@ export function SalesModule() {
 
   const columnsMap = {
     orders: [
-      { key: 'order_number', label: 'Order #', render: (r) => <span className="font-mono text-[12.5px] font-semibold text-[#174236]" title={r.sales_order_id}>{shortId(r.sales_order_id, r.order_number)}</span> },
-      { key: 'order_date', label: 'Date', render: (r) => formatDate(r.order_date) },
-      { key: 'expected_delivery_date', label: 'Delivery Date', render: (r) => r.expected_delivery_date ? formatDate(r.expected_delivery_date) : '—' },
+      { key: 'order_number', label: 'Order #', render: (r) => <span className="font-mono text-[12.5px] font-semibold text-[#174236] whitespace-nowrap" title={r.sales_order_id}>{shortId(r.sales_order_id, r.order_number)}</span> },
+      { key: 'order_date', label: 'Date', render: (r) => <span className="whitespace-nowrap">{formatDate(r.order_date)}</span> },
+      { key: 'expected_delivery_date', label: 'Delivery Date', render: (r) => <span className="whitespace-nowrap">{r.expected_delivery_date ? formatDate(r.expected_delivery_date) : '—'}</span> },
       { key: 'customer_id', label: 'Customer', render: (r) => customerLabel(r.customer_id) },
       {
         key: 'qty_unit',
@@ -421,11 +421,6 @@ export function SalesModule() {
                 </button>
               ) : null;
             })()}
-            {r.status === 'DRAFT' && can('sales_orders:approve') && (
-              <button type="button" onClick={() => confirmOrder(r.sales_order_id)} className="inline-flex items-center justify-center h-[28px] px-2.5 py-1 text-[12px] font-semibold leading-none rounded-md bg-[#174236] hover:bg-[#1E5345] text-white cursor-pointer whitespace-nowrap">
-                Confirm
-              </button>
-            )}
             {['DRAFT', 'CONFIRMED'].includes(r.status) && can('sales_orders:cancel') && (
               <button type="button" onClick={() => cancelOrder(r.sales_order_id)} className="inline-flex items-center justify-center h-[28px] px-2.5 py-1 text-[12px] font-semibold leading-none rounded-md bg-white text-red-600 hover:bg-red-50 border border-red-200 cursor-pointer whitespace-nowrap">
                 Cancel
@@ -879,7 +874,6 @@ export function SalesModule() {
                   <Button size="sm" variant="primary" onClick={() => convertSoToInvoice(viewSo)}>Convert to Invoice</Button>
                 ) : null;
               })()}
-              {viewSo.status === 'DRAFT' && can('sales_orders:approve') && <Button size="sm" variant="primary" onClick={() => { setViewSo(null); confirmOrder(viewSo.sales_order_id); }}>Confirm</Button>}
               {['DRAFT', 'CONFIRMED'].includes(viewSo.status) && can('sales_orders:cancel') && <Button size="sm" variant="dangerOutline" onClick={() => cancelOrder(viewSo.sales_order_id)}>Cancel Order</Button>}
               <Button size="sm" variant="secondary" onClick={() => setViewSo(null)}>Close</Button>
             </div>

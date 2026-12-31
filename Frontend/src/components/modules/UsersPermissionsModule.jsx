@@ -20,6 +20,7 @@ import {
   ShieldCheck,
   Boxes,
   FileSpreadsheet,
+  CheckSquare,
   Factory,
   Truck,
   Undo2,
@@ -97,6 +98,14 @@ const MODULE_PERMISSION_MATRIX = [
       'invoices:create', 'invoices:update', 'invoices:post', 'invoices:cancel',
       'payments:create', 'payments:update', 'payments:cancel',
     ],
+  },
+  {
+    id: 'approvals',
+    label: 'Approvals',
+    desc: 'Approve or reject incoming sales orders',
+    icon: CheckSquare,
+    read: ['sales_orders:read'],
+    edit: ['sales_orders:approve', 'sales_orders:cancel'],
   },
   {
     id: 'production',

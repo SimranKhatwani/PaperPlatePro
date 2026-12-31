@@ -253,30 +253,29 @@ export function ApprovalsModule() {
       {/* Table Card */}
       <div className="bg-white border border-[#DCE5E1] rounded-xl overflow-hidden shadow-[0_1px_2px_rgba(15,30,54,0.03)]">
         <div className="overflow-x-auto no-scrollbar">
-          <table className="w-full text-[13px] border-collapse">
+          <table className="w-full text-[12.5px] border-collapse">
             <thead>
-              <tr className="bg-[#F8FBFA] border-b border-[#DCE5E1] text-[11px] font-bold uppercase tracking-wider text-[#5A6E85]">
-                <th className="py-3 px-3 text-left whitespace-nowrap">Approval No</th>
-                <th className="py-3 px-2.5 text-left whitespace-nowrap">Type</th>
-                <th className="py-3 px-2.5 text-left whitespace-nowrap">Reference</th>
-                <th className="py-3 px-2.5 text-left">Summary</th>
-                <th className="py-3 px-2.5 text-left whitespace-nowrap">Requested By</th>
-                <th className="py-3 px-2.5 text-left whitespace-nowrap">Requested On</th>
-                <th className="py-3 px-2.5 text-left whitespace-nowrap">Waiting</th>
-                <th className="py-3 px-2.5 text-left whitespace-nowrap">Status</th>
-                <th className="py-3 px-3 text-right whitespace-nowrap">Actions</th>
+              <tr className="bg-[#F8FBFA] border-b border-[#DCE5E1] text-[10.5px] font-bold uppercase tracking-wider text-[#5A6E85]">
+                <th className="py-2.5 px-3 text-left whitespace-nowrap">Approval #</th>
+                <th className="py-2.5 px-2.5 text-left whitespace-nowrap">Reference</th>
+                <th className="py-2.5 px-2.5 text-left">Summary</th>
+                <th className="py-2.5 px-2.5 text-left whitespace-nowrap">Requested By</th>
+                <th className="py-2.5 px-2.5 text-left whitespace-nowrap">Date</th>
+                <th className="py-2.5 px-2 text-left whitespace-nowrap">Waiting</th>
+                <th className="py-2.5 px-2 text-left whitespace-nowrap">Status</th>
+                <th className="py-2.5 px-3 text-right whitespace-nowrap">Actions</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center text-slate-400 text-[13px]">
+                  <td colSpan={8} className="py-12 text-center text-slate-400 text-[13px]">
                     Loading approval requests...
                   </td>
                 </tr>
               ) : filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-14 text-center">
+                  <td colSpan={8} className="py-14 text-center">
                     <div className="flex flex-col items-center justify-center gap-1.5">
                       <CheckCircle2 className="w-10 h-10 text-emerald-500 stroke-[1.75]" />
                       <p className="text-[14.5px] font-bold text-[#0F1E36] mt-1">No approval requests found</p>
@@ -287,26 +286,21 @@ export function ApprovalsModule() {
               ) : (
                 filtered.map((it) => (
                   <tr key={it.id} className="border-b border-[#EEF3F1] hover:bg-[#FAFCFB] transition-colors">
-                    <td className="py-3 px-4 font-mono font-semibold text-[#174236] whitespace-nowrap">{it.approvalNo}</td>
-                    <td className="py-3 px-3 whitespace-nowrap">
-                      <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-[#EEF4F1] text-[#174236] border border-[#D4DFDA]">
-                        {it.typeLabel}
-                      </span>
-                    </td>
-                    <td className="py-3 px-3 font-mono text-[12.5px] font-semibold text-[#0F1E36] whitespace-nowrap">{it.reference}</td>
-                    <td className="py-3 px-3 text-slate-700 max-w-[260px] truncate" title={it.summary}>{it.summary}</td>
-                    <td className="py-3 px-3 text-slate-600 whitespace-nowrap">{it.requestedBy}</td>
-                    <td className="py-3 px-3 text-slate-600 whitespace-nowrap">{formatDate(it.requestedOn)}</td>
-                    <td className="py-3 px-3 text-slate-600 tabular-nums whitespace-nowrap">{it.waiting}</td>
-                    <td className="py-3 px-3 whitespace-nowrap">
+                    <td className="py-2.5 px-3 font-mono font-semibold text-[#174236] whitespace-nowrap">{it.approvalNo}</td>
+                    <td className="py-2.5 px-2.5 font-mono text-[12px] font-semibold text-[#0F1E36] whitespace-nowrap">{it.reference}</td>
+                    <td className="py-2.5 px-2.5 text-slate-700 max-w-[200px] truncate" title={it.summary}>{it.summary}</td>
+                    <td className="py-2.5 px-2.5 text-slate-600 whitespace-nowrap max-w-[120px] truncate" title={it.requestedBy}>{it.requestedBy}</td>
+                    <td className="py-2.5 px-2.5 text-slate-600 whitespace-nowrap">{formatDate(it.requestedOn)}</td>
+                    <td className="py-2.5 px-2 text-slate-600 tabular-nums whitespace-nowrap">{it.waiting}</td>
+                    <td className="py-2.5 px-2 whitespace-nowrap">
                       <StatusText status={it.approvalStatus} />
                     </td>
-                    <td className="py-3 px-4 text-right whitespace-nowrap">
+                    <td className="py-2.5 px-3 text-right whitespace-nowrap">
                       <div className="inline-flex items-center justify-end gap-1">
                         <button
                           type="button"
                           onClick={() => setViewItem(it)}
-                          className="inline-flex items-center gap-1 h-[28px] px-2.5 py-1 text-[12px] font-semibold leading-none rounded-md bg-white text-[#0F1E36] hover:bg-[#F4F8F6] border border-[#D4DFDA] cursor-pointer whitespace-nowrap"
+                          className="inline-flex items-center gap-1 h-[28px] px-2 text-[11.5px] font-semibold leading-none rounded-md bg-white text-[#0F1E36] hover:bg-[#F4F8F6] border border-[#D4DFDA] cursor-pointer whitespace-nowrap"
                         >
                           <Eye className="w-3 h-3 text-[#2F6F5E]" /> View
                         </button>
@@ -315,7 +309,7 @@ export function ApprovalsModule() {
                             type="button"
                             disabled={busyId === it.id}
                             onClick={() => handleApprove(it)}
-                            className="inline-flex items-center gap-1 h-[28px] px-2.5 py-1 text-[12px] font-semibold leading-none rounded-md bg-[#174236] hover:bg-[#1E5345] text-white disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                            className="inline-flex items-center gap-1 h-[28px] px-2 text-[11.5px] font-semibold leading-none rounded-md bg-[#174236] hover:bg-[#1E5345] text-white disabled:opacity-50 cursor-pointer whitespace-nowrap"
                           >
                             <Check className="w-3 h-3" /> Approve
                           </button>
@@ -325,7 +319,7 @@ export function ApprovalsModule() {
                             type="button"
                             disabled={busyId === it.id}
                             onClick={() => handleReject(it)}
-                            className="inline-flex items-center gap-1 h-[28px] px-2.5 py-1 text-[12px] font-semibold leading-none rounded-md bg-white text-red-600 hover:bg-red-50 border border-red-200 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                            className="inline-flex items-center gap-1 h-[28px] px-2 text-[11.5px] font-semibold leading-none rounded-md bg-white text-red-600 hover:bg-red-50 border border-red-200 disabled:opacity-50 cursor-pointer whitespace-nowrap"
                           >
                             <X className="w-3 h-3" /> Reject
                           </button>
