@@ -266,7 +266,7 @@ function ErpShell() {
         </div>
 
         {/* Grouped Navigation (fills available height with larger module text, no visible scrollbar) */}
-        <nav className="flex-1 overflow-y-auto no-scrollbar px-3 py-3 flex flex-col justify-between gap-2" aria-label="Main navigation">
+        <nav className="flex-1 overflow-y-auto no-scrollbar px-3 py-3 flex flex-col justify-start gap-4" aria-label="Main navigation">
           {visibleGroups.map((group) => (
             <div key={group.label} className="space-y-1">
               {expanded && (

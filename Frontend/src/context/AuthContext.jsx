@@ -10,7 +10,23 @@ const AuthContext = createContext(null);
 export function AuthProvider({ children }) {
   const [session, setSession] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [activeBranchId, setActiveBranchId] = useState('');
+  const [activeBranchId, setActiveBranchIdState] = useState(() => {
+    try {
+      return localStorage.getItem('paperflow_active_branch_id') || '';
+    } catch {
+      return '';
+    }
+  });
+  const setActiveBranchId = useCallback((valOrFn) => {
+    setActiveBranchIdState((prev) => {
+      const next = typeof valOrFn === 'function' ? valOrFn(prev) : valOrFn;
+      try {
+        if (next) localStorage.setItem('paperflow_active_branch_id', next);
+        else localStorage.removeItem('paperflow_active_branch_id');
+      } catch { /* ignore */ }
+      return next;
+    });
+  }, []);
   const [toasts, setToasts] = useState([]);
   const [confirmState, setConfirmState] = useState(null);
   // In-memory only: tracks passwords just created/reset during this session (cleared on logout/reload)
@@ -91,7 +107,9 @@ export function AuthProvider({ children }) {
       permissions: res.data.permissions || [],
     });
     const branches = res.data.accessible_branches || [];
-    setActiveBranchId(branches[0]?.branch_id || '');
+    setActiveBranchId((prev) =>
+      prev && branches.some((b) => b.branch_id === prev) ? prev : (branches[0]?.branch_id || '')
+    );
     toast('Signed in successfully.', 'success');
     return res.data;
   }, [toast]);

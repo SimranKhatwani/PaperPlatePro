@@ -204,14 +204,15 @@ export const assignRoleService = async (tenantId, userId, roleInput) => {
 
   const normalized = await normalizeRoleAssignment(tenantId, roleInput);
 
+  // Replace the existing assignment for this role if found so changing a user's
+  // assigned branch does not leave a stale branch entry behind (e.g. Unit 2 + Main).
   const existingIndex = user.role_assignments_embedded.findIndex(
-    (entry) =>
-      entry.role_name === normalized.role_name &&
-      entry.branch_id === normalized.branch_id &&
-      entry.branch_scope === normalized.branch_scope
+    (entry) => entry.role_name === normalized.role_name
   );
 
   if (existingIndex >= 0) {
+    user.role_assignments_embedded[existingIndex].branch_id = normalized.branch_id;
+    user.role_assignments_embedded[existingIndex].branch_scope = normalized.branch_scope;
     user.role_assignments_embedded[existingIndex].assigned_permissions =
       normalized.assigned_permissions;
   } else {
