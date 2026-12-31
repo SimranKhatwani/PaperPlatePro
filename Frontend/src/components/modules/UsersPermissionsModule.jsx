@@ -382,8 +382,8 @@ export function UsersPermissionsModule() {
         password: userForm.password,
         role_assignments_embedded: [{
           role_name: cleanRole,
-          branch_scope: cleanRole === 'TENANT_ADMIN' ? 'ALL' : 'ASSIGNED',
-          branch_id: cleanRole === 'TENANT_ADMIN' ? null : userForm.branch_id,
+          branch_scope: cleanRole === 'TENANT_ADMIN' || userForm.branch_id === 'ALL' ? 'ALL' : 'ASSIGNED',
+          branch_id: cleanRole === 'TENANT_ADMIN' || userForm.branch_id === 'ALL' ? null : userForm.branch_id,
           assigned_permissions: [],
         }],
       });
@@ -977,6 +977,7 @@ export function UsersPermissionsModule() {
           {String(userForm.role_name || '').trim().toUpperCase().replace(/\s+/g, '_') !== 'TENANT_ADMIN' && (
             <Field label="Branch" required>
               <select className={selectClass} required value={userForm.branch_id} onChange={(e) => setUserForm({ ...userForm, branch_id: e.target.value })}>
+                <option value="ALL">All Branches</option>
                 {branches.map((b) => <option key={b.branch_id} value={b.branch_id}>{b.branch_name}</option>)}
               </select>
             </Field>
