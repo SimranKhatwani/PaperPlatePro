@@ -27,6 +27,7 @@ import {
   Scale,
   BarChart3,
   Users as UsersIcon,
+  Settings,
 } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
@@ -150,10 +151,10 @@ const MODULE_PERMISSION_MATRIX = [
   {
     id: 'reports',
     label: 'Reports & Administration',
-    desc: 'Reports, audit logs & business settings',
+    desc: 'Financial, profitability & operational reports',
     icon: BarChart3,
-    read: ['reports:view', 'audit_logs:view'],
-    edit: ['settings:manage'],
+    read: ['reports:view'],
+    edit: [],
   },
   {
     id: 'users',
@@ -162,6 +163,14 @@ const MODULE_PERMISSION_MATRIX = [
     icon: UsersIcon,
     read: ['users:read'],
     edit: ['users:create', 'users:update', 'users:assign_role', 'branches:manage'],
+  },
+  {
+    id: 'settings',
+    label: 'Settings',
+    desc: 'Business settings & system audit history',
+    icon: Settings,
+    read: ['audit_logs:view'],
+    edit: ['settings:manage'],
   },
 ];
 
