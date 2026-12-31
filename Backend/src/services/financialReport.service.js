@@ -405,23 +405,26 @@ export const getFinancialReportService = async (tenantId, section, query = {}, a
     }, 0)
   );
 
-  // Financial adjustments (credit/debit notes — never double-counted with supplier payments)
+  // Financial adjustments (credit/debit notes + miscellaneous/custom operating expenses)
+  let operatingExpenses = 0;
   let otherIncome = 0;
   let otherExpenses = 0;
   for (const adj of adjustments) {
     const amt = toNumber(adj.taxable_amount || adj.total_amount || 0);
-    if (['SUPPLIER_CREDIT', 'OTHER_INCOME'].includes(adj.adjustment_type)) otherIncome += amt;
-    else otherExpenses += amt;
+    const t = String(adj.adjustment_type || '').toUpperCase();
+    if (['SUPPLIER_CREDIT', 'OTHER_INCOME'].includes(t)) otherIncome += amt;
+    else if (t === 'CUSTOMER_CREDIT' || t === 'CUSTOMER_DEBIT' || t === 'SUPPLIER_DEBIT') otherExpenses += amt;
+    else operatingExpenses += amt;
   }
 
   const pnl = computeProfitabilityMetrics({
     grossSalesExGst,
     salesReturnsExGst,
     cogs: totalCogs,
-    operatingExpenses: 0,
+    operatingExpenses,
     otherIncome,
     otherExpenses,
-    hasExpenseData: false, // Flag honestly since no standalone operating expense ledger collection exists
+    hasExpenseData: operatingExpenses > 0,
     hasIncompleteCosts: incompleteCogsFlag,
   });
 

@@ -30,16 +30,37 @@ import { convertUnitQty, effectiveConsumptionPerPiece } from '../../utils/yieldC
 import { formatINR } from '../../utils/calculations.js';
 
 const READ_STORAGE_KEY = 'paperflow_notif_read_ids';
+const PREV_SHORTAGES_KEY = 'paperflow_prev_rm_shortages';
+const RESTOCKED_NOTIFS_KEY = 'paperflow_restocked_notifs';
+const PREV_FG_STOCK_KEY = 'paperflow_prev_fg_stock';
+const FG_ADDED_NOTIFS_KEY = 'paperflow_fg_added_notifs';
 const RECENT_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+const RESTOCKED_TTL_MS = 3 * 24 * 60 * 60 * 1000;
 
-const loadReadIds = () => {
+const pushStoredEventNotif = (entry) => {
+  const existing = loadJsonStorage(FG_ADDED_NOTIFS_KEY, []).filter(
+    (n) => Date.now() - (n.createdAt || 0) <= RESTOCKED_TTL_MS
+  );
+  existing.unshift({ ...entry, createdAt: Date.now() });
+  saveJsonStorage(FG_ADDED_NOTIFS_KEY, existing.slice(0, 15));
+};
+
+const loadJsonStorage = (key, fallback) => {
   try {
-    const raw = localStorage.getItem(READ_STORAGE_KEY);
-    return raw ? new Set(JSON.parse(raw)) : new Set();
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
   } catch {
-    return new Set();
+    return fallback;
   }
 };
+
+const saveJsonStorage = (key, value) => {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch { /* ignore */ }
+};
+
+const loadReadIds = () => new Set(loadJsonStorage(READ_STORAGE_KEY, []));
 
 const getDayDiffFromToday = (dateVal) => {
   if (!dateVal) return null;
@@ -146,8 +167,15 @@ export function NotificationBell({ onNavigate }) {
         });
       }
 
-      // 2. Active Sales Order stock & raw material shortages (accounts for delivered_qty!)
+      // 2. Active Sales Order QC-approved Raw Material shortages + "Stock Now Available" transitions
       const activeOrders = orders.filter((o) => ['DRAFT', 'CONFIRMED', 'IN_PRODUCTION'].includes(o.status));
+      const activeOrderIds = new Set(activeOrders.map((o) => o.sales_order_id));
+      const prevShortages = loadJsonStorage(PREV_SHORTAGES_KEY, {});
+      const currentShortages = {};
+      const storedRestocked = loadJsonStorage(RESTOCKED_NOTIFS_KEY, []).filter(
+        (n) => Date.now() - (n.createdAt || 0) <= RESTOCKED_TTL_MS
+      );
+
       for (const so of activeOrders) {
         for (const line of so.items_embedded || []) {
           const fg = products.find((p) => p.product_id === line.product_id);
@@ -174,9 +202,9 @@ export function NotificationBell({ onNavigate }) {
             for (const b of fg.BOM_embedded || []) {
               const mat = materials.find((m) => m.material_id === b.material_id);
               const bomUnit = String(b.unit || mat?.unit || 'KG').toUpperCase();
-              const stockUnit = String(mat?.unit || bomUnit).toUpperCase();
+              const matStockUnit = String(mat?.unit || bomUnit).toUpperCase();
               const availRm = Math.max(0, Number(mat?.current_stock || 0));
-              const availInBom = convertUnitQty(availRm, stockUnit, bomUnit) ?? 0;
+              const availInBom = convertUnitQty(availRm, matStockUnit, bomUnit) ?? 0;
               const req = prodPcs * effectiveConsumptionPerPiece(b.quantity_per_unit, b.wastage_percent);
               const rmShort = Math.max(0, Number((req - availInBom).toFixed(3)));
               if (rmShort > 0.001) {
@@ -185,21 +213,115 @@ export function NotificationBell({ onNavigate }) {
             }
           }
 
+          const shortKey = `${so.sales_order_id}::${line.product_id}`;
+          const prodName = line.product_name || fg?.product_name || line.product_id;
+
           // Trigger alert ONLY when QC-approved Raw Material stock is insufficient.
           // Once QC-approved RM stock covers the BOM requirement, this alert disappears instantly.
           if (rmShorts.length > 0) {
+            currentShortages[shortKey] = {
+              salesOrderId: so.sales_order_id,
+              orderNumber: so.order_number,
+              productName: prodName,
+            };
             list.push({
               id: `so-short-${so.sales_order_id}-${line.product_id}-${rmShorts.join('|')}`,
               category: 'ALERTS',
               severity: 'high',
               priority: 1,
-              title: `RM shortage: ${so.order_number} (${line.product_name || fg?.product_name || line.product_id})`,
+              title: `RM shortage: ${so.order_number} (${prodName})`,
               detail: `QC-approved RM short: ${rmShorts.join(', ')}`,
               targetPage: 'production',
               icon: AlertTriangle,
             });
           }
         }
+      }
+
+      // Detect previously-short orders where QC-approved RM stock is NOW available
+      for (const [key, info] of Object.entries(prevShortages)) {
+        if (!currentShortages[key] && activeOrderIds.has(info.salesOrderId)) {
+          const alreadyRecent = storedRestocked.some(
+            (n) => n.shortKey === key && Date.now() - (n.createdAt || 0) < 5 * 60 * 1000
+          );
+          if (!alreadyRecent) {
+            storedRestocked.unshift({
+              id: `rm-ready-${key}-${Date.now()}`,
+              shortKey: key,
+              orderNumber: info.orderNumber,
+              productName: info.productName,
+              createdAt: Date.now(),
+            });
+          }
+        }
+      }
+      const trimmedRestocked = storedRestocked.slice(0, 10);
+      saveJsonStorage(PREV_SHORTAGES_KEY, currentShortages);
+      saveJsonStorage(RESTOCKED_NOTIFS_KEY, trimmedRestocked);
+
+      // Push "Stock Available for Production" notifications into the bell
+      for (const r of trimmedRestocked) {
+        if (currentShortages[r.shortKey]) continue; // hide if short again
+        list.push({
+          id: r.id,
+          category: 'ACTIVITY',
+          severity: 'success',
+          priority: 2,
+          sortTime: r.createdAt,
+          title: `Stock available: ${r.orderNumber} (${r.productName})`,
+          detail: 'QC-approved raw material is now ready for production.',
+          meta: formatRelative(r.createdAt),
+          targetPage: 'production',
+          icon: CheckCircle2,
+        });
+      }
+
+      // 2b. Finished Goods Stock Added notifications (zero extra API calls)
+      const prevFgStock = loadJsonStorage(PREV_FG_STOCK_KEY, null);
+      const storedFgAdded = loadJsonStorage(FG_ADDED_NOTIFS_KEY, []).filter(
+        (n) => Date.now() - (n.createdAt || 0) <= RESTOCKED_TTL_MS
+      );
+      const nextFgStock = {};
+      for (const fg of products) {
+        const pid = fg.product_id;
+        if (!pid) continue;
+        const curr = Math.max(0, Number(fg.current_stock || 0));
+        nextFgStock[pid] = curr;
+        if (prevFgStock && Object.prototype.hasOwnProperty.call(prevFgStock, pid)) {
+          const prev = Math.max(0, Number(prevFgStock[pid] || 0));
+          const delta = Number((curr - prev).toFixed(3));
+          if (delta > 0.001) {
+            const unit = String(fg.base_unit || fg.unit || 'PCS').toUpperCase();
+            storedFgAdded.unshift({
+              id: `fg-added-${pid}-${curr}-${Date.now()}`,
+              productName: fg.product_name || pid,
+              delta,
+              total: curr,
+              unit,
+              createdAt: Date.now(),
+            });
+          }
+        }
+      }
+      const trimmedFgAdded = storedFgAdded.slice(0, 10);
+      if (products.length > 0) {
+        saveJsonStorage(PREV_FG_STOCK_KEY, nextFgStock);
+      }
+      saveJsonStorage(FG_ADDED_NOTIFS_KEY, trimmedFgAdded);
+
+      for (const item of trimmedFgAdded) {
+        list.push({
+          id: item.id,
+          category: 'ACTIVITY',
+          severity: item.severity || 'success',
+          priority: 2,
+          sortTime: item.createdAt,
+          title: item.title || `Finished stock added: ${item.productName}`,
+          detail: item.detail || `+${item.delta} ${item.unit} added (Total: ${item.total} ${item.unit})`,
+          meta: formatRelative(item.createdAt),
+          targetPage: item.targetPage || 'inventory',
+          icon: PackageCheck,
+        });
       }
 
       // 3. Overdue / Due Today / Due Tomorrow — Sales Order Deliveries
@@ -381,16 +503,98 @@ export function NotificationBell({ onNavigate }) {
   }, [activeBranchId, can]);
 
   useEffect(() => {
-    loadNotifications({ force: true });
-    const timer = setInterval(() => loadNotifications({ force: true }), 60000);
+    loadNotifications();
+    const timer = setInterval(() => loadNotifications(), 120000);
     const onDataChanged = () => loadNotifications({ force: true });
-    const onFocus = () => loadNotifications({ force: true });
+    const onMutation = (e) => {
+      const { method, path, payload } = e.detail || {};
+      const p = String(path || '');
+      const d = payload?.data || payload || {};
+      let event = null;
+
+      if (method === 'POST' && p.startsWith('/packaging')) {
+        const qty = d.packaging?.packed_qty || d.packed_qty || '';
+        event = {
+          id: `evt-pkg-${Date.now()}`,
+          title: 'Finished stock added (Packaging)',
+          detail: qty ? `${qty} packed and moved to Finished Goods stock.` : 'New packed stock added to Finished Goods.',
+          targetPage: 'inventory',
+        };
+      } else if (method === 'POST' && p.includes('/stock-adjustments')) {
+        const qty = d.quantity ?? d.adjusted_qty ?? d.delta ?? '';
+        const itemType = String(d.item_type || '').toUpperCase() === 'FINISHED_GOOD' ? 'Finished Good' : 'Stock';
+        event = {
+          id: `evt-adj-${Date.now()}`,
+          title: `${itemType} updated`,
+          detail: qty !== '' ? `Adjustment posted (Qty: ${qty}).` : 'Stock balance updated in Stock Ledger.',
+          targetPage: 'inventory',
+        };
+      } else if (method === 'POST' && p.startsWith('/grns') && !p.includes('/attachment')) {
+        const num = d.grn?.grn_number || d.grn_number || '';
+        event = {
+          id: `evt-grn-${Date.now()}`,
+          title: num ? `GRN received: ${num}` : 'New GRN received',
+          detail: 'Material receipt recorded and queued for QC.',
+          targetPage: 'purchase',
+        };
+      } else if ((method === 'POST' || method === 'PUT') && p.startsWith('/qc-inspections')) {
+        const status = d.inspection?.status || d.status || '';
+        event = {
+          id: `evt-qc-${Date.now()}`,
+          title: status ? `QC updated: ${status}` : 'QC inspection saved',
+          detail: 'Stock / workflow status synced.',
+          targetPage: 'qc',
+        };
+      } else if (method === 'POST' && p.startsWith('/purchase-orders')) {
+        const num = d.po_number || d.purchase_order?.po_number || '';
+        event = {
+          id: `evt-po-${Date.now()}`,
+          title: num ? `Purchase Order created: ${num}` : 'New Purchase Order created',
+          detail: 'Purchase workflow updated.',
+          targetPage: 'purchase',
+        };
+      } else if (method === 'POST' && p.startsWith('/sales-invoices')) {
+        const num = d.invoice_number || d.invoice?.invoice_number || '';
+        event = {
+          id: `evt-inv-${Date.now()}`,
+          title: num ? `Invoice generated: ${num}` : 'New Tax Invoice generated',
+          detail: 'Ready for print or dispatch.',
+          targetPage: 'sales',
+        };
+      } else if (method === 'POST' && p.startsWith('/dispatches')) {
+        event = {
+          id: `evt-disp-${Date.now()}`,
+          title: 'Dispatch recorded',
+          detail: 'Finished goods dispatched to customer.',
+          targetPage: 'sales',
+        };
+      }
+
+      if (event) {
+        pushStoredEventNotif(event);
+        setAlerts((prev) => [
+          {
+            id: event.id,
+            category: 'ACTIVITY',
+            severity: 'success',
+            priority: 2,
+            sortTime: Date.now(),
+            title: event.title,
+            detail: event.detail,
+            meta: 'Just now',
+            targetPage: event.targetPage,
+            icon: PackageCheck,
+          },
+          ...prev,
+        ]);
+      }
+    };
     window.addEventListener('paperflow:data-changed', onDataChanged);
-    window.addEventListener('focus', onFocus);
+    window.addEventListener('paperflow:mutation', onMutation);
     return () => {
       clearInterval(timer);
       window.removeEventListener('paperflow:data-changed', onDataChanged);
-      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('paperflow:mutation', onMutation);
     };
   }, [loadNotifications]);
 

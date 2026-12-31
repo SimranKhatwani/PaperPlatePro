@@ -2,10 +2,10 @@
  * @file Production-ready rate-limiting middleware for PaperFlow ERP.
  *
  * Limits:
- *  - General API (reads + standard browsing): 300 req / 15 min per authenticated user (tenant-aware)
- *  - Write API (POST/PUT/PATCH/DELETE):       120 req / 15 min per authenticated user
- *  - Login endpoints:                          10 attempts / 15 min per IP
- *  - Password reset / change endpoints:         5 attempts / 1 hour per IP
+ *  - General API (reads + standard browsing): 2000 req / 15 min per authenticated user (tenant-aware)
+ *  - Write API (POST/PUT/PATCH/DELETE):        500 req / 15 min per authenticated user
+ *  - Login endpoints:                           20 attempts / 15 min per IP
+ *  - Password reset / change endpoints:         10 attempts / 1 hour per IP
  *
  * Note on multi-instance production scaling:
  *   When running behind a load balancer with multiple Node processes, set REDIS_URL
@@ -97,10 +97,10 @@ const isHealthOrPreflight = (req) => {
   return url.startsWith('/api/v1/health');
 };
 
-// General API limiter: 300 requests / 15 minutes per authenticated user (falls back to IP)
+// General API limiter: 2000 requests / 15 minutes per authenticated user (falls back to IP)
 export const generalApiLimiter = rateLimit({
   windowMs: FIFTEEN_MINUTES_MS,
-  max: 300,
+  max: 2000,
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: resolveUserOrIpKey,
@@ -110,10 +110,10 @@ export const generalApiLimiter = rateLimit({
   ),
 });
 
-// Write API limiter: 120 mutations / 15 minutes per authenticated user
+// Write API limiter: 500 mutations / 15 minutes per authenticated user
 export const writeApiLimiter = rateLimit({
   windowMs: FIFTEEN_MINUTES_MS,
-  max: 120,
+  max: 500,
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: resolveUserOrIpKey,
@@ -126,10 +126,10 @@ export const writeApiLimiter = rateLimit({
   ),
 });
 
-// Login limiter: 10 attempts / 15 minutes per IP
+// Login limiter: 20 attempts / 15 minutes per IP
 export const loginLimiter = rateLimit({
   windowMs: FIFTEEN_MINUTES_MS,
-  max: 10,
+  max: 20,
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: (req) => `login:${extractIp(req)}`,
@@ -138,10 +138,10 @@ export const loginLimiter = rateLimit({
   ),
 });
 
-// Password reset / change limiter: 5 attempts / 1 hour per IP
+// Password reset / change limiter: 10 attempts / 1 hour per IP
 export const passwordResetLimiter = rateLimit({
   windowMs: ONE_HOUR_MS,
-  max: 5,
+  max: 10,
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: (req) => `pwreset:${extractIp(req)}`,

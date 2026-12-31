@@ -953,7 +953,7 @@ export function MasterDataModule() {
           )}
 
           <div className="bg-white rounded-xl border border-[#DCE5E1] shadow-[0_1px_3px_rgba(15,30,54,0.03)] overflow-hidden">
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto no-scrollbar">
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="bg-[#F5F9F7] border-b border-[#DCE5E1] text-slate-500">
@@ -1082,7 +1082,7 @@ export function MasterDataModule() {
           )}
 
           <div className="bg-white rounded-xl border border-[#DCE5E1] shadow-[0_1px_3px_rgba(15,30,54,0.03)] overflow-hidden">
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto no-scrollbar">
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="bg-[#F5F9F7] border-b border-[#DCE5E1] text-slate-500">
@@ -1214,7 +1214,7 @@ export function MasterDataModule() {
           )}
 
           <div className="bg-white rounded-xl border border-[#DCE5E1] shadow-[0_1px_3px_rgba(15,30,54,0.03)] overflow-hidden">
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto no-scrollbar">
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="bg-[#F5F9F7] border-b border-[#DCE5E1] text-slate-500">

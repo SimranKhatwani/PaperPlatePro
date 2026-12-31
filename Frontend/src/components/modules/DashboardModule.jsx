@@ -585,7 +585,7 @@ export function DashboardModule({ onNavigate }) {
             </button>
           </div>
 
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto no-scrollbar">
             {recentBills.length === 0 ? (
               <div className="px-5 py-12 text-center">
                 <div className="w-11 h-11 rounded-full bg-[#F1F6F4] text-[#2F6F5E] flex items-center justify-center mx-auto mb-2.5">
@@ -653,7 +653,7 @@ export function DashboardModule({ onNavigate }) {
             </button>
           </div>
 
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto no-scrollbar">
             {recentPayments.length === 0 ? (
               <div className="px-5 py-12 text-center">
                 <div className="w-11 h-11 rounded-full bg-[#F1F6F4] text-[#2F6F5E] flex items-center justify-center mx-auto mb-2.5">

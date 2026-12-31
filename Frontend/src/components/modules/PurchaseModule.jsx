@@ -950,7 +950,7 @@ export function PurchaseModule() {
 
       {/* Main Tables */}
       <div className="bg-white rounded-xl border border-[#DCE5E1] shadow-[0_1px_3px_rgba(15,30,54,0.03)] overflow-hidden">
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto no-scrollbar">
           {tab === 'pos' && (
             <table className="w-full text-left border-collapse">
               <thead>
@@ -1185,7 +1185,7 @@ export function PurchaseModule() {
               )}
             </div>
 
-            <div className="rounded-xl border border-[#DCE5E1] overflow-x-auto">
+            <div className="rounded-xl border border-[#DCE5E1] overflow-x-auto no-scrollbar">
               <table className="w-full text-left border-collapse text-[13px]">
                 <thead>
                   <tr className="bg-[#F5F9F7] border-b border-[#DCE5E1] text-slate-500 text-[11px] uppercase">
@@ -1919,7 +1919,7 @@ export function PurchaseModule() {
               {/* GRN Bills */}
               <div className="space-y-1.5">
                 <p className="text-[11.5px] font-bold uppercase tracking-wider text-slate-500">GRN Bills ({grnsList.length})</p>
-                <div className="rounded-xl border border-[#DCE5E1] overflow-x-auto">
+                <div className="rounded-xl border border-[#DCE5E1] overflow-x-auto no-scrollbar">
                   <table className="w-full text-left border-collapse text-[12.5px]">
                     <thead>
                       <tr className="bg-[#F5F9F7] border-b border-[#DCE5E1] text-slate-500 text-[11px] uppercase">
@@ -1951,7 +1951,7 @@ export function PurchaseModule() {
               {adjList.length > 0 && (
                 <div className="space-y-1.5">
                   <p className="text-[11.5px] font-bold uppercase tracking-wider text-slate-500">Financial Adjustments ({adjList.length})</p>
-                  <div className="rounded-xl border border-[#DCE5E1] overflow-x-auto">
+                  <div className="rounded-xl border border-[#DCE5E1] overflow-x-auto no-scrollbar">
                     <table className="w-full text-left border-collapse text-[12.5px]">
                       <thead>
                         <tr className="bg-[#F5F9F7] border-b border-[#DCE5E1] text-slate-500 text-[11px] uppercase">
@@ -1981,7 +1981,7 @@ export function PurchaseModule() {
               {/* Payments Made */}
               <div className="space-y-1.5">
                 <p className="text-[11.5px] font-bold uppercase tracking-wider text-slate-500">Payments Made ({payList.length})</p>
-                <div className="rounded-xl border border-[#DCE5E1] overflow-x-auto">
+                <div className="rounded-xl border border-[#DCE5E1] overflow-x-auto no-scrollbar">
                   <table className="w-full text-left border-collapse text-[12.5px]">
                     <thead>
                       <tr className="bg-[#F5F9F7] border-b border-[#DCE5E1] text-slate-500 text-[11px] uppercase">
@@ -2022,7 +2022,7 @@ export function PurchaseModule() {
               {retList.length > 0 && (
                 <div className="space-y-1.5">
                   <p className="text-[11.5px] font-bold uppercase tracking-wider text-slate-500">Purchase Returns ({retList.length})</p>
-                  <div className="rounded-xl border border-[#DCE5E1] overflow-x-auto">
+                  <div className="rounded-xl border border-[#DCE5E1] overflow-x-auto no-scrollbar">
                     <table className="w-full text-left border-collapse text-[12.5px]">
                       <thead>
                         <tr className="bg-[#F5F9F7] border-b border-[#DCE5E1] text-slate-500 text-[11px] uppercase">

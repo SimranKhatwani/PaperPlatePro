@@ -15,8 +15,9 @@ import { logAudit } from './auditLog.service.js';
 
 export const createFinancialAdjustmentService = async (tenantId, branchId, payload, actorUserId) => {
   return withTransaction(async (session) => {
-    const adjType = payload.adjustment_type.toUpperCase();
+    const adjType = payload.adjustment_type.trim().toUpperCase();
     const isCustomerAdj = adjType.startsWith('CUSTOMER_');
+    const isSupplierAdj = adjType.startsWith('SUPPLIER_');
     let customerId = null;
     let supplierId = null;
 
@@ -27,13 +28,19 @@ export const createFinancialAdjustmentService = async (tenantId, branchId, paylo
       const customer = await Customer.findOne({ tenant_id: tenantId, customer_id: payload.customer_id }).session(session).lean();
       if (!customer) throw new ApiError(404, 'Customer not found.');
       customerId = customer.customer_id;
-    } else {
+    } else if (isSupplierAdj) {
       if (!payload.supplier_id || payload.customer_id) {
         throw new ApiError(400, `${adjType} must populate supplier_id only.`);
       }
       const supplier = await Supplier.findOne({ tenant_id: tenantId, supplier_id: payload.supplier_id }).session(session).lean();
       if (!supplier) throw new ApiError(404, 'Supplier not found.');
       supplierId = supplier.supplier_id;
+    }
+
+    const referenceType = (payload.reference_type || 'GENERAL').toUpperCase();
+    const referenceId = String(payload.reference_id || '').trim() || (!isCustomerAdj && !isSupplierAdj ? 'MISC' : '');
+    if ((isCustomerAdj || isSupplierAdj) && !referenceId) {
+      throw new ApiError(400, `Reference ID is required for ${adjType}.`);
     }
 
     const taxable = round2(payload.taxable_amount);
@@ -59,8 +66,8 @@ export const createFinancialAdjustmentService = async (tenantId, branchId, paylo
           supplier_id: supplierId,
           adjustment_number: adjNumber,
           adjustment_type: adjType,
-          reference_type: payload.reference_type.toUpperCase(),
-          reference_id: payload.reference_id.trim(),
+          reference_type: referenceType,
+          reference_id: referenceId,
           adjustment_date: payload.adjustment_date ? new Date(payload.adjustment_date) : new Date(),
           amount: String(totalAmount),
           taxable_amount: String(taxable),

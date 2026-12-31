@@ -25,6 +25,7 @@ import {
   Building2,
   ChevronRight,
   CheckSquare,
+  Settings,
 } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext.jsx';
 import { LoginPage } from './components/auth/LoginPage.jsx';
@@ -45,6 +46,7 @@ import { ReturnsModule } from './components/modules/ReturnsModule.jsx';
 import { FinancialAdjustmentsModule } from './components/modules/FinancialAdjustmentsModule.jsx';
 import { ReportsAdminModule } from './components/modules/ReportsAdminModule.jsx';
 import { UsersPermissionsModule } from './components/modules/UsersPermissionsModule.jsx';
+import { SettingsModule } from './components/modules/SettingsModule.jsx';
 
 const NAV_GROUPS = [
   {
@@ -76,8 +78,9 @@ const NAV_GROUPS = [
   {
     label: 'Administration',
     items: [
-      { id: 'reports', path: '/reports', label: 'Reports & Administration', icon: BarChart3, perms: ['reports:view', 'audit_logs:view', 'settings:manage'] },
+      { id: 'reports', path: '/reports', label: 'Reports & Administration', icon: BarChart3, perms: ['reports:view'] },
       { id: 'users', path: '/users', label: 'User & Permissions', icon: Users, perms: ['users:read', 'branches:manage'] },
+      { id: 'settings', path: '/settings', label: 'Settings', icon: Settings, perms: ['settings:manage', 'audit_logs:view'] },
     ],
   },
 ];
@@ -203,6 +206,7 @@ function ErpShell() {
       case 'financial-adjustments': return <FinancialAdjustmentsModule />;
       case 'reports': return <ReportsAdminModule />;
       case 'users': return <UsersPermissionsModule />;
+      case 'settings': return <SettingsModule />;
       default: return <DashboardModule onNavigate={navigate} />;
     }
   };

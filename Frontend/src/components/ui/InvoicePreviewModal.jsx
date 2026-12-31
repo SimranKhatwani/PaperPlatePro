@@ -101,7 +101,7 @@ export function InvoicePreviewModal({ invoice, context = {}, onClose, onPost = n
       </div>
 
       {/* Scrollable Preview Canvas */}
-      <div className="print-overlay-scroll flex-1 overflow-auto p-4 sm:p-6 flex justify-center items-start">
+      <div className="print-overlay-scroll flex-1 overflow-auto no-scrollbar p-4 sm:p-6 flex justify-center items-start">
         <div
           className="print-invoice-root bg-white shadow-xl border border-[#CBD5D1] w-full max-w-[210mm] origin-top transition-transform duration-150"
           style={zoom !== 1 ? { transform: `scale(${zoom})`, marginBottom: zoom > 1 ? `${(zoom - 1) * 100}%` : 0 } : undefined}

@@ -809,20 +809,20 @@ export function ProductionModule() {
       label: 'Customer',
       render: (r) => {
         const so = r._salesOrder || soById(r.sales_order_id);
-        return so ? <span className="font-semibold text-[#0F1E36] whitespace-nowrap">{customerName(so.customer_id)}</span> : '—';
+        return so ? <span className="font-semibold text-[#0F1E36] max-w-[140px] block leading-snug">{customerName(so.customer_id)}</span> : '—';
       },
     },
     {
       key: 'products',
       label: 'Product(s)',
-      render: (r) => <span className="text-[12.5px] text-slate-700">{productSummary(r)}</span>,
+      render: (r) => <span className="text-[12.5px] text-slate-700 max-w-[170px] block leading-snug">{productSummary(r)}</span>,
     },
     {
       key: 'delivery_date',
-      label: 'Delivery Date',
+      label: 'Delivery',
       render: (r) => {
         const so = r._salesOrder || soById(r.sales_order_id);
-        return so?.expected_delivery_date ? formatDate(so.expected_delivery_date) : '—';
+        return so?.expected_delivery_date ? <span className="whitespace-nowrap">{formatDate(so.expected_delivery_date)}</span> : '—';
       },
     },
     {
@@ -890,9 +890,10 @@ export function ProductionModule() {
             <button
               type="button"
               onClick={() => openSendToQc(r)}
+              title="Send to Outbound QC"
               className="inline-flex items-center justify-center h-[28px] px-2.5 py-1 text-[12px] font-semibold leading-none rounded-md bg-[#174236] hover:bg-[#1E5345] text-white cursor-pointer whitespace-nowrap"
             >
-              Send to Outbound QC
+              Send to QC
             </button>
           )}
         </div>
@@ -1324,7 +1325,7 @@ export function ProductionModule() {
                 <Plus className="w-3.5 h-3.5" /> Add Material
               </Button>
             </div>
-            <div className="rounded-xl border border-[#DCE5E1] overflow-x-auto">
+            <div className="rounded-xl border border-[#DCE5E1] overflow-x-auto no-scrollbar">
               <table className="w-full text-left border-collapse text-[12.5px]">
                 <thead>
                   <tr className="bg-[#F5F9F7] border-b border-[#DCE5E1] text-slate-500 text-[11px] uppercase">

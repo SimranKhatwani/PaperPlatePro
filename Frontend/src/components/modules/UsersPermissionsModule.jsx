@@ -792,7 +792,7 @@ export function UsersPermissionsModule() {
                 )}
               </div>
 
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto no-scrollbar">
                 <table className="w-full text-left border-collapse">
                   <thead>
                     <tr className="bg-[#F5F9F7] border-b border-[#DCE5E1]">

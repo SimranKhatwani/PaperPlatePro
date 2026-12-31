@@ -108,7 +108,7 @@ export function DataTable({
       </div>
 
       {/* Table */}
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto no-scrollbar">
         <table className="w-full text-left border-collapse">
           <thead>
             <tr className="bg-[#F5F9F7] border-b border-[#DCE5E1]">
@@ -118,7 +118,7 @@ export function DataTable({
                 return (
                   <th
                     key={col.key}
-                    className={`px-5 py-3.5 text-[12.5px] font-bold uppercase tracking-wider text-slate-500 whitespace-nowrap ${align} ${col.className || ''}`}
+                    className={`px-3 py-3 text-[11.5px] font-bold uppercase tracking-wider text-slate-500 whitespace-nowrap ${align} ${col.className || ''}`}
                   >
                     {col.sortable !== false && col.key !== 'actions' ? (
                       <button
@@ -169,7 +169,7 @@ export function DataTable({
                     return (
                       <td
                         key={col.key}
-                        className={`px-5 py-3.5 text-[14px] text-slate-700 align-middle ${align} ${col.cellClassName || ''}`}
+                        className={`px-3 py-3 text-[13px] text-slate-700 align-middle ${align} ${col.cellClassName || ''}`}
                       >
                         {col.render ? col.render(row) : row[col.key] ?? '—'}
                       </td>

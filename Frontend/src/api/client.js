@@ -18,13 +18,18 @@ const getCache = new Map();
 let globalRateLimitUntil = 0;
 let dataChangedTimer = null;
 
-const notifyDataChanged = (method, path) => {
+const notifyDataChanged = (method, path, payload) => {
   if (typeof window === 'undefined') return;
-  if (String(path || '').startsWith('/auth')) return;
+  const cleanPath = String(path || '');
+  if (cleanPath.startsWith('/auth')) return;
+  // Emit instant mutation event immediately so the Notification Bell never misses an action
+  window.dispatchEvent(
+    new CustomEvent('paperflow:mutation', { detail: { method, path: cleanPath, payload } })
+  );
   if (dataChangedTimer) clearTimeout(dataChangedTimer);
   dataChangedTimer = setTimeout(() => {
     dataChangedTimer = null;
-    window.dispatchEvent(new CustomEvent('paperflow:data-changed', { detail: { method, path } }));
+    window.dispatchEvent(new CustomEvent('paperflow:data-changed', { detail: { method, path: cleanPath } }));
   }, 600);
 };
 
@@ -129,8 +134,8 @@ export async function apiRequest(path, { method = 'GET', body, branchId, params,
       if (res.status === 429) {
         const retrySecs = parseRetryAfterSeconds(res, payload);
         err.retryAfterSeconds = retrySecs;
-        // Apply a brief cooldown (capped at 60s on client side so UI recovers cleanly)
-        globalRateLimitUntil = Date.now() + Math.min(retrySecs, 60) * 1000;
+        // Apply a brief cooldown (capped at 15s on client side so UI recovers cleanly)
+        globalRateLimitUntil = Date.now() + Math.min(retrySecs, 15) * 1000;
       }
       throw err;
     }
@@ -142,7 +147,7 @@ export async function apiRequest(path, { method = 'GET', body, branchId, params,
     } else {
       // Any write mutation invalidates cached GET responses so lists stay fresh
       getCache.clear();
-      notifyDataChanged(upperMethod, path);
+      notifyDataChanged(upperMethod, path, payload);
     }
 
     return payload;

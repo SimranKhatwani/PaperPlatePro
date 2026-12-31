@@ -26,7 +26,7 @@ export function FinancialAdjustmentsModule() {
   const [error, setError] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
   const [viewAdj, setViewAdj] = useState(null);
-  const [form, setForm] = useState({ adjustment_type: 'CUSTOMER_CREDIT', customer_id: '', supplier_id: '', reference_type: 'SALES_INVOICE', reference_id: '', taxable_amount: '', CGST: 0, SGST: 0, IGST: 0, reason: '' });
+  const [form, setForm] = useState({ adjustment_type: 'CUSTOMER_CREDIT', custom_type: '', customer_id: '', supplier_id: '', reference_type: 'SALES_INVOICE', reference_id: '', taxable_amount: '', CGST: 0, SGST: 0, IGST: 0, reason: '' });
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -80,24 +80,34 @@ export function FinancialAdjustmentsModule() {
   }, [load]);
 
   const isCustomer = form.adjustment_type.startsWith('CUSTOMER_');
+  const isSupplier = form.adjustment_type.startsWith('SUPPLIER_');
+  const isPartyAdjustment = isCustomer || isSupplier;
 
   const handleCreate = async (e) => {
     e.preventDefault();
+    const resolvedType =
+      form.adjustment_type === 'CUSTOM'
+        ? String(form.custom_type || '').trim().toUpperCase().replace(/\s+/g, '_')
+        : form.adjustment_type;
+    if (!resolvedType || resolvedType.length < 2) {
+      toast('Please enter a valid adjustment type.', 'error');
+      return;
+    }
     try {
       await api.post('/financial-adjustments', {
         branch_id: activeBranchId,
-        adjustment_type: form.adjustment_type,
+        adjustment_type: resolvedType,
         customer_id: isCustomer ? form.customer_id : null,
-        supplier_id: !isCustomer ? form.supplier_id : null,
-        reference_type: form.reference_type,
-        reference_id: form.reference_id,
+        supplier_id: isSupplier ? form.supplier_id : null,
+        reference_type: isPartyAdjustment ? form.reference_type : 'GENERAL',
+        reference_id: isPartyAdjustment ? form.reference_id : (form.reference_id?.trim() || 'MISC'),
         taxable_amount: Number(form.taxable_amount),
         CGST: Number(form.CGST || 0),
         SGST: Number(form.SGST || 0),
         IGST: Number(form.IGST || 0),
         reason: form.reason,
       });
-      toast('Financial adjustment applied to outstanding balance.');
+      toast(isPartyAdjustment ? 'Financial adjustment applied to outstanding balance.' : `${resolvedType.replace(/_/g, ' ')} recorded.`);
       setCreateOpen(false);
       load();
     } catch (err) {
@@ -249,7 +259,7 @@ export function FinancialAdjustmentsModule() {
         actions={
           <div className="flex gap-2">
             <Button variant="secondary" size="sm" onClick={load}><RefreshCw className="w-3.5 h-3.5" /> Refresh</Button>
-            {can('financial_adjustments:create') && <Button variant="primary" size="sm" onClick={() => { setForm({ adjustment_type: 'CUSTOMER_CREDIT', customer_id: customers[0]?.customer_id || '', supplier_id: suppliers[0]?.supplier_id || '', reference_type: 'SALES_INVOICE', reference_id: '', taxable_amount: '', CGST: 0, SGST: 0, IGST: 0, reason: '' }); setCreateOpen(true); }}><Plus className="w-3.5 h-3.5" /> New Adjustment</Button>}
+            {can('financial_adjustments:create') && <Button variant="primary" size="sm" onClick={() => { setForm({ adjustment_type: 'CUSTOMER_CREDIT', custom_type: '', customer_id: customers[0]?.customer_id || '', supplier_id: suppliers[0]?.supplier_id || '', reference_type: 'SALES_INVOICE', reference_id: '', taxable_amount: '', CGST: 0, SGST: 0, IGST: 0, reason: '' }); setCreateOpen(true); }}><Plus className="w-3.5 h-3.5" /> New Adjustment</Button>}
           </div>
         }
       />
@@ -257,41 +267,65 @@ export function FinancialAdjustmentsModule() {
 
       <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Create Financial Adjustment">
         <form onSubmit={handleCreate} className="space-y-3">
-          <Field label="Type"><select className={selectClass} value={form.adjustment_type} onChange={(e) => setForm({ ...form, adjustment_type: e.target.value })}><option>CUSTOMER_CREDIT</option><option>CUSTOMER_DEBIT</option><option>SUPPLIER_CREDIT</option><option>SUPPLIER_DEBIT</option></select></Field>
-          {isCustomer ? (
-            <Field label="Customer" required><select className={selectClass} required value={form.customer_id} onChange={(e) => setForm({ ...form, customer_id: e.target.value })}>{customers.map((c) => <option key={c.customer_id} value={c.customer_id}>{c.customer_name}</option>)}</select></Field>
-          ) : (
-            <Field label="Supplier" required><select className={selectClass} required value={form.supplier_id} onChange={(e) => setForm({ ...form, supplier_id: e.target.value })}>{suppliers.map((s) => <option key={s.supplier_id} value={s.supplier_id}>{s.supplier_name}</option>)}</select></Field>
-          )}
-          <Field label="Reference Type">
-            <select
-              className={selectClass}
-              value={form.reference_type}
-              onChange={(e) => setForm({ ...form, reference_type: e.target.value, reference_id: '' })}
-            >
-              <option value="SALES_INVOICE">SALES_INVOICE</option>
-              <option value="GRN">GRN</option>
-              <option value="PO">PO (Purchase Order)</option>
-              <option value="RETURN">RETURN</option>
-              <option value="PAYMENT">PAYMENT</option>
-              <option value="GENERAL">GENERAL</option>
+          <Field label="Type">
+            <select className={selectClass} value={form.adjustment_type} onChange={(e) => setForm({ ...form, adjustment_type: e.target.value, reference_id: '' })}>
+              <option value="CUSTOMER_CREDIT">CUSTOMER_CREDIT</option>
+              <option value="CUSTOMER_DEBIT">CUSTOMER_DEBIT</option>
+              <option value="SUPPLIER_CREDIT">SUPPLIER_CREDIT</option>
+              <option value="SUPPLIER_DEBIT">SUPPLIER_DEBIT</option>
+              <option value="MISCELLANEOUS_EXPENSE">MISCELLANEOUS_EXPENSE</option>
+              <option value="CUSTOM">Other (Enter Manually)</option>
             </select>
           </Field>
-          {form.reference_type === 'GENERAL' ? (
-            <Field label="Reference ID" required>
-              <input className={inputClass} required placeholder="Enter reference note / ID" value={form.reference_id} onChange={(e) => setForm({ ...form, reference_id: e.target.value })} />
-            </Field>
-          ) : (
-            <Field label={`Select ${form.reference_type}`} required>
-              <select className={selectClass} required value={form.reference_id} onChange={(e) => setForm({ ...form, reference_id: e.target.value })}>
-                <option value="">-- Select {form.reference_type} --</option>
-                {refOptionsForType(form.reference_type).map((opt) => (
-                  <option key={opt.value} value={opt.value}>{opt.label}</option>
-                ))}
-              </select>
+          {form.adjustment_type === 'CUSTOM' && (
+            <Field label="Custom Adjustment / Expense Type" required>
+              <input
+                className={inputClass}
+                required
+                placeholder="e.g. ELECTRICITY, FACTORY_RENT, FREIGHT"
+                value={form.custom_type}
+                onChange={(e) => setForm({ ...form, custom_type: e.target.value })}
+              />
             </Field>
           )}
-          <Field label="Taxable Amount" required><input type="number" step="0.01" required className={inputClass} value={form.taxable_amount} onChange={(e) => setForm({ ...form, taxable_amount: e.target.value })} /></Field>
+          {isPartyAdjustment && (
+            <>
+              {isCustomer ? (
+                <Field label="Customer" required><select className={selectClass} required value={form.customer_id} onChange={(e) => setForm({ ...form, customer_id: e.target.value })}>{customers.map((c) => <option key={c.customer_id} value={c.customer_id}>{c.customer_name}</option>)}</select></Field>
+              ) : (
+                <Field label="Supplier" required><select className={selectClass} required value={form.supplier_id} onChange={(e) => setForm({ ...form, supplier_id: e.target.value })}>{suppliers.map((s) => <option key={s.supplier_id} value={s.supplier_id}>{s.supplier_name}</option>)}</select></Field>
+              )}
+              <Field label="Reference Type">
+                <select
+                  className={selectClass}
+                  value={form.reference_type}
+                  onChange={(e) => setForm({ ...form, reference_type: e.target.value, reference_id: '' })}
+                >
+                  <option value="SALES_INVOICE">SALES_INVOICE</option>
+                  <option value="GRN">GRN</option>
+                  <option value="PO">PO (Purchase Order)</option>
+                  <option value="RETURN">RETURN</option>
+                  <option value="PAYMENT">PAYMENT</option>
+                  <option value="GENERAL">GENERAL</option>
+                </select>
+              </Field>
+              {form.reference_type === 'GENERAL' ? (
+                <Field label="Reference ID" required>
+                  <input className={inputClass} required placeholder="Enter reference note / ID" value={form.reference_id} onChange={(e) => setForm({ ...form, reference_id: e.target.value })} />
+                </Field>
+              ) : (
+                <Field label={`Select ${form.reference_type}`} required>
+                  <select className={selectClass} required value={form.reference_id} onChange={(e) => setForm({ ...form, reference_id: e.target.value })}>
+                    <option value="">-- Select {form.reference_type} --</option>
+                    {refOptionsForType(form.reference_type).map((opt) => (
+                      <option key={opt.value} value={opt.value}>{opt.label}</option>
+                    ))}
+                  </select>
+                </Field>
+              )}
+            </>
+          )}
+          <Field label={isPartyAdjustment ? 'Taxable Amount' : 'Amount'} required><input type="number" step="0.01" required className={inputClass} value={form.taxable_amount} onChange={(e) => setForm({ ...form, taxable_amount: e.target.value })} /></Field>
           <Field label="Reason" required><input className={inputClass} required value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} /></Field>
           <div className="flex justify-end gap-2 pt-2"><Button variant="secondary" type="button" onClick={() => setCreateOpen(false)}>Cancel</Button><Button variant="primary" type="submit">Create</Button></div>
         </form>

@@ -454,11 +454,11 @@ export const createReturnSchema = {
 export const createFinancialAdjustmentSchema = {
   body: z.object({
     branch_id: z.string().trim().min(1),
-    adjustment_type: z.enum(['CUSTOMER_CREDIT', 'CUSTOMER_DEBIT', 'SUPPLIER_CREDIT', 'SUPPLIER_DEBIT']),
+    adjustment_type: z.string().trim().min(2).max(80),
     customer_id: z.string().trim().nullable().optional(),
     supplier_id: z.string().trim().nullable().optional(),
-    reference_type: z.enum(['SALES_INVOICE', 'GRN', 'PO', 'RETURN', 'PAYMENT', 'GENERAL']),
-    reference_id: z.string().trim().min(1),
+    reference_type: z.enum(['SALES_INVOICE', 'GRN', 'PO', 'RETURN', 'PAYMENT', 'GENERAL']).optional(),
+    reference_id: z.string().trim().optional().nullable(),
     adjustment_date: z.string().optional(),
     taxable_amount: nonNegNum,
     CGST: nonNegNum.optional(),

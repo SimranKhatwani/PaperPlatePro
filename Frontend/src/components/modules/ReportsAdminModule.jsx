@@ -7,9 +7,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   BarChart3,
-  Eye,
   RefreshCw,
-  Save,
 } from 'lucide-react';
 import {
   Bar,
@@ -23,10 +21,9 @@ import {
 } from 'recharts';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { Button, Field, inputClass, Modal, PageHeader, sanitizePhone, SectionTabs, selectClass, StatusText } from '../ui/Primitives.jsx';
+import { Button, inputClass, PageHeader, SectionTabs, selectClass } from '../ui/Primitives.jsx';
 import { extractItems, LiveTable } from '../ui/LiveTable.jsx';
 import { formatDate, formatINR } from '../../utils/calculations.js';
-import { shortId } from '../../utils/formatId.js';
 
 const FIN_TABS = [
   { id: 'overview', label: 'Overview' },
@@ -38,8 +35,6 @@ const FIN_TABS = [
   { id: 'pnl', label: 'P&L Statement' },
   { id: 'inventory-valuation', label: 'Inventory Valuation' },
   { id: 'legacy-reports', label: 'Operational Reports' },
-  { id: 'settings', label: 'Business Settings' },
-  { id: 'audit', label: 'Audit History' },
 ];
 
 const DATE_PRESETS = [
@@ -105,7 +100,7 @@ const KpiCard = ({ label, value, sub, tone = 'default' }) => {
 };
 
 export function ReportsAdminModule() {
-  const { activeBranchId, can, toast } = useAuth();
+  const { activeBranchId } = useAuth();
   const [tab, setTab] = useState('overview');
   const [preset, setPreset] = useState('all');
   const [fromDate, setFromDate] = useState('');
@@ -121,12 +116,10 @@ export function ReportsAdminModule() {
   const [finData, setFinData] = useState(null);
   const [reportType, setReportType] = useState('sales');
   const [rows, setRows] = useState([]);
-  const [tenantForm, setTenantForm] = useState({ business_name: '', phone: '', GSTIN: '', PAN: '' });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [viewAudit, setViewAudit] = useState(null);
 
-  const isFinancialTab = !['legacy-reports', 'settings', 'audit'].includes(tab);
+  const isFinancialTab = tab !== 'legacy-reports';
 
   useEffect(() => {
     Promise.all([
@@ -156,15 +149,8 @@ export function ReportsAdminModule() {
         };
         const res = await api.get(`/reports/financial/${tab}`, { params, skipCache: true });
         setFinData(res?.data || null);
-      } else if (tab === 'legacy-reports') {
-        const res = await api.get(`/reports/${reportType}`, { params: { branch_id: activeBranchId || undefined } });
-        setRows(extractItems(res));
-      } else if (tab === 'settings') {
-        const res = await api.get('/tenants/me');
-        const t = res.data?.tenant || {};
-        setTenantForm({ business_name: t.business_name || '', phone: t.phone || '', GSTIN: t.GSTIN || '', PAN: t.PAN || '' });
       } else {
-        const res = await api.get('/audit-logs', { params: { limit: 100 } });
+        const res = await api.get(`/reports/${reportType}`, { params: { branch_id: activeBranchId || undefined } });
         setRows(extractItems(res));
       }
     } catch (err) {
@@ -180,36 +166,9 @@ export function ReportsAdminModule() {
     load();
   }, [load]);
 
-  const saveSettings = async (e) => {
-    e.preventDefault();
-    try {
-      await api.put('/tenants/me', tenantForm);
-      toast('Business settings updated.');
-    } catch (err) {
-      toast(err.message, 'error');
-    }
-  };
-
   const reportColumns = rows.length
     ? Object.keys(rows[0]).filter((k) => typeof rows[0][k] !== 'object').slice(0, 7).map((k) => ({ key: k, label: k.replace(/_/g, ' ') }))
     : [{ key: 'id', label: 'Record' }];
-
-  const auditColumns = [
-    { key: 'created_at', label: 'Timestamp', render: (r) => formatDate(r.created_at) },
-    { key: 'module', label: 'Module' },
-    { key: 'action', label: 'Action' },
-    { key: 'record_id', label: 'Record', render: (r) => <span className="font-mono text-[12.5px] font-semibold text-[#174236]" title={r.record_id}>{shortId(r.record_id)}</span> },
-    { key: 'user_id', label: 'User', render: (r) => <span className="font-mono text-[12.5px] text-slate-700" title={r.user_id}>{shortId(r.user_id)}</span> },
-    {
-      key: 'actions',
-      label: 'Actions',
-      render: (r) => (
-        <button type="button" onClick={() => setViewAudit(r)} className="inline-flex items-center gap-1 h-[28px] px-2.5 py-1 text-[12px] font-semibold rounded-md bg-white text-[#0F1E36] hover:bg-[#F4F8F6] border border-[#D4DFDA] cursor-pointer">
-          <Eye className="w-3 h-3 text-[#2F6F5E]" /> View
-        </button>
-      ),
-    },
-  ];
 
   const simpleTable = (title, cols, dataRows = []) => (
     <div className="bg-white border border-[#DCE5E1] rounded-xl overflow-hidden shadow-[0_1px_2px_rgba(15,30,54,0.03)]">
@@ -247,7 +206,7 @@ export function ReportsAdminModule() {
     <div className="space-y-5">
       <PageHeader
         title="Reports & Administration"
-        subtitle="Manufacturing financial reports, profitability analysis, inventory valuation, business settings, and audit logs."
+        subtitle="Manufacturing financial reports, profitability analysis, and inventory valuation."
         actions={<Button variant="secondary" size="sm" onClick={load}><RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh</Button>}
       />
 
@@ -305,12 +264,11 @@ export function ReportsAdminModule() {
       {/* 1. OVERVIEW */}
       {tab === 'overview' && finData?.summary && (
         <div className="space-y-4">
-          {(!finData.summary.net_profit_complete || finData.summary.has_incomplete_costs) && (
+          {finData.summary.has_incomplete_costs && (
             <div className="flex items-start gap-2 rounded-xl bg-amber-50 border border-amber-200 px-4 py-2.5 text-[12.5px] text-amber-900">
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
               <span>
-                {!finData.summary.net_profit_complete && 'Net Profit is incomplete because no standalone operating expense ledger is recorded. '}
-                {finData.summary.has_incomplete_costs && 'Some sold products are missing BOM or GRN weighted-average costs — verify master costs for exact Gross Profit.'}
+                Some sold products are missing BOM or GRN weighted-average costs — verify master costs for exact Gross Profit.
               </span>
             </div>
           )}
@@ -320,7 +278,7 @@ export function ReportsAdminModule() {
             <KpiCard label="Production Material Cost" value={formatINR(finData.summary.production_cost)} sub="Actual material issues" />
             <KpiCard label="COGS (Sold Goods)" value={formatINR(finData.summary.cogs)} sub="Excludes unsold FG" />
             <KpiCard label="Gross Profit" value={formatINR(finData.summary.gross_profit)} sub={`Margin: ${finData.summary.gross_margin_pct}%`} tone={finData.summary.gross_profit >= 0 ? 'green' : 'red'} />
-            <KpiCard label="Net Profit (Incomplete)" value={formatINR(finData.summary.net_profit)} sub="Operating expenses not tracked" tone="amber" />
+            <KpiCard label="Net Profit" value={formatINR(finData.summary.net_profit)} sub="Gross profit ± adjustments" tone={finData.summary.net_profit >= 0 ? 'green' : 'red'} />
             <KpiCard label="Receivables / Payables" value={formatINR(finData.summary.receivables)} sub={`Payables: ${formatINR(finData.summary.payables)}`} />
             <KpiCard label="Inventory Valuation" value={formatINR(finData.summary.total_inventory_value)} sub={`RM: ${formatINR(finData.summary.rm_inventory_value)} · FG: ${formatINR(finData.summary.fg_inventory_value)}`} tone="green" />
           </div>
@@ -481,7 +439,7 @@ export function ReportsAdminModule() {
               ['Gross Profit', finData.statement.gross_profit, 'font-extrabold text-[#174236] bg-[#EEF6F3]'],
               ['Operating Expenses', -finData.statement.operating_expenses, 'text-slate-600'],
               ['Other Income / Adjustments', finData.statement.other_income - finData.statement.other_expenses, 'text-slate-700'],
-              [finData.statement.net_profit_complete ? 'Net Profit / (Loss)' : 'Net Profit (Incomplete — OpEx not tracked)', finData.statement.net_profit, 'font-extrabold text-[15px] bg-[#174236]/10 text-[#0F1E36]'],
+              ['Net Profit / (Loss)', finData.statement.net_profit, 'font-extrabold text-[15px] bg-[#174236]/10 text-[#0F1E36]'],
             ].map(([label, val, cls], idx) => (
               <div key={idx} className={`flex justify-between px-5 py-2.5 ${cls}`}>
                 <span>{label}</span>
@@ -544,35 +502,6 @@ export function ReportsAdminModule() {
           <LiveTable columns={reportColumns} rows={rows} loading={loading} error={error} onRefresh={load} />
         </div>
       )}
-
-      {/* PRESERVED: BUSINESS SETTINGS */}
-      {tab === 'settings' && (
-        <form onSubmit={saveSettings} className="bg-white border border-slate-200 rounded-xl p-6 max-w-xl space-y-4">
-          <Field label="Business Name" required><input className={inputClass} required value={tenantForm.business_name} onChange={(e) => setTenantForm({ ...tenantForm, business_name: e.target.value })} /></Field>
-          <Field label="Phone" required><input type="tel" maxLength={10} inputMode="numeric" className={inputClass} required value={tenantForm.phone} onChange={(e) => setTenantForm({ ...tenantForm, phone: sanitizePhone(e.target.value) })} /></Field>
-          <Field label="GSTIN"><input className={inputClass} value={tenantForm.GSTIN} onChange={(e) => setTenantForm({ ...tenantForm, GSTIN: e.target.value.toUpperCase() })} /></Field>
-          <Field label="PAN"><input className={inputClass} value={tenantForm.PAN} onChange={(e) => setTenantForm({ ...tenantForm, PAN: e.target.value.toUpperCase() })} /></Field>
-          {can('settings:manage') && <Button type="submit" variant="primary"><Save className="w-4 h-4" /> Save Settings</Button>}
-        </form>
-      )}
-
-      {/* PRESERVED: AUDIT HISTORY */}
-      {tab === 'audit' && <LiveTable columns={auditColumns} rows={rows} loading={loading} error={error} onRefresh={load} />}
-
-      <Modal open={Boolean(viewAudit)} onClose={() => setViewAudit(null)} title={`Audit Entry — ${viewAudit ? shortId(viewAudit.record_id) : ''}`} width="max-w-lg">
-        {viewAudit && (
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-3 bg-[#F7FAF9] border border-[#DCE5E1] rounded-xl p-4 text-[13px]">
-              <div><p className="text-[11px] font-bold uppercase text-slate-400">Timestamp</p><p className="font-semibold text-slate-700 mt-0.5">{formatDate(viewAudit.created_at)}</p></div>
-              <div><p className="text-[11px] font-bold uppercase text-slate-400">Module</p><p className="font-bold text-[#0F1E36] mt-0.5">{viewAudit.module}</p></div>
-              <div><p className="text-[11px] font-bold uppercase text-slate-400">Action</p><p className="font-semibold text-[#17523F] mt-0.5">{viewAudit.action}</p></div>
-              <div><p className="text-[11px] font-bold uppercase text-slate-400">User ID</p><p className="font-mono text-slate-700 mt-0.5">{shortId(viewAudit.user_id)}</p></div>
-              <div className="col-span-2"><p className="text-[11px] font-bold uppercase text-slate-400">Record ID</p><p className="font-mono text-[#174236] mt-0.5 break-all">{viewAudit.record_id}</p></div>
-            </div>
-            <div className="flex justify-end"><Button size="sm" variant="secondary" onClick={() => setViewAudit(null)}>Close</Button></div>
-          </div>
-        )}
-      </Modal>
     </div>
   );
 }

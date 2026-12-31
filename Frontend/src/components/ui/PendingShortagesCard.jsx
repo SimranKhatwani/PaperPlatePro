@@ -22,10 +22,10 @@ export function PendingShortagesCard({ onNavigate }) {
     try {
       const params = { branch_id: activeBranchId || undefined, limit: 100 };
       const [soRes, fgRes, rmRes, cRes] = await Promise.all([
-        api.get('/sales-orders', { params, skipCache: true }).catch(() => null),
-        api.get('/finished-goods', { params, skipCache: true }).catch(() => null),
-        api.get('/raw-materials', { params, skipCache: true }).catch(() => null),
-        api.get('/customers', { params: { limit: 100 }, skipCache: true }).catch(() => null),
+        api.get('/sales-orders', { params }).catch(() => null),
+        api.get('/finished-goods', { params }).catch(() => null),
+        api.get('/raw-materials', { params }).catch(() => null),
+        api.get('/customers', { params: { limit: 100 } }).catch(() => null),
       ]);
 
       const orders = extractItems(soRes).filter((o) =>
@@ -102,12 +102,9 @@ export function PendingShortagesCard({ onNavigate }) {
   useEffect(() => {
     load();
     const onDataChanged = () => load();
-    const onFocus = () => load();
     window.addEventListener('paperflow:data-changed', onDataChanged);
-    window.addEventListener('focus', onFocus);
     return () => {
       window.removeEventListener('paperflow:data-changed', onDataChanged);
-      window.removeEventListener('focus', onFocus);
     };
   }, [load]);
 
