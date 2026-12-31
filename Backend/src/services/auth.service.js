@@ -82,32 +82,70 @@ const buildSessionResponse = async (user, tenant) => {
 };
 
 export const loginService = async ({ email, password, tenant_id, tenant_email }) => {
-  const tenantFilter = tenant_id
-    ? { tenant_id: tenant_id.trim() }
-    : { email: tenant_email.trim().toLowerCase() };
+  const normalizedEmail = email.trim().toLowerCase();
 
-  const tenant = await Tenant.findOne(tenantFilter).lean();
-  if (!tenant || tenant.status !== 'ACTIVE') {
-    throw new ApiError(401, 'Invalid credentials or inactive tenant.');
+  // Explicit tenant lookup if caller supplied tenant_id or tenant_email
+  if (tenant_id || tenant_email) {
+    const tenantFilter = tenant_id
+      ? { tenant_id: tenant_id.trim() }
+      : { email: tenant_email.trim().toLowerCase() };
+
+    const tenant = await Tenant.findOne(tenantFilter).lean();
+    if (!tenant || tenant.status !== 'ACTIVE') {
+      throw new ApiError(401, 'Invalid credentials or inactive tenant.');
+    }
+
+    const user = await User.findOne({
+      tenant_id: tenant.tenant_id,
+      email: normalizedEmail,
+    }).select('+password_hash');
+
+    if (!user || user.status !== 'ACTIVE') {
+      throw new ApiError(401, 'Invalid credentials or inactive user account.');
+    }
+
+    const isPasswordValid = await user.comparePassword(password);
+    if (!isPasswordValid) {
+      throw new ApiError(401, 'Invalid credentials.');
+    }
+
+    const token = signToken({ user, tenant });
+    const session = await buildSessionResponse(user.toJSON(), tenant);
+    return { token, ...session };
   }
 
-  const user = await User.findOne({
-    tenant_id: tenant.tenant_id,
-    email: email.trim().toLowerCase(),
+  // Email-only login: find matching active user across active tenants
+  const candidates = await User.find({
+    email: normalizedEmail,
+    status: 'ACTIVE',
   }).select('+password_hash');
 
-  if (!user || user.status !== 'ACTIVE') {
+  if (!candidates.length) {
     throw new ApiError(401, 'Invalid credentials or inactive user account.');
   }
 
-  const isPasswordValid = await user.comparePassword(password);
-  if (!isPasswordValid) {
-    throw new ApiError(401, 'Invalid credentials.');
+  let matchedUser = null;
+  let matchedTenant = null;
+  for (const candidate of candidates) {
+    const isPasswordValid = await candidate.comparePassword(password);
+    if (!isPasswordValid) continue;
+    const tenant = await Tenant.findOne({
+      tenant_id: candidate.tenant_id,
+      status: 'ACTIVE',
+    }).lean();
+    if (tenant) {
+      matchedUser = candidate;
+      matchedTenant = tenant;
+      break;
+    }
   }
 
-  const token = signToken({ user, tenant });
-  const session = await buildSessionResponse(user.toJSON(), tenant);
+  if (!matchedUser || !matchedTenant) {
+    throw new ApiError(401, 'Invalid credentials or inactive tenant.');
+  }
 
+  const token = signToken({ user: matchedUser, tenant: matchedTenant });
+  const session = await buildSessionResponse(matchedUser.toJSON(), matchedTenant);
   return { token, ...session };
 };
 

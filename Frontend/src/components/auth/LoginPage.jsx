@@ -1,12 +1,11 @@
 /**
  * @file Redesigned Tenant/Admin Login Page for PaperFlow ERP.
- * Preserves the existing POST /api/v1/auth/login flow (tenant_id, email, password).
+ * Preserves the existing POST /api/v1/auth/login flow (email, password).
  */
 import React, { useState } from 'react';
 import {
   ArrowRight,
   Boxes,
-  Building2,
   Eye,
   EyeOff,
   Factory,
@@ -39,7 +38,7 @@ const TENANT_FEATURES = [
 
 export function LoginPage() {
   const { login } = useAuth();
-  const [form, setForm] = useState({ tenant_id: '', email: '', password: '' });
+  const [form, setForm] = useState({ email: '', password: '' });
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -48,16 +47,15 @@ export function LoginPage() {
     e.preventDefault();
     setError('');
 
-    const tenantId = form.tenant_id.trim();
     const email = form.email.trim();
-    if (!tenantId || !email || !form.password) {
-      setError('Please enter your tenant code, email address, and password.');
+    if (!email || !form.password) {
+      setError('Please enter your email address and password.');
       return;
     }
 
     setSubmitting(true);
     try {
-      await login({ tenant_id: tenantId, email, password: form.password });
+      await login({ email, password: form.password });
     } catch (err) {
       setError(err.message || 'Invalid credentials. Please verify and try again.');
     } finally {
@@ -94,25 +92,6 @@ export function LoginPage() {
         )}
 
         <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-4">
-          <div>
-            <label htmlFor="tenant-code" className="block text-[13px] font-semibold text-slate-700 mb-1.5">
-              Tenant Code <span className="text-rose-500">*</span>
-            </label>
-            <div className="relative">
-              <Building2 className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                id="tenant-code"
-                type="text"
-                autoComplete="organization"
-                required
-                value={form.tenant_id}
-                onChange={(e) => setForm((f) => ({ ...f, tenant_id: e.target.value }))}
-                placeholder="Enter your tenant code"
-                className={`${inputBase} pl-10 pr-3.5`}
-              />
-            </div>
-          </div>
-
           <div>
             <label htmlFor="tenant-email" className="block text-[13px] font-semibold text-slate-700 mb-1.5">
               Email Address <span className="text-rose-500">*</span>
