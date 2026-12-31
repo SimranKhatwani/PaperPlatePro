@@ -26,7 +26,7 @@ export function SalesModule() {
 
   const [soOpen, setSoOpen] = useState(false);
   const [editingSo, setEditingSo] = useState(null);
-  const [soForm, setSoForm] = useState({ customer_id: '', product_id: '', ordered_qty: '', unit_price: '', gst_rate: 12, expected_delivery_date: '' });
+  const [soForm, setSoForm] = useState({ customer_id: '', product_id: '', ordered_qty: '', unit: 'PACK', unit_price: '', gst_rate: 12, expected_delivery_date: '' });
 
   const [invOpen, setInvOpen] = useState(false);
   const [invForm, setInvForm] = useState({ sales_order_id: '', customer_id: '', product_id: '', quantity: '', unit_price: '', gst_rate: 12, post_immediately: true });
@@ -89,11 +89,13 @@ export function SalesModule() {
 
   const openEditSo = (r) => {
     const first = (r.items_embedded || [])[0] || {};
+    const matchedFg = products.find((p) => p.product_id === first.product_id);
     setEditingSo(r);
     setSoForm({
       customer_id: r.customer_id || customers[0]?.customer_id || '',
       product_id: first.product_id || products[0]?.product_id || '',
       ordered_qty: first.ordered_qty !== undefined ? String(first.ordered_qty) : '',
+      unit: (first.unit || matchedFg?.unit || 'PACK').toUpperCase(),
       unit_price: first.unit_price !== undefined ? String(first.unit_price) : '',
       gst_rate: first.gst_rate ?? 12,
       expected_delivery_date: r.expected_delivery_date ? String(r.expected_delivery_date).slice(0, 10) : '',
@@ -107,7 +109,7 @@ export function SalesModule() {
       const payload = {
         customer_id: soForm.customer_id,
         expected_delivery_date: soForm.expected_delivery_date || null,
-        items_embedded: [{ product_id: soForm.product_id, ordered_qty: Number(soForm.ordered_qty), unit_price: Number(soForm.unit_price), gst_rate: Number(soForm.gst_rate) }],
+        items_embedded: [{ product_id: soForm.product_id, ordered_qty: Number(soForm.ordered_qty), unit: (soForm.unit || 'PACK').toUpperCase(), unit_price: Number(soForm.unit_price), gst_rate: Number(soForm.gst_rate) }],
       };
       if (editingSo) {
         await api.put(`/sales-orders/${editingSo.sales_order_id}`, payload);
@@ -331,6 +333,22 @@ export function SalesModule() {
       { key: 'order_date', label: 'Date', render: (r) => formatDate(r.order_date) },
       { key: 'expected_delivery_date', label: 'Delivery Date', render: (r) => r.expected_delivery_date ? formatDate(r.expected_delivery_date) : '—' },
       { key: 'customer_id', label: 'Customer', render: (r) => customerLabel(r.customer_id) },
+      {
+        key: 'qty_unit',
+        label: 'Qty & Unit',
+        render: (r) => {
+          const items = r.items_embedded || [];
+          if (items.length === 0) return '—';
+          const first = items[0];
+          const totalQty = items.reduce((s, i) => s + Number(i.ordered_qty || 0), 0);
+          const unit = items.length === 1 ? (first.unit || '') : 'units';
+          return (
+            <span className="font-semibold tabular-nums whitespace-nowrap text-[#0F1E36]">
+              {totalQty} <span className="text-[11px] font-bold text-[#174236]">{unit}</span>
+            </span>
+          );
+        },
+      },
       { key: 'total_amount', label: 'Amount', render: (r) => formatINR(r.total_amount) },
       { key: 'status', label: 'Status', render: (r) => <StatusText status={r.status} /> },
       {
@@ -499,7 +517,7 @@ export function SalesModule() {
         actions={
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" size="sm" onClick={() => { load(); loadRefs(); }}><RefreshCw className="w-3.5 h-3.5" /> Refresh</Button>
-            {tab === 'orders' && can('sales_orders:create') && <Button variant="primary" size="sm" onClick={() => { setEditingSo(null); setSoForm({ customer_id: customers[0]?.customer_id || '', product_id: products[0]?.product_id || '', ordered_qty: '', unit_price: '', gst_rate: 12, expected_delivery_date: '' }); setSoOpen(true); }}><Plus className="w-3.5 h-3.5" /> New Order</Button>}
+            {tab === 'orders' && can('sales_orders:create') && <Button variant="primary" size="sm" onClick={() => { setEditingSo(null); const firstFg = products[0]; setSoForm({ customer_id: customers[0]?.customer_id || '', product_id: firstFg?.product_id || '', ordered_qty: '', unit: (firstFg?.unit || 'PACK').toUpperCase(), unit_price: '', gst_rate: 12, expected_delivery_date: '' }); setSoOpen(true); }}><Plus className="w-3.5 h-3.5" /> New Order</Button>}
             {tab === 'invoices' && can('invoices:create') && <Button variant="primary" size="sm" onClick={() => { setInvForm({ sales_order_id: '', customer_id: customers[0]?.customer_id || '', product_id: products[0]?.product_id || '', quantity: '', unit_price: '', gst_rate: 12, post_immediately: true }); setInvOpen(true); }}><Plus className="w-3.5 h-3.5" /> New Invoice</Button>}
             {(tab === 'payments' || tab === 'outstanding') && can('payments:create') && <Button variant="primary" size="sm" onClick={() => { setRcpForm({ customer_id: customers[0]?.customer_id || '', amount: '', payment_mode: 'UPI', invoice_id: '', allocated_amount: '' }); setRcpOpen(true); }}><Plus className="w-3.5 h-3.5" /> Record Receipt</Button>}
           </div>
@@ -512,9 +530,44 @@ export function SalesModule() {
       <Modal open={soOpen} onClose={() => { setSoOpen(false); setEditingSo(null); }} title={editingSo ? `Edit Sales Order — ${shortId(editingSo.sales_order_id, editingSo.order_number)}` : 'Create Sales Order'}>
         <form onSubmit={createSo} className="space-y-3">
           <Field label="Customer" required><select className={selectClass} required value={soForm.customer_id} onChange={(e) => setSoForm({ ...soForm, customer_id: e.target.value })}>{customers.map((c) => <option key={c.customer_id} value={c.customer_id}>{c.customer_name}</option>)}</select></Field>
-          <Field label="Finished Good" required><select className={selectClass} required value={soForm.product_id} onChange={(e) => setSoForm({ ...soForm, product_id: e.target.value })}>{products.map((p) => <option key={p.product_id} value={p.product_id}>{p.product_name}</option>)}</select></Field>
-          <Field label="Ordered Qty" required><input type="number" step="0.001" required className={inputClass} value={soForm.ordered_qty} onChange={(e) => setSoForm({ ...soForm, ordered_qty: e.target.value })} /></Field>
-          <Field label="Unit Price" required><input type="number" step="0.01" required className={inputClass} value={soForm.unit_price} onChange={(e) => setSoForm({ ...soForm, unit_price: e.target.value })} /></Field>
+          <Field label="Finished Good" required>
+            <select
+              className={selectClass}
+              required
+              value={soForm.product_id}
+              onChange={(e) => {
+                const pid = e.target.value;
+                const fg = products.find((p) => p.product_id === pid);
+                setSoForm({ ...soForm, product_id: pid, ...(fg?.unit ? { unit: String(fg.unit).toUpperCase() } : {}) });
+              }}
+            >
+              {products.map((p) => (
+                <option key={p.product_id} value={p.product_id}>
+                  {p.product_name}{p.unit ? ` (${p.unit})` : ''}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <div className="grid grid-cols-[1fr_140px] gap-3">
+            <Field label="Ordered Qty" required>
+              <input type="number" step="0.001" min="0.001" required className={inputClass} value={soForm.ordered_qty} onChange={(e) => setSoForm({ ...soForm, ordered_qty: e.target.value })} />
+            </Field>
+            <Field label="Unit" required>
+              <select className={selectClass} required value={soForm.unit} onChange={(e) => setSoForm({ ...soForm, unit: e.target.value })}>
+                <option value="PACK">PACK</option>
+                <option value="BOX">BOX</option>
+                <option value="PCS">PCS</option>
+                <option value="KG">KG</option>
+                <option value="CARTON">CARTON</option>
+                <option value="ROLL">ROLL</option>
+                <option value="DOZEN">DOZEN</option>
+                <option value="SET">SET</option>
+                <option value="BUNDLE">BUNDLE</option>
+                <option value="UNIT">UNIT</option>
+              </select>
+            </Field>
+          </div>
+          <Field label={`Price per ${soForm.unit || 'UNIT'} (₹)`} required><input type="number" step="0.01" required className={inputClass} value={soForm.unit_price} onChange={(e) => setSoForm({ ...soForm, unit_price: e.target.value })} /></Field>
           <Field label="GST Rate %"><input type="number" step="0.01" className={inputClass} value={soForm.gst_rate} onChange={(e) => setSoForm({ ...soForm, gst_rate: e.target.value })} /></Field>
           <Field label="Expected Delivery Date"><input type="date" className={inputClass} value={soForm.expected_delivery_date} onChange={(e) => setSoForm({ ...soForm, expected_delivery_date: e.target.value })} /></Field>
           <div className="flex justify-end gap-2 pt-2"><Button variant="secondary" type="button" onClick={() => { setSoOpen(false); setEditingSo(null); }}>Cancel</Button><Button variant="primary" type="submit">{editingSo ? 'Update Order' : 'Create Order'}</Button></div>
@@ -642,6 +695,12 @@ export function SalesModule() {
               <div><p className="text-[11px] font-bold uppercase text-slate-400">Order Date</p><p className="font-semibold text-slate-700 mt-0.5">{formatDate(viewSo.order_date)}</p></div>
               <div><p className="text-[11px] font-bold uppercase text-slate-400">Delivery Date</p><p className="font-semibold text-slate-700 mt-0.5">{viewSo.expected_delivery_date ? formatDate(viewSo.expected_delivery_date) : '—'}</p></div>
               <div><p className="text-[11px] font-bold uppercase text-slate-400">Total Amount</p><p className="font-extrabold text-[#17523F] mt-0.5 tabular-nums">{formatINR(viewSo.total_amount)}</p></div>
+              <div>
+                <p className="text-[11px] font-bold uppercase text-slate-400">Ordered Qty &amp; Unit</p>
+                <p className="font-bold text-[#0F1E36] mt-0.5 tabular-nums">
+                  {(viewSo.items_embedded || []).map((i) => `${i.ordered_qty} ${i.unit || ''}`).join(', ') || '—'}
+                </p>
+              </div>
             </div>
             <div className="flex justify-end gap-2">
               {viewSo.status === 'FINISHED' && (() => {

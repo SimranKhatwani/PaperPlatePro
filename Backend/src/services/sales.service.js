@@ -48,7 +48,7 @@ const buildSalesOrderItems = async (tenantId, items, session = null) => {
     built.push({
       product_id: fg.product_id,
       product_name: fg.product_name,
-      unit: fg.unit,
+      unit: String(item.unit || fg.unit || 'PCS').trim().toUpperCase(),
       ordered_qty: String(qty),
       processed_qty: '0',
       delivered_qty: '0',
