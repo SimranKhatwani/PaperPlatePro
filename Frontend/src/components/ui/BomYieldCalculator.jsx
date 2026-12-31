@@ -1,11 +1,12 @@
 /**
  * @file Interactive Multi-Material BOM Estimated Production Yield Calculator.
  * Estimate-only planning tool: NEVER deducts inventory, creates Work Orders, or alters Finished Goods stock.
- * Supports KG <-> GRAM unit conversion, multiple BOM materials, limiting material detection,
- * complete packs + loose pieces breakdown, and target production capacity validation.
+ * Fetches live branch-aware stock directly from /raw-materials (StockLedger single source of truth).
  */
-import React, { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Calculator, CheckCircle2 } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, Calculator, CheckCircle2, Loader2, RefreshCw } from 'lucide-react';
+import { api } from '../../api/client.js';
+import { extractItems } from './LiveTable.jsx';
 import {
   calculateMultiMaterialYield,
   formatPackConversionLabel,
@@ -14,17 +15,54 @@ import {
 export function BomYieldCalculator({
   bomItems = [],
   rawMaterials = [],
+  branchId = '',
   sellingUnit = 'PCS',
   piecesPerPack = 1,
 }) {
+  const [liveMaterials, setLiveMaterials] = useState([]);
+  const [loadingStock, setLoadingStock] = useState(false);
+  const [stockError, setStockError] = useState('');
   const [availOverrides, setAvailOverrides] = useState({});
   const [targetPieces, setTargetPieces] = useState('');
 
+  const fetchLiveStock = useCallback(async () => {
+    setLoadingStock(true);
+    setStockError('');
+    try {
+      const res = await api.get('/raw-materials', {
+        params: { branch_id: branchId || undefined, limit: 200 },
+        skipCache: true,
+      });
+      const list = extractItems(res);
+      setLiveMaterials(list);
+      const next = {};
+      for (const b of bomItems) {
+        const mat = list.find((m) => m.material_id === b.material_id);
+        if (mat && mat.current_stock !== undefined && mat.current_stock !== null) {
+          next[b.material_id] = String(Number(mat.current_stock));
+        }
+      }
+      setAvailOverrides(next);
+    } catch (err) {
+      setStockError(err?.message || 'Failed to fetch live raw material stock.');
+    } finally {
+      setLoadingStock(false);
+    }
+  }, [branchId, bomItems]);
+
+  useEffect(() => {
+    if (Array.isArray(bomItems) && bomItems.length > 0) {
+      fetchLiveStock();
+    }
+  }, [fetchLiveStock, bomItems.length]);
+
+  const effectiveMaterials = liveMaterials.length > 0 ? liveMaterials : rawMaterials;
+
   const materialMap = useMemo(() => {
     const map = new Map();
-    for (const m of rawMaterials) map.set(m.material_id, m);
+    for (const m of effectiveMaterials) map.set(m.material_id, m);
     return map;
-  }, [rawMaterials]);
+  }, [effectiveMaterials]);
 
   const materialUnitsById = useMemo(() => {
     const out = {};
@@ -33,22 +71,6 @@ export function BomYieldCalculator({
       out[b.material_id] = m?.unit || b.unit || 'KG';
     }
     return out;
-  }, [bomItems, materialMap]);
-
-  // Seed default available stock strictly from actual live Raw Material inventory
-  useEffect(() => {
-    setAvailOverrides((prev) => {
-      const next = { ...prev };
-      let changed = false;
-      for (const b of bomItems) {
-        if (next[b.material_id] === undefined) {
-          const m = materialMap.get(b.material_id);
-          next[b.material_id] = m?.current_stock !== undefined ? String(m.current_stock) : '0';
-          changed = true;
-        }
-      }
-      return changed ? next : prev;
-    });
   }, [bomItems, materialMap]);
 
   const yieldResult = useMemo(() => {
@@ -75,67 +97,110 @@ export function BomYieldCalculator({
             Estimated Production Yield Calculator
           </p>
         </div>
-        <span className="text-[10.5px] font-semibold text-slate-500">
-          Estimate only · Does not deduct stock · {formatPackConversionLabel(sellingUnit, piecesPerPack)}
-        </span>
+        <div className="flex items-center gap-2">
+          <span className="text-[10.5px] font-semibold text-slate-500">
+            Estimate only · {formatPackConversionLabel(sellingUnit, piecesPerPack)}
+          </span>
+          <button
+            type="button"
+            onClick={fetchLiveStock}
+            disabled={loadingStock}
+            title="Refresh live stock from inventory"
+            className="inline-flex items-center gap-1 h-[24px] px-2 rounded border border-[#D4DFDA] bg-white text-[10.5px] font-semibold text-[#174236] hover:bg-[#EEF4F1] cursor-pointer disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3 h-3 ${loadingStock ? 'animate-spin' : ''}`} />
+            Sync Stock
+          </button>
+        </div>
       </div>
+
+      {loadingStock && (
+        <div className="flex items-center gap-2 text-[12px] text-[#174236] bg-[#EEF4F1] border border-[#D4DFDA] rounded-lg px-3 py-2">
+          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+          Fetching live branch raw material stock...
+        </div>
+      )}
+
+      {stockError && (
+        <div className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-[12px] font-semibold text-red-700 flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span>{stockError}</span>
+        </div>
+      )}
 
       {/* Per-Material Availability Inputs & Max Yield Table */}
       <div className="overflow-x-auto no-scrollbar rounded-lg border border-[#DCE5E1] bg-white">
         <table className="w-full text-[11.5px] border-collapse">
           <thead>
             <tr className="bg-[#EEF4F1] text-[#174236] text-[10px] uppercase tracking-wider border-b border-[#DCE5E1]">
-              <th className="py-2 px-2.5 text-left font-bold">Raw Material</th>
+              <th className="py-2 px-3 text-left font-bold">Raw Material</th>
               <th className="py-2 px-2 text-right font-bold">Eff. / Pc</th>
               <th className="py-2 px-2 text-right font-bold">Available Qty</th>
               <th className="py-2 px-2 text-right font-bold">Max Pieces</th>
-              <th className="py-2 px-2.5 text-right font-bold">Est. Remaining</th>
+              <th className="py-2 px-3 text-right font-bold">Est. Remaining</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[#EDF2F0]">
-            {yieldResult.rows.map((r) => (
-              <tr key={r.material_id} className={r.isLimiting ? 'bg-amber-50/60' : ''}>
-                <td className="py-2 px-2.5">
-                  <div className="font-semibold text-[#0F1E36] flex items-center gap-1.5 flex-wrap">
-                    <span>{r.material_name}</span>
-                    {r.isLimiting && (
-                      <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9.5px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
-                        Limiting
+            {yieldResult.rows.map((r) => {
+              const rawVal = availOverrides[r.material_id];
+              const hasValue = rawVal !== undefined && rawVal !== '';
+              const isZero = hasValue && Number(rawVal) <= 0;
+              return (
+                <tr key={r.material_id} className={r.isLimiting ? 'bg-amber-50/50' : ''}>
+                  <td className="py-2.5 px-3">
+                    <div className="font-semibold text-[#0F1E36]">{r.material_name}</div>
+                    <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                      {r.isLimiting && (
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9.5px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
+                          Limiting
+                        </span>
+                      )}
+                      {!r.compatible && (
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9.5px] font-bold bg-red-100 text-red-700 border border-red-200">
+                          Unit mismatch
+                        </span>
+                      )}
+                      {hasValue && isZero && (
+                        <span className="text-[10px] font-semibold text-red-600">
+                          No usable stock available
+                        </span>
+                      )}
+                    </div>
+                  </td>
+                  <td className="py-2.5 px-2 text-right tabular-nums text-slate-700 whitespace-nowrap">
+                    {r.effPerPiece} {r.bomUnit}
+                  </td>
+                  <td className="py-2.5 px-2 text-right whitespace-nowrap">
+                    <div className="inline-flex items-center gap-1.5">
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.001"
+                        aria-label={`Available quantity for ${r.material_name}`}
+                        placeholder="0"
+                        value={hasValue ? rawVal : ''}
+                        onChange={(e) =>
+                          setAvailOverrides((prev) => ({ ...prev, [r.material_id]: e.target.value }))
+                        }
+                        className="w-24 h-[28px] px-2 text-right text-[12px] font-bold text-[#0F1E36] bg-white border border-[#CBD5D1] rounded focus:outline-none focus:ring-2 focus:ring-[#2F6F5E]/25 tabular-nums"
+                      />
+                      <span className="text-[11px] font-bold text-[#174236] min-w-[26px] text-left">
+                        {r.stockUnit}
                       </span>
+                    </div>
+                    {!hasValue && !loadingStock && (
+                      <div className="text-[10px] text-amber-700 mt-0.5">Stock unavailable</div>
                     )}
-                    {!r.compatible && (
-                      <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9.5px] font-bold bg-red-100 text-red-700">
-                        Unit mismatch
-                      </span>
-                    )}
-                  </div>
-                </td>
-                <td className="py-2 px-2 text-right tabular-nums text-slate-600 whitespace-nowrap">
-                  {r.effPerPiece} {r.bomUnit}
-                </td>
-                <td className="py-2 px-2 text-right whitespace-nowrap">
-                  <div className="inline-flex items-center gap-1">
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.001"
-                      value={availOverrides[r.material_id] ?? '0'}
-                      onChange={(e) =>
-                        setAvailOverrides((prev) => ({ ...prev, [r.material_id]: e.target.value }))
-                      }
-                      className="w-20 h-[26px] px-2 text-right text-[11.5px] font-semibold bg-white border border-[#CBD5D1] rounded focus:outline-none focus:ring-2 focus:ring-[#2F6F5E]/25 tabular-nums"
-                    />
-                    <span className="text-[10.5px] font-semibold text-slate-500">{r.stockUnit}</span>
-                  </div>
-                </td>
-                <td className="py-2 px-2 text-right font-bold tabular-nums text-[#0F1E36] whitespace-nowrap">
-                  {r.compatible ? `${r.maxPieces.toLocaleString('en-IN')} PCS` : '—'}
-                </td>
-                <td className="py-2 px-2.5 text-right tabular-nums text-slate-600 whitespace-nowrap">
-                  {r.compatible ? `${r.remainingAtMax} ${r.bomUnit}` : '—'}
-                </td>
-              </tr>
-            ))}
+                  </td>
+                  <td className="py-2.5 px-2 text-right font-bold tabular-nums text-[#0F1E36] whitespace-nowrap">
+                    {r.compatible ? `${r.maxPieces.toLocaleString('en-IN')} PCS` : '—'}
+                  </td>
+                  <td className="py-2.5 px-3 text-right tabular-nums text-slate-600 whitespace-nowrap">
+                    {r.compatible ? `${r.remainingAtMax} ${r.bomUnit}` : '—'}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>

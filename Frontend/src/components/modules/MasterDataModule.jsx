@@ -174,7 +174,7 @@ export function MasterDataModule() {
     try {
       const [res, rmRes, locRes] = await Promise.all([
         api.get(endpointMap[tab], { params: { branch_id: activeBranchId || undefined, limit: 100 } }),
-        tab === 'finishedGoods' ? api.get('/raw-materials', { params: { limit: 100 } }) : Promise.resolve(null),
+        tab === 'finishedGoods' ? api.get('/raw-materials', { params: { branch_id: activeBranchId || undefined, limit: 100 } }) : Promise.resolve(null),
         tab === 'rawMaterials' ? api.get('/stock-locations', { params: { branch_id: activeBranchId || undefined, limit: 100 } }).catch(() => null) : Promise.resolve(null),
       ]);
       const items = extractItems(res);
@@ -2414,6 +2414,7 @@ export function MasterDataModule() {
                 <BomYieldCalculator
                   bomItems={editingFinishedGood.BOM_embedded || []}
                   rawMaterials={rawMaterials}
+                  branchId={activeBranchId}
                   sellingUnit={form.selling_unit || editingFinishedGood.selling_unit || editingFinishedGood.unit || 'PCS'}
                   piecesPerPack={form.pieces_per_pack ?? editingFinishedGood.pieces_per_pack ?? 1}
                 />
