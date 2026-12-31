@@ -1,6 +1,0 @@
-{
-  "name": "PaperFlow ERP",
-  "description": "Complete paper plate manufacturing ERP for Shree Balaji Paper Products covering purchases, inventory, production, packing, GST billing, PDF invoices, payments, and reports.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}

@@ -1,3 +1,6 @@
+/**
+ * @file Reusable client-side searchable, filterable, sortable, and paginated table component.
+ */
 import React, { useMemo, useState, useEffect } from 'react';
 import { Search, ArrowUpDown, ArrowUp, ArrowDown, ChevronLeft, ChevronRight, Inbox } from 'lucide-react';
 import { Button } from './Primitives.jsx';

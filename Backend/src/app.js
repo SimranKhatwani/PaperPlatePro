@@ -1,3 +1,7 @@
+/**
+ * @file Express application factory — configures security headers, CORS, rate limiting,
+ * body parsing, input sanitization, API v1 routes, 404 handler, and centralized error handler.
+ */
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';

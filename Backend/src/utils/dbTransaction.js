@@ -1,3 +1,7 @@
+/**
+ * @file MongoDB transaction helper with automatic standalone-instance fallback.
+ * Uses ACID sessions on replica sets / Atlas / mongos and gracefully falls back to non-transactional mode otherwise.
+ */
 import mongoose from 'mongoose';
 
 let cachedTxnSupport = null;

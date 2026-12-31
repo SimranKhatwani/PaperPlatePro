@@ -1,3 +1,7 @@
+/**
+ * @file Branch-level RBAC access guard middleware.
+ * Ensures the target branch belongs to the authenticated tenant and the user is permitted to access it.
+ */
 import { Branch } from '../models/Branch.model.js';
 import { canAccessBranch } from '../rbac/rolePermissions.js';
 import { ApiError } from '../utils/ApiError.js';
