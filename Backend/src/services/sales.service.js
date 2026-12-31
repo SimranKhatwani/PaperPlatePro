@@ -31,6 +31,7 @@ const getStateCode = (gstin) => {
 const buildSalesOrderItems = async (tenantId, items, session = null) => {
   const built = [];
   let totalAmount = 0;
+  let hasPriceOverride = false;
 
   for (const item of items) {
     const fg = await FinishedGood.findOne({ tenant_id: tenantId, product_id: item.product_id })
@@ -38,27 +39,64 @@ const buildSalesOrderItems = async (tenantId, items, session = null) => {
       .lean();
     if (!fg) throw new ApiError(404, `Finished good '${item.product_id}' not found.`);
 
+    const masterSellingUnit = String(fg.selling_unit || fg.unit || 'PCS').trim().toUpperCase();
+    const piecesPerPack =
+      masterSellingUnit === 'PCS' ? 1 : Math.max(1, Math.floor(Number(fg.pieces_per_pack || 1)));
+    const appliedUnit = String(item.unit || masterSellingUnit).trim().toUpperCase();
+    const masterPrice = round2(toNumber(fg.price_per_unit));
+
+    // Convert default rate cleanly so a PACK price is never mistakenly applied to individual PCS
+    let expectedDefaultPrice = masterPrice;
+    if (masterPrice > 0 && masterSellingUnit !== 'PCS' && appliedUnit === 'PCS' && piecesPerPack > 1) {
+      expectedDefaultPrice = round2(masterPrice / piecesPerPack);
+    }
+
+    const rawPrice =
+      item.unit_price !== undefined && item.unit_price !== null && item.unit_price !== ''
+        ? round2(item.unit_price)
+        : expectedDefaultPrice;
+
+    if (!Number.isFinite(rawPrice) || rawPrice <= 0) {
+      throw new ApiError(
+        400,
+        `No selling price is configured for '${fg.product_name}'. Please enter a valid rate manually.`
+      );
+    }
+
     const qty = round3(item.ordered_qty);
-    const price = round2(item.unit_price);
+    const discount = round2(Math.max(0, Number(item.discount_amount || 0)));
+    const gross = round2(qty * rawPrice);
+    if (discount > gross) {
+      throw new ApiError(400, `Discount (${discount}) cannot exceed line gross amount (${gross}).`);
+    }
+
     const gstRate = item.gst_rate !== undefined ? round2(item.gst_rate) : toNumber(fg.GST_rate);
-    const lineTaxable = round2(qty * price);
+    const lineTaxable = round2(gross - discount);
     const lineTotal = round2(lineTaxable * (1 + gstRate / 100));
     totalAmount = round2(totalAmount + lineTotal);
+
+    const priceOverridden = expectedDefaultPrice > 0 && Math.abs(rawPrice - expectedDefaultPrice) > 0.005;
+    if (priceOverridden) hasPriceOverride = true;
 
     built.push({
       product_id: fg.product_id,
       product_name: fg.product_name,
-      unit: String(item.unit || fg.unit || 'PCS').trim().toUpperCase(),
+      unit: appliedUnit,
+      selling_unit: masterSellingUnit,
+      pieces_per_pack: piecesPerPack,
       ordered_qty: String(qty),
       processed_qty: '0',
       delivered_qty: '0',
-      unit_price: String(price),
+      default_unit_price: String(expectedDefaultPrice),
+      unit_price: String(rawPrice),
+      price_overridden: priceOverridden,
+      discount_amount: String(discount),
       gst_rate: String(gstRate),
       line_total: String(lineTotal),
     });
   }
 
-  return { items: built, totalAmount };
+  return { items: built, totalAmount, hasPriceOverride };
 };
 
 export const createSalesOrderService = async (tenantId, branchId, payload, actorUserId) => {
@@ -72,7 +110,7 @@ export const createSalesOrderService = async (tenantId, branchId, payload, actor
       .lean();
     if (!customer) throw new ApiError(404, 'Active customer not found.');
 
-    const { items, totalAmount } = await buildSalesOrderItems(tenantId, payload.items_embedded, session);
+    const { items, totalAmount, hasPriceOverride } = await buildSalesOrderItems(tenantId, payload.items_embedded, session);
     const orderNumber = await generateDocumentNumber(SalesOrder, {
       tenantId,
       field: 'order_number',
@@ -99,6 +137,9 @@ export const createSalesOrderService = async (tenantId, branchId, payload, actor
     );
 
     await logAudit({ tenantId, userId: actorUserId, action: 'CREATE', module: 'SALES_ORDER', recordId: so.sales_order_id, session });
+    if (hasPriceOverride) {
+      await logAudit({ tenantId, userId: actorUserId, action: 'PRICE_OVERRIDE', module: 'SALES_ORDER', recordId: so.sales_order_id, session });
+    }
     return so.toJSON();
   });
 };
@@ -293,7 +334,7 @@ export const updateSalesOrderService = async (tenantId, salesOrderId, payload, a
     }
 
     if (Array.isArray(payload.items_embedded) && payload.items_embedded.length > 0) {
-      const { items, totalAmount } = await buildSalesOrderItems(tenantId, payload.items_embedded, session);
+      const { items, totalAmount, hasPriceOverride } = await buildSalesOrderItems(tenantId, payload.items_embedded, session);
       so.items_embedded = items;
       so.total_amount = String(totalAmount);
       so.markModified('items_embedded');

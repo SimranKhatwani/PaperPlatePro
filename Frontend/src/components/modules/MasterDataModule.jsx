@@ -2412,6 +2412,7 @@ export function MasterDataModule() {
 
               {editingFinishedGood && (
                 <BomYieldCalculator
+                  productId={editingFinishedGood.product_id}
                   bomItems={editingFinishedGood.BOM_embedded || []}
                   rawMaterials={rawMaterials}
                   branchId={activeBranchId}
@@ -2661,6 +2662,16 @@ export function MasterDataModule() {
                     </tbody>
                   </table>
                 </div>
+              )}
+              {(p.BOM_embedded || []).length > 0 && (
+                <BomYieldCalculator
+                  productId={p.product_id}
+                  bomItems={p.BOM_embedded || []}
+                  rawMaterials={rawMaterials}
+                  branchId={activeBranchId}
+                  sellingUnit={p.selling_unit || p.unit || 'PCS'}
+                  piecesPerPack={p.pieces_per_pack ?? 1}
+                />
               )}
               <div className="flex justify-end gap-2">
                 {can('finished_goods:update') && (

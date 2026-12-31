@@ -181,6 +181,7 @@ export const createPoSchema = {
           ordered_qty: posNum,
           unit: z.string().trim().min(1).max(20).optional(),
           unit_price: nonNegNum,
+          discount_amount: nonNegNum.optional(),
           gst_rate: nonNegNum.max(100).optional(),
         })
       )
@@ -198,6 +199,7 @@ export const updatePoSchema = {
           ordered_qty: posNum,
           unit: z.string().trim().min(1).max(20).optional(),
           unit_price: nonNegNum,
+          discount_amount: nonNegNum.optional(),
           gst_rate: nonNegNum.max(100).optional(),
         })
       )
@@ -352,6 +354,7 @@ export const createSalesOrderSchema = {
           ordered_qty: posNum,
           unit: z.string().trim().min(1).max(20).optional(),
           unit_price: nonNegNum,
+          discount_amount: nonNegNum.optional(),
           gst_rate: nonNegNum.max(100).optional(),
         })
       )
@@ -371,6 +374,7 @@ export const updateSalesOrderSchema = {
           ordered_qty: posNum,
           unit: z.string().trim().min(1).max(20).optional(),
           unit_price: nonNegNum,
+          discount_amount: nonNegNum.optional(),
           gst_rate: nonNegNum.max(100).optional(),
         })
       )
@@ -393,6 +397,7 @@ export const createSalesInvoiceSchema = {
           product_id: z.string().trim().min(1),
           quantity: posNum,
           unit_price: nonNegNum,
+          discount_amount: nonNegNum.optional(),
           gst_rate: nonNegNum.max(100).optional(),
         })
       )

@@ -7,6 +7,8 @@ const salesOrderItemSchema = new mongoose.Schema(
     product_id: { type: String, required: true, trim: true },
     product_name: { type: String, trim: true, default: '' },
     unit: { type: String, trim: true, uppercase: true, default: '' },
+    selling_unit: { type: String, trim: true, uppercase: true, default: '' },
+    pieces_per_pack: { type: Number, default: 1, min: 1 },
     ordered_qty: { type: mongoose.Schema.Types.Decimal128, required: true },
     processed_qty: {
       type: mongoose.Schema.Types.Decimal128,
@@ -16,7 +18,16 @@ const salesOrderItemSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.Decimal128,
       default: () => mongoose.Types.Decimal128.fromString('0'),
     },
+    default_unit_price: {
+      type: mongoose.Schema.Types.Decimal128,
+      default: () => mongoose.Types.Decimal128.fromString('0'),
+    },
     unit_price: { type: mongoose.Schema.Types.Decimal128, required: true },
+    price_overridden: { type: Boolean, default: false },
+    discount_amount: {
+      type: mongoose.Schema.Types.Decimal128,
+      default: () => mongoose.Types.Decimal128.fromString('0'),
+    },
     gst_rate: {
       type: mongoose.Schema.Types.Decimal128,
       default: () => mongoose.Types.Decimal128.fromString('0'),
@@ -65,6 +76,8 @@ const salesOrderSchema = new mongoose.Schema(
             delivered_qty: toNumber(i.delivered_qty),
             pending_qty: Math.max(0, Number((toNumber(i.ordered_qty) - toNumber(i.delivered_qty)).toFixed(3))),
             unit_price: toNumber(i.unit_price),
+            default_unit_price: toNumber(i.default_unit_price),
+            discount_amount: toNumber(i.discount_amount),
             gst_rate: toNumber(i.gst_rate),
             line_total: toNumber(i.line_total),
           }));

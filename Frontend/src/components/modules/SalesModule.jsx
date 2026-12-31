@@ -26,7 +26,25 @@ export function SalesModule() {
 
   const [soOpen, setSoOpen] = useState(false);
   const [editingSo, setEditingSo] = useState(null);
-  const [soForm, setSoForm] = useState({ customer_id: '', product_id: '', ordered_qty: '', unit: 'PACK', unit_price: '', gst_rate: 12, expected_delivery_date: '' });
+  const [soForm, setSoForm] = useState({ customer_id: '', product_id: '', ordered_qty: '', unit: 'PACK', pieces_per_pack: 1, default_unit_price: 0, unit_price: '', discount_amount: '', gst_rate: 12, expected_delivery_date: '' });
+
+  const computeProductPricing = (fg, targetUnit = '') => {
+    if (!fg) return { unit: 'PACK', pieces_per_pack: 1, default_unit_price: 0, gst_rate: 12 };
+    const masterUnit = String(fg.selling_unit || fg.unit || 'PCS').toUpperCase();
+    const ppp = masterUnit === 'PCS' ? 1 : Math.max(1, Math.floor(Number(fg.pieces_per_pack || 1)));
+    const activeUnit = String(targetUnit || masterUnit).toUpperCase();
+    const masterPrice = Number(fg.price_per_unit || 0);
+    let defaultPrice = masterPrice;
+    if (masterPrice > 0 && masterUnit !== 'PCS' && activeUnit === 'PCS' && ppp > 1) {
+      defaultPrice = Number((masterPrice / ppp).toFixed(2));
+    }
+    return {
+      unit: activeUnit,
+      pieces_per_pack: ppp,
+      default_unit_price: defaultPrice,
+      gst_rate: fg.GST_rate !== undefined && fg.GST_rate !== null ? Number(fg.GST_rate) : 12,
+    };
+  };
 
   const [invOpen, setInvOpen] = useState(false);
   const [invForm, setInvForm] = useState({ sales_order_id: '', customer_id: '', product_id: '', quantity: '', unit_price: '', gst_rate: 12, post_immediately: true });
@@ -90,14 +108,18 @@ export function SalesModule() {
   const openEditSo = (r) => {
     const first = (r.items_embedded || [])[0] || {};
     const matchedFg = products.find((p) => p.product_id === first.product_id);
+    const pricing = computeProductPricing(matchedFg, first.unit || matchedFg?.selling_unit || matchedFg?.unit || 'PACK');
     setEditingSo(r);
     setSoForm({
       customer_id: r.customer_id || customers[0]?.customer_id || '',
       product_id: first.product_id || products[0]?.product_id || '',
       ordered_qty: first.ordered_qty !== undefined ? String(first.ordered_qty) : '',
-      unit: (first.unit || matchedFg?.unit || 'PACK').toUpperCase(),
-      unit_price: first.unit_price !== undefined ? String(first.unit_price) : '',
-      gst_rate: first.gst_rate ?? 12,
+      unit: pricing.unit,
+      pieces_per_pack: first.pieces_per_pack || pricing.pieces_per_pack,
+      default_unit_price: first.default_unit_price || pricing.default_unit_price,
+      unit_price: first.unit_price !== undefined ? String(first.unit_price) : (pricing.default_unit_price > 0 ? String(pricing.default_unit_price) : ''),
+      discount_amount: first.discount_amount ? String(first.discount_amount) : '',
+      gst_rate: first.gst_rate ?? pricing.gst_rate,
       expected_delivery_date: r.expected_delivery_date ? String(r.expected_delivery_date).slice(0, 10) : '',
     });
     setSoOpen(true);
@@ -105,11 +127,23 @@ export function SalesModule() {
 
   const createSo = async (e) => {
     e.preventDefault();
+    const rate = Number(soForm.unit_price);
+    if (!Number.isFinite(rate) || rate <= 0) {
+      toast('Please enter a valid selling rate greater than zero.', 'error');
+      return;
+    }
     try {
       const payload = {
         customer_id: soForm.customer_id,
         expected_delivery_date: soForm.expected_delivery_date || null,
-        items_embedded: [{ product_id: soForm.product_id, ordered_qty: Number(soForm.ordered_qty), unit: (soForm.unit || 'PACK').toUpperCase(), unit_price: Number(soForm.unit_price), gst_rate: Number(soForm.gst_rate) }],
+        items_embedded: [{
+          product_id: soForm.product_id,
+          ordered_qty: Number(soForm.ordered_qty),
+          unit: (soForm.unit || 'PACK').toUpperCase(),
+          unit_price: rate,
+          discount_amount: Number(soForm.discount_amount || 0),
+          gst_rate: Number(soForm.gst_rate),
+        }],
       };
       if (editingSo) {
         await api.put(`/sales-orders/${editingSo.sales_order_id}`, payload);
@@ -517,7 +551,24 @@ export function SalesModule() {
         actions={
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" size="sm" onClick={() => { load(); loadRefs(); }}><RefreshCw className="w-3.5 h-3.5" /> Refresh</Button>
-            {tab === 'orders' && can('sales_orders:create') && <Button variant="primary" size="sm" onClick={() => { setEditingSo(null); const firstFg = products[0]; setSoForm({ customer_id: customers[0]?.customer_id || '', product_id: firstFg?.product_id || '', ordered_qty: '', unit: (firstFg?.unit || 'PACK').toUpperCase(), unit_price: '', gst_rate: 12, expected_delivery_date: '' }); setSoOpen(true); }}><Plus className="w-3.5 h-3.5" /> New Order</Button>}
+            {tab === 'orders' && can('sales_orders:create') && <Button variant="primary" size="sm" onClick={() => {
+              setEditingSo(null);
+              const firstFg = products[0];
+              const pr = computeProductPricing(firstFg);
+              setSoForm({
+                customer_id: customers[0]?.customer_id || '',
+                product_id: firstFg?.product_id || '',
+                ordered_qty: '',
+                unit: pr.unit,
+                pieces_per_pack: pr.pieces_per_pack,
+                default_unit_price: pr.default_unit_price,
+                unit_price: pr.default_unit_price > 0 ? String(pr.default_unit_price) : '',
+                discount_amount: '',
+                gst_rate: pr.gst_rate,
+                expected_delivery_date: '',
+              });
+              setSoOpen(true);
+            }}><Plus className="w-3.5 h-3.5" /> New Order</Button>}
             {tab === 'invoices' && can('invoices:create') && <Button variant="primary" size="sm" onClick={() => { setInvForm({ sales_order_id: '', customer_id: customers[0]?.customer_id || '', product_id: products[0]?.product_id || '', quantity: '', unit_price: '', gst_rate: 12, post_immediately: true }); setInvOpen(true); }}><Plus className="w-3.5 h-3.5" /> New Invoice</Button>}
             {(tab === 'payments' || tab === 'outstanding') && can('payments:create') && <Button variant="primary" size="sm" onClick={() => { setRcpForm({ customer_id: customers[0]?.customer_id || '', amount: '', payment_mode: 'UPI', invoice_id: '', allocated_amount: '' }); setRcpOpen(true); }}><Plus className="w-3.5 h-3.5" /> Record Receipt</Button>}
           </div>
@@ -538,12 +589,21 @@ export function SalesModule() {
               onChange={(e) => {
                 const pid = e.target.value;
                 const fg = products.find((p) => p.product_id === pid);
-                setSoForm({ ...soForm, product_id: pid, ...(fg?.unit ? { unit: String(fg.unit).toUpperCase() } : {}) });
+                const pr = computeProductPricing(fg);
+                setSoForm({
+                  ...soForm,
+                  product_id: pid,
+                  unit: pr.unit,
+                  pieces_per_pack: pr.pieces_per_pack,
+                  default_unit_price: pr.default_unit_price,
+                  unit_price: pr.default_unit_price > 0 ? String(pr.default_unit_price) : '',
+                  gst_rate: pr.gst_rate,
+                });
               }}
             >
               {products.map((p) => (
                 <option key={p.product_id} value={p.product_id}>
-                  {p.product_name}{p.unit ? ` (${p.unit})` : ''}
+                  {p.product_name}{p.selling_unit || p.unit ? ` (${p.selling_unit || p.unit})` : ''}{Number(p.price_per_unit || 0) > 0 ? ` — ${formatINR(p.price_per_unit)}/${p.selling_unit || p.unit || 'PCS'}` : ''}
                 </option>
               ))}
             </select>
@@ -553,7 +613,23 @@ export function SalesModule() {
               <input type="number" step="0.001" min="0.001" required className={inputClass} value={soForm.ordered_qty} onChange={(e) => setSoForm({ ...soForm, ordered_qty: e.target.value })} />
             </Field>
             <Field label="Unit" required>
-              <select className={selectClass} required value={soForm.unit} onChange={(e) => setSoForm({ ...soForm, unit: e.target.value })}>
+              <select
+                className={selectClass}
+                required
+                value={soForm.unit}
+                onChange={(e) => {
+                  const nextUnit = e.target.value;
+                  const fg = products.find((p) => p.product_id === soForm.product_id);
+                  const pr = computeProductPricing(fg, nextUnit);
+                  setSoForm({
+                    ...soForm,
+                    unit: nextUnit,
+                    pieces_per_pack: pr.pieces_per_pack,
+                    default_unit_price: pr.default_unit_price,
+                    unit_price: pr.default_unit_price > 0 ? String(pr.default_unit_price) : '',
+                  });
+                }}
+              >
                 <option value="PACK">PACK</option>
                 <option value="BOX">BOX</option>
                 <option value="PCS">PCS</option>
@@ -567,8 +643,95 @@ export function SalesModule() {
               </select>
             </Field>
           </div>
-          <Field label={`Price per ${soForm.unit || 'UNIT'} (₹)`} required><input type="number" step="0.01" required className={inputClass} value={soForm.unit_price} onChange={(e) => setSoForm({ ...soForm, unit_price: e.target.value })} /></Field>
-          <Field label="GST Rate %"><input type="number" step="0.01" className={inputClass} value={soForm.gst_rate} onChange={(e) => setSoForm({ ...soForm, gst_rate: e.target.value })} /></Field>
+          {(() => {
+            const defRate = Number(soForm.default_unit_price || 0);
+            const curRate = Number(soForm.unit_price || 0);
+            const isOverride = defRate > 0 && curRate > 0 && Math.abs(curRate - defRate) > 0.005;
+            const qty = Math.max(0, Number(soForm.ordered_qty || 0));
+            const disc = Math.max(0, Number(soForm.discount_amount || 0));
+            const gst = Math.max(0, Number(soForm.gst_rate || 0));
+            const gross = qty * curRate;
+            const taxable = Math.max(0, gross - disc);
+            const gstAmt = (taxable * gst) / 100;
+            const grandTotal = taxable + gstAmt;
+            const totalPcs = soForm.unit === 'PCS' ? qty : qty * Number(soForm.pieces_per_pack || 1);
+            return (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <Field
+                    label={`Rate / ${soForm.unit || 'UNIT'} (₹)`}
+                    required
+                    hint={defRate > 0 ? `Default: ${formatINR(defRate)}/${soForm.unit}` : 'No default price'}
+                  >
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0.01"
+                      required
+                      placeholder="Enter rate"
+                      className={`${inputClass} ${defRate <= 0 && !soForm.unit_price ? 'border-amber-400' : ''}`}
+                      value={soForm.unit_price}
+                      onChange={(e) => setSoForm({ ...soForm, unit_price: e.target.value })}
+                    />
+                  </Field>
+                  <Field label="Discount (₹)">
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      max={gross > 0 ? gross : undefined}
+                      placeholder="0.00"
+                      className={inputClass}
+                      value={soForm.discount_amount}
+                      onChange={(e) => setSoForm({ ...soForm, discount_amount: e.target.value })}
+                    />
+                  </Field>
+                  <Field label="GST Rate %">
+                    <input type="number" step="0.01" min="0" max="100" className={inputClass} value={soForm.gst_rate} onChange={(e) => setSoForm({ ...soForm, gst_rate: e.target.value })} />
+                  </Field>
+                </div>
+
+                {defRate <= 0 && !soForm.unit_price && (
+                  <p className="text-[11.5px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-1.5">
+                    No selling price is configured for this Finished Good. Please enter a rate manually.
+                  </p>
+                )}
+
+                {isOverride && (
+                  <p className="text-[11.5px] font-semibold text-[#174236] bg-[#EEF6F3] border border-[#C0E1D2] rounded-lg px-3 py-1.5">
+                    Manual rate override applied ({formatINR(defRate)}/{soForm.unit} → {formatINR(curRate)}/{soForm.unit}). Logged in audit history on save.
+                  </p>
+                )}
+
+                {qty > 0 && curRate > 0 && (
+                  <div className="rounded-xl bg-[#F7FAF9] border border-[#DCE5E1] px-3.5 py-2.5 text-[12px] space-y-1">
+                    <div className="flex justify-between text-slate-600">
+                      <span>Conversion ({qty} {soForm.unit})</span>
+                      <span className="font-bold text-[#0F1E36] tabular-nums">{totalPcs} PCS</span>
+                    </div>
+                    <div className="flex justify-between text-slate-600">
+                      <span>Gross ({qty} × {formatINR(curRate)})</span>
+                      <span className="tabular-nums">{formatINR(gross)}</span>
+                    </div>
+                    {disc > 0 && (
+                      <div className="flex justify-between text-red-700">
+                        <span>Discount</span>
+                        <span className="tabular-nums">- {formatINR(disc)}</span>
+                      </div>
+                    )}
+                    <div className="flex justify-between text-slate-600">
+                      <span>Taxable + GST ({gst}%)</span>
+                      <span className="tabular-nums">{formatINR(taxable)} + {formatINR(gstAmt)}</span>
+                    </div>
+                    <div className="flex justify-between pt-1 border-t border-[#DCE5E1] text-[13.5px] font-extrabold text-[#174236]">
+                      <span>Order Total</span>
+                      <span className="tabular-nums">{formatINR(grandTotal)}</span>
+                    </div>
+                  </div>
+                )}
+              </>
+            );
+          })()}
           <Field label="Expected Delivery Date"><input type="date" className={inputClass} value={soForm.expected_delivery_date} onChange={(e) => setSoForm({ ...soForm, expected_delivery_date: e.target.value })} /></Field>
           <div className="flex justify-end gap-2 pt-2"><Button variant="secondary" type="button" onClick={() => { setSoOpen(false); setEditingSo(null); }}>Cancel</Button><Button variant="primary" type="submit">{editingSo ? 'Update Order' : 'Create Order'}</Button></div>
         </form>

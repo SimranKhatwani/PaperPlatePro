@@ -13,6 +13,7 @@ import {
 } from '../../utils/yieldCalculator.js';
 
 export function BomYieldCalculator({
+  productId = '',
   bomItems = [],
   rawMaterials = [],
   branchId = '',
@@ -25,7 +26,10 @@ export function BomYieldCalculator({
   const [availOverrides, setAvailOverrides] = useState({});
   const [targetPieces, setTargetPieces] = useState('');
 
-  const fetchLiveStock = useCallback(async () => {
+  const storageKey = productId ? `pf_yield_est_${productId}_${branchId || 'all'}` : '';
+  const bomKey = (bomItems || []).map((b) => b.material_id).join('|');
+
+  const fetchLiveStock = useCallback(async ({ forceReset = false } = {}) => {
     setLoadingStock(true);
     setStockError('');
     try {
@@ -35,26 +39,55 @@ export function BomYieldCalculator({
       });
       const list = extractItems(res);
       setLiveMaterials(list);
+
+      let saved = null;
+      if (!forceReset && storageKey) {
+        try {
+          const raw = sessionStorage.getItem(storageKey);
+          if (raw) saved = JSON.parse(raw);
+        } catch {
+          saved = null;
+        }
+      }
+
       const next = {};
       for (const b of bomItems) {
-        const mat = list.find((m) => m.material_id === b.material_id);
-        if (mat && mat.current_stock !== undefined && mat.current_stock !== null) {
-          next[b.material_id] = String(Number(mat.current_stock));
+        if (!forceReset && saved && saved[b.material_id] !== undefined) {
+          next[b.material_id] = String(saved[b.material_id]);
+        } else {
+          const mat = list.find((m) => m.material_id === b.material_id);
+          if (mat && mat.current_stock !== undefined && mat.current_stock !== null) {
+            next[b.material_id] = String(Number(mat.current_stock));
+          }
         }
       }
       setAvailOverrides(next);
+      if (forceReset && storageKey) {
+        try { sessionStorage.removeItem(storageKey); } catch { /* ignore */ }
+      }
     } catch (err) {
       setStockError(err?.message || 'Failed to fetch live raw material stock.');
     } finally {
       setLoadingStock(false);
     }
-  }, [branchId, bomItems]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [branchId, bomKey, storageKey]);
 
   useEffect(() => {
-    if (Array.isArray(bomItems) && bomItems.length > 0) {
-      fetchLiveStock();
+    if (bomKey) {
+      fetchLiveStock({ forceReset: false });
     }
-  }, [fetchLiveStock, bomItems.length]);
+  }, [bomKey, fetchLiveStock]);
+
+  const handleAvailChange = (matId, val) => {
+    setAvailOverrides((prev) => {
+      const next = { ...prev, [matId]: val };
+      if (storageKey) {
+        try { sessionStorage.setItem(storageKey, JSON.stringify(next)); } catch { /* ignore */ }
+      }
+      return next;
+    });
+  };
 
   const effectiveMaterials = liveMaterials.length > 0 ? liveMaterials : rawMaterials;
 
@@ -103,9 +136,9 @@ export function BomYieldCalculator({
           </span>
           <button
             type="button"
-            onClick={fetchLiveStock}
+            onClick={() => fetchLiveStock({ forceReset: true })}
             disabled={loadingStock}
-            title="Refresh live stock from inventory"
+            title="Reset to live stock from inventory"
             className="inline-flex items-center gap-1 h-[24px] px-2 rounded border border-[#D4DFDA] bg-white text-[10.5px] font-semibold text-[#174236] hover:bg-[#EEF4F1] cursor-pointer disabled:opacity-50"
           >
             <RefreshCw className={`w-3 h-3 ${loadingStock ? 'animate-spin' : ''}`} />
@@ -179,9 +212,7 @@ export function BomYieldCalculator({
                         aria-label={`Available quantity for ${r.material_name}`}
                         placeholder="0"
                         value={hasValue ? rawVal : ''}
-                        onChange={(e) =>
-                          setAvailOverrides((prev) => ({ ...prev, [r.material_id]: e.target.value }))
-                        }
+                        onChange={(e) => handleAvailChange(r.material_id, e.target.value)}
                         className="w-24 h-[28px] px-2 text-right text-[12px] font-bold text-[#0F1E36] bg-white border border-[#CBD5D1] rounded focus:outline-none focus:ring-2 focus:ring-[#2F6F5E]/25 tabular-nums"
                       />
                       <span className="text-[11px] font-bold text-[#174236] min-w-[26px] text-left">
