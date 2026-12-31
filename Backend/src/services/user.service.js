@@ -204,19 +204,27 @@ export const assignRoleService = async (tenantId, userId, roleInput) => {
 
   const normalized = await normalizeRoleAssignment(tenantId, roleInput);
 
-  // Replace the existing assignment for this role if found so changing a user's
-  // assigned branch does not leave a stale branch entry behind (e.g. Unit 2 + Main).
-  const existingIndex = user.role_assignments_embedded.findIndex(
-    (entry) => entry.role_name === normalized.role_name
-  );
-
-  if (existingIndex >= 0) {
-    user.role_assignments_embedded[existingIndex].branch_id = normalized.branch_id;
-    user.role_assignments_embedded[existingIndex].branch_scope = normalized.branch_scope;
-    user.role_assignments_embedded[existingIndex].assigned_permissions =
-      normalized.assigned_permissions;
+  if (roleInput.replace_all === true) {
+    // Preserve any existing custom assigned_permissions if the caller didn't pass new ones
+    const existingPerms = Array.isArray(roleInput.assigned_permissions)
+      ? normalized.assigned_permissions
+      : (user.role_assignments_embedded?.[0]?.assigned_permissions || []);
+    user.role_assignments_embedded = [{ ...normalized, assigned_permissions: existingPerms }];
   } else {
-    user.role_assignments_embedded.push(normalized);
+    // Replace the existing assignment for this role if found so changing a user's
+    // assigned branch does not leave a stale branch entry behind (e.g. Unit 2 + Main).
+    const existingIndex = user.role_assignments_embedded.findIndex(
+      (entry) => entry.role_name === normalized.role_name
+    );
+
+    if (existingIndex >= 0) {
+      user.role_assignments_embedded[existingIndex].branch_id = normalized.branch_id;
+      user.role_assignments_embedded[existingIndex].branch_scope = normalized.branch_scope;
+      user.role_assignments_embedded[existingIndex].assigned_permissions =
+        normalized.assigned_permissions;
+    } else {
+      user.role_assignments_embedded.push(normalized);
+    }
   }
 
   user.markModified('role_assignments_embedded');

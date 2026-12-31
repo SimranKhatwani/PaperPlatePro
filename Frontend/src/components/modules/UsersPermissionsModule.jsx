@@ -514,6 +514,7 @@ export function UsersPermissionsModule() {
         role_name: cleanRole,
         branch_scope: cleanRole === 'TENANT_ADMIN' ? 'ALL' : roleForm.branch_scope,
         branch_id: cleanRole === 'TENANT_ADMIN' || roleForm.branch_scope === 'ALL' ? null : roleForm.branch_id,
+        replace_all: true,
       });
       toast('Role assigned.');
       if (res?.data) setEditUser(res.data);

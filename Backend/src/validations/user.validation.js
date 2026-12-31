@@ -67,7 +67,9 @@ export const assignRoleSchema = {
   params: z.object({
     id: z.string().trim().min(1, 'User ID is required'),
   }),
-  body: roleAssignmentInputSchema,
+  body: roleAssignmentInputSchema.extend({
+    replace_all: z.boolean().optional(),
+  }),
 };
 
 export const userIdParamSchema = {
