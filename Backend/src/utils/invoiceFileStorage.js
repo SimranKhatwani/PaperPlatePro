@@ -1,19 +1,18 @@
 /**
- * @file Secure local file storage utility for GRN Supplier Invoice Attachments.
+ * @file MongoDB GridFS file storage utility for GRN Supplier Invoice Attachments (PDF / Images).
+ *  - Uses built-in `mongoose.mongo.GridFSBucket` (zero extra npm dependencies, zero local disk writes)
  *  - Validates extension, MIME type, size (<= 10 MB), AND actual magic-byte file signatures
- *  - Generates safe UUID filenames isolated per tenant directory (no public static URLs)
- *  - Prevents path traversal via basename + resolved-root prefix checks
+ *  - Isolates every file by `metadata.tenant_id` so tenants can never read each other's uploads
+ *  - Preserves existing API metadata fields (`storage_key: "gridfs:<objectId>"`)
  */
 import crypto from 'crypto';
-import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
+import { Readable } from 'stream';
+import mongoose from 'mongoose';
 import { ApiError } from './ApiError.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
 export const MAX_INVOICE_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
+export const GRIDFS_BUCKET_NAME = 'supplier_invoices';
 
 export const ALLOWED_INVOICE_TYPES = {
   pdf: { mime: 'application/pdf', exts: ['pdf'] },
@@ -23,9 +22,13 @@ export const ALLOWED_INVOICE_TYPES = {
   webp: { mime: 'image/webp', exts: ['webp'] },
 };
 
-export const UPLOAD_ROOT = path.resolve(__dirname, '../../uploads/grn-invoices');
-
-const safeSegment = (val) => String(val || '').replace(/[^a-zA-Z0-9_-]/g, '_');
+const getBucket = () => {
+  const db = mongoose.connection?.db;
+  if (!db) {
+    throw new ApiError(503, 'Database connection is not ready for GridFS file storage.');
+  }
+  return new mongoose.mongo.GridFSBucket(db, { bucketName: GRIDFS_BUCKET_NAME });
+};
 
 /** Verifies actual file content via magic bytes so renamed executables are always rejected. */
 export const detectSignatureMime = (buffer) => {
@@ -55,8 +58,8 @@ export const detectSignatureMime = (buffer) => {
   return null;
 };
 
-/** Validates extension, MIME type, size limit, and magic bytes; saves safely to tenant folder. */
-export const saveSupplierInvoiceFile = ({ tenantId, originalName, mimeType, base64Data }) => {
+/** Validates extension, MIME type, size limit, and magic bytes; saves binary directly into MongoDB GridFS. */
+export const saveSupplierInvoiceFile = async ({ tenantId, originalName, mimeType, base64Data }) => {
   const cleanOriginal = path.basename(String(originalName || '').trim()).slice(0, 180);
   if (!cleanOriginal) throw new ApiError(400, 'Attachment file name is required.');
 
@@ -97,38 +100,51 @@ export const saveSupplierInvoiceFile = ({ tenantId, originalName, mimeType, base
     );
   }
 
-  const tenantDir = path.resolve(UPLOAD_ROOT, safeSegment(tenantId));
-  if (!tenantDir.startsWith(UPLOAD_ROOT)) {
-    throw new ApiError(400, 'Invalid tenant storage path.');
-  }
-  fs.mkdirSync(tenantDir, { recursive: true });
-
   const storedFilename = `${crypto.randomUUID()}.${ext}`;
-  const fullPath = path.resolve(tenantDir, storedFilename);
-  if (!fullPath.startsWith(tenantDir)) {
-    throw new ApiError(400, 'Invalid storage file path.');
-  }
+  const bucket = getBucket();
 
-  fs.writeFileSync(fullPath, buffer);
+  const fileId = await new Promise((resolve, reject) => {
+    const uploadStream = bucket.openUploadStream(storedFilename, {
+      contentType: detectedMime,
+      metadata: {
+        tenant_id: String(tenantId),
+        original_name: cleanOriginal,
+        extension: ext,
+        mime_type: detectedMime,
+      },
+    });
+    uploadStream.on('error', reject);
+    uploadStream.on('finish', () => resolve(uploadStream.id));
+    Readable.from(buffer).pipe(uploadStream);
+  });
 
   return {
     original_name: cleanOriginal,
     stored_filename: storedFilename,
-    storage_key: path.posix.join(safeSegment(tenantId), storedFilename),
+    storage_key: `gridfs:${String(fileId)}`,
     mime_type: detectedMime,
     extension: ext,
     file_size: buffer.length,
   };
 };
 
-/** Resolves a stored file path safely inside the requesting tenant's directory. */
-export const resolveTenantAttachmentPath = (tenantId, storageKey) => {
-  const tenantDir = path.resolve(UPLOAD_ROOT, safeSegment(tenantId));
-  const filename = path.basename(String(storageKey || ''));
-  if (!filename) throw new ApiError(404, 'Attachment file not found.');
-  const fullPath = path.resolve(tenantDir, filename);
-  if (!fullPath.startsWith(tenantDir) || !fs.existsSync(fullPath)) {
-    throw new ApiError(404, 'Attachment file not found on server.');
+/** Opens a readable MongoDB GridFS download stream after verifying tenant ownership. */
+export const openTenantAttachmentStream = async (tenantId, storageKey) => {
+  const rawKey = String(storageKey || '').trim();
+  if (!rawKey.startsWith('gridfs:')) {
+    throw new ApiError(404, 'Attachment is not stored in GridFS.');
   }
-  return fullPath;
+  const idStr = rawKey.slice('gridfs:'.length).trim();
+  if (!mongoose.Types.ObjectId.isValid(idStr)) {
+    throw new ApiError(404, 'Invalid GridFS attachment reference.');
+  }
+
+  const objectId = new mongoose.Types.ObjectId(idStr);
+  const bucket = getBucket();
+  const files = await bucket.find({ _id: objectId, 'metadata.tenant_id': String(tenantId) }).limit(1).toArray();
+  if (!files || files.length === 0) {
+    throw new ApiError(404, 'Attachment file not found in database.');
+  }
+
+  return bucket.openDownloadStream(objectId);
 };

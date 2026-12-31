@@ -16,7 +16,7 @@ import { buildPaginatedResult, parsePagination, round2, round3, toNumber } from 
 import { applyBranchFilter, assertBranchAccess } from '../utils/branchScope.js';
 import { logAudit } from './auditLog.service.js';
 import { validatePoReceiptQuantity } from './quantityControl.service.js';
-import { resolveTenantAttachmentPath, saveSupplierInvoiceFile } from '../utils/invoiceFileStorage.js';
+import { openTenantAttachmentStream, saveSupplierInvoiceFile } from '../utils/invoiceFileStorage.js';
 
 const buildPoItems = async (tenantId, items, options = {}, session = null) => {
   const built = [];
@@ -416,7 +416,7 @@ export const uploadGrnAttachmentService = async (tenantId, grnId, payload, actor
   if (!grn) throw new ApiError(404, 'GRN not found.');
   if (authContext) assertBranchAccess(authContext, grn.branch_id, 'GRN');
 
-  const saved = saveSupplierInvoiceFile({
+  const saved = await saveSupplierInvoiceFile({
     tenantId,
     originalName: payload.file_name,
     mimeType: payload.mime_type,
@@ -455,7 +455,7 @@ export const getGrnAttachmentFileService = async (tenantId, grnId, actorUserId, 
     throw new ApiError(404, 'No supplier invoice attachment found for this GRN.');
   }
 
-  const filePath = resolveTenantAttachmentPath(tenantId, grn.supplier_invoice_attachment.storage_key);
+  const stream = await openTenantAttachmentStream(tenantId, grn.supplier_invoice_attachment.storage_key);
   await logAudit({
     tenantId,
     userId: actorUserId,
@@ -465,7 +465,7 @@ export const getGrnAttachmentFileService = async (tenantId, grnId, actorUserId, 
   });
 
   return {
-    filePath,
+    stream,
     attachment: grn.supplier_invoice_attachment,
   };
 };

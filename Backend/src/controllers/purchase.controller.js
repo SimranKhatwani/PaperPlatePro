@@ -44,7 +44,7 @@ export const uploadGrnAttachment = asyncHandler(async (req, res) =>
 );
 
 export const downloadGrnAttachment = asyncHandler(async (req, res) => {
-  const { filePath, attachment } = await purchase.getGrnAttachmentFileService(
+  const { stream, attachment } = await purchase.getGrnAttachmentFileService(
     req.tenantId,
     req.params.id,
     req.auth.user_id,
@@ -57,7 +57,11 @@ export const downloadGrnAttachment = asyncHandler(async (req, res) => {
     'Content-Disposition',
     `${isDownload ? 'attachment' : 'inline'}; filename="${encodeURIComponent(attachment.original_name)}"`
   );
-  return res.sendFile(filePath);
+  stream.on('error', () => {
+    if (!res.headersSent) res.status(404).json({ success: false, message: 'Attachment stream failed.' });
+    else res.end();
+  });
+  return stream.pipe(res);
 });
 
 export const removeGrnAttachment = asyncHandler(async (req, res) =>
