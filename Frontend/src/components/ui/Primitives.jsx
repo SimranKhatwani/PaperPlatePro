@@ -147,7 +147,7 @@ export function KpiCard({ label, value, subtext, tone = 'default', icon: Icon, b
     <Tag
       type={onClick ? 'button' : undefined}
       onClick={onClick}
-      className={`group relative text-left w-full bg-white border border-[#DCE5E1] rounded-xl p-5 shadow-[0_1px_2px_rgba(15,30,54,0.03)] overflow-hidden transition-all duration-200 ${
+      className={`group relative text-left w-full bg-white border border-[#DCE5E1] rounded-xl p-3.5 sm:p-5 shadow-[0_1px_2px_rgba(15,30,54,0.03)] overflow-hidden transition-all duration-200 ${
         onClick
           ? 'hover:border-[#9EC4B4] hover:shadow-[0_10px_24px_-12px_rgba(23,66,54,0.18)] hover:-translate-y-0.5 cursor-pointer'
           : ''
@@ -164,7 +164,7 @@ export function KpiCard({ label, value, subtext, tone = 'default', icon: Icon, b
         )}
       </div>
 
-      <p className={`mt-2.5 text-[28px] leading-tight font-extrabold tabular-nums tracking-tight ${valueColors[tone] || valueColors.default}`}>
+      <p className={`mt-2 sm:mt-2.5 text-[22px] sm:text-[28px] leading-tight font-extrabold tabular-nums tracking-tight ${valueColors[tone] || valueColors.default}`}>
         {value}
       </p>
 
@@ -189,14 +189,14 @@ export function KpiCard({ label, value, subtext, tone = 'default', icon: Icon, b
 // Page header inside main viewport
 export function PageHeader({ title, subtitle, actions }) {
   return (
-    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 print-hide">
+    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 mb-4 sm:mb-6 print-hide">
       <div className="min-w-0">
-        <h1 className="text-[26px] sm:text-[28px] font-extrabold text-[#0F1E36] tracking-tight leading-tight">
+        <h1 className="text-[21px] sm:text-[26px] lg:text-[28px] font-extrabold text-[#0F1E36] tracking-tight leading-tight">
           {title}
         </h1>
-        {subtitle && <p className="text-[15px] text-slate-500 mt-1">{subtitle}</p>}
+        {subtitle && <p className="text-[13.5px] sm:text-[15px] text-slate-500 mt-1">{subtitle}</p>}
       </div>
-      {actions && <div className="flex items-center gap-2.5 flex-wrap shrink-0">{actions}</div>}
+      {actions && <div className="flex items-center gap-2 flex-wrap shrink-0">{actions}</div>}
     </div>
   );
 }
@@ -205,16 +205,16 @@ export function PageHeader({ title, subtitle, actions }) {
 export function Modal({ open, onClose, title, subtitle, width = 'max-w-2xl', children, footer }) {
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0F1E36]/45 backdrop-blur-[2px] print-hide">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-[#0F1E36]/45 backdrop-blur-[2px] print-hide">
       <div
         className={`w-full ${width} max-h-[92vh] bg-white rounded-xl border border-[#DCE5E1] shadow-2xl flex flex-col animate-pf-in`}
         role="dialog"
         aria-modal="true"
       >
-        <div className="flex items-start justify-between gap-4 px-6 py-4 border-b border-[#DCE5E1] shrink-0">
+        <div className="flex items-start justify-between gap-3 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-[#DCE5E1] shrink-0">
           <div className="min-w-0">
-            <h2 className="text-[19px] font-bold text-[#0F1E36] truncate">{title}</h2>
-            {subtitle && <p className="text-[13.5px] text-slate-500 mt-0.5">{subtitle}</p>}
+            <h2 className="text-[16.5px] sm:text-[19px] font-bold text-[#0F1E36] truncate">{title}</h2>
+            {subtitle && <p className="text-[12.5px] sm:text-[13.5px] text-slate-500 mt-0.5">{subtitle}</p>}
           </div>
           <button
             type="button"
@@ -225,9 +225,9 @@ export function Modal({ open, onClose, title, subtitle, width = 'max-w-2xl', chi
             <X className="w-5 h-5" />
           </button>
         </div>
-        <div className="px-6 py-5 overflow-y-auto flex-1 min-h-0">{children}</div>
+        <div className="px-4 sm:px-6 py-4 sm:py-5 overflow-y-auto flex-1 min-h-0">{children}</div>
         {footer && (
-          <div className="px-6 py-4 border-t border-[#DCE5E1] bg-[#F7FAF9] rounded-b-xl flex items-center justify-end gap-2.5 shrink-0">
+          <div className="px-4 sm:px-6 py-3 sm:py-4 border-t border-[#DCE5E1] bg-[#F7FAF9] rounded-b-xl flex flex-wrap items-center justify-end gap-2 shrink-0">
             {footer}
           </div>
         )}

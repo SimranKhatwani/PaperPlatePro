@@ -78,8 +78,8 @@ export function DataTable({
   return (
     <div className="bg-white border border-[#DCE5E1] rounded-xl shadow-[0_1px_3px_rgba(15,30,54,0.03)] overflow-hidden">
       {/* Toolbar */}
-      <div className="px-5 py-4 border-b border-[#E6ECE9] flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">
+      <div className="px-3.5 sm:px-5 py-3 sm:py-4 border-b border-[#E6ECE9] flex flex-col md:flex-row md:items-center justify-between gap-2.5 sm:gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 flex-1 min-w-0">
           <div className="relative w-full sm:w-80">
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
@@ -95,7 +95,7 @@ export function DataTable({
               key={f.key}
               value={filterVals[f.key] || 'ALL'}
               onChange={(e) => setFilterVals((prev) => ({ ...prev, [f.key]: e.target.value }))}
-              className="px-3.5 py-2.5 text-[14px] bg-white border border-[#D4DFDA] rounded-lg text-slate-700 focus:outline-none focus:border-[#2F6F5E] cursor-pointer"
+              className="w-full sm:w-auto px-3.5 py-2.5 text-[14px] bg-white border border-[#D4DFDA] rounded-lg text-slate-700 focus:outline-none focus:border-[#2F6F5E] cursor-pointer"
               aria-label={f.label}
             >
               <option value="ALL">All {f.label}</option>
@@ -187,7 +187,7 @@ export function DataTable({
 
       {/* Pagination Footer */}
       {sorted.length > 0 && (
-        <div className="px-5 py-3.5 border-t border-[#E6ECE9] bg-[#F8FBFA] flex items-center justify-between gap-3 text-[13.5px] text-slate-500">
+        <div className="px-3.5 sm:px-5 py-3 border-t border-[#E6ECE9] bg-[#F8FBFA] flex flex-col sm:flex-row items-center justify-between gap-2.5 text-[13px] sm:text-[13.5px] text-slate-500">
           <span className="tabular-nums font-medium">
             Showing <span className="text-[#0F1E36] font-semibold">{(safePage - 1) * pageSize + 1}–{Math.min(safePage * pageSize, sorted.length)}</span> of <span className="text-[#0F1E36] font-semibold">{sorted.length}</span>
           </span>

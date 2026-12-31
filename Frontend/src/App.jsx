@@ -336,8 +336,8 @@ function ErpShell() {
       {/* Content Area */}
       <div className={`flex-1 flex flex-col min-w-0 w-full transition-all duration-200 ${collapsed ? 'lg:pl-[80px]' : 'lg:pl-[278px]'}`}>
         {/* Topbar */}
-        <header className="sticky top-0 z-20 h-[72px] w-full bg-white/95 backdrop-blur-md border-b border-[#DCE5E1] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="sticky top-0 z-20 h-[60px] sm:h-[72px] w-full bg-white/95 backdrop-blur-md border-b border-[#DCE5E1] px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
@@ -353,13 +353,13 @@ function ErpShell() {
                   <ChevronRight className="w-4 h-4 text-slate-300" />
                 </span>
               )}
-              <span className="text-[17px] sm:text-[18.5px] font-extrabold text-[#0F1E36] truncate tracking-tight">
+              <span className="text-[15.5px] sm:text-[18.5px] font-extrabold text-[#0F1E36] truncate tracking-tight">
                 {currentNav.label}
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             {branches.length > 0 && (
               <div className="hidden sm:flex items-center gap-2 bg-[#F4F8F6] border border-[#D4E0DA] rounded-lg px-3 py-1.5">
                 <Building2 className="w-4 h-4 text-[#2F6F5E] shrink-0" />
@@ -391,7 +391,8 @@ function ErpShell() {
             <button
               type="button"
               onClick={logout}
-              className="inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 hover:border-red-300 px-3.5 py-2 rounded-lg transition-colors cursor-pointer shrink-0"
+              aria-label="Logout"
+              className="inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 hover:border-red-300 px-2.5 py-2 sm:px-3.5 rounded-lg transition-colors cursor-pointer shrink-0"
             >
               <LogOut className="w-4 h-4 shrink-0" />
               <span className="hidden sm:inline">Logout</span>
@@ -399,8 +400,25 @@ function ErpShell() {
           </div>
         </header>
 
+        {/* Mobile Branch Switcher Strip (shown only on narrow phones) */}
+        {branches.length > 0 && (
+          <div className="sm:hidden px-3 py-2 bg-[#F4F8F6] border-b border-[#DCE5E1] flex items-center gap-2">
+            <Building2 className="w-4 h-4 text-[#2F6F5E] shrink-0" />
+            <select
+              value={activeBranchId}
+              onChange={(e) => setActiveBranchId(e.target.value)}
+              className="flex-1 min-w-0 text-[13px] font-semibold bg-transparent text-[#0F1E36] focus:outline-none cursor-pointer"
+              aria-label="Active Branch"
+            >
+              {branches.map((b) => (
+                <option key={b.branch_id} value={b.branch_id}>{b.branch_name}</option>
+              ))}
+            </select>
+          </div>
+        )}
+
         {/* Main Viewport */}
-        <main className="flex-1 w-full min-w-0 p-4 sm:p-6 lg:p-7 max-w-[1480px] mx-auto">
+        <main className="flex-1 w-full min-w-0 p-3 sm:p-6 lg:p-7 max-w-[1480px] mx-auto">
           {renderPage()}
         </main>
 

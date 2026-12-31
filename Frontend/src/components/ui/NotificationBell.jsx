@@ -673,7 +673,7 @@ export function NotificationBell({ onNavigate }) {
       </button>
 
       {open && (
-        <div className="absolute right-0 mt-2 w-[360px] sm:w-[410px] bg-white border border-[#DCE5E1] rounded-xl shadow-xl overflow-hidden z-50">
+        <div className="fixed left-3 right-3 top-[66px] sm:absolute sm:left-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-[410px] bg-white border border-[#DCE5E1] rounded-xl shadow-xl overflow-hidden z-50">
           <div className="px-4 py-3 bg-[#F8FBFA] border-b border-[#DCE5E1] flex items-center justify-between gap-2">
             <div>
               <p className="text-[13.5px] font-extrabold text-[#0F1E36]">Notifications</p>

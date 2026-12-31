@@ -376,7 +376,7 @@ export function DashboardModule({ onNavigate }) {
               Period
             </button>
             {calendarOpen && (
-              <div className="absolute left-0 top-9 z-40 w-[270px] bg-white border border-[#DCE5E1] rounded-xl p-3.5 shadow-xl space-y-3">
+              <div className="absolute left-0 top-9 z-40 w-[calc(100vw-2rem)] max-w-[300px] sm:w-[270px] bg-white border border-[#DCE5E1] rounded-xl p-3.5 shadow-xl space-y-3">
                 <div className="flex items-center justify-between">
                   <p className="text-[12px] font-extrabold text-[#0F1E36]">Select Date Range</p>
                   <button

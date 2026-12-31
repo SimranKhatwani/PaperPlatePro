@@ -215,7 +215,7 @@ export function ReportsAdminModule() {
       {/* Consistent Financial Filters */}
       {isFinancialTab && (
         <div className="bg-white border border-[#DCE5E1] rounded-xl p-3.5 flex flex-wrap items-end gap-3 shadow-[0_1px_2px_rgba(15,30,54,0.03)]">
-          <div className="min-w-[140px]">
+          <div className="w-full sm:w-auto min-w-[140px]">
             <label className="block text-[10.5px] font-bold uppercase text-slate-500 mb-1">Period</label>
             <select className={selectClass} value={preset} onChange={(e) => setPreset(e.target.value)}>
               {DATE_PRESETS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
@@ -233,21 +233,21 @@ export function ReportsAdminModule() {
               </div>
             </>
           )}
-          <div className="min-w-[160px]">
+          <div className="w-full sm:w-auto min-w-[160px]">
             <label className="block text-[10.5px] font-bold uppercase text-slate-500 mb-1">Customer</label>
             <select className={selectClass} value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
               <option value="">All Customers</option>
               {customers.map((c) => <option key={c.customer_id} value={c.customer_id}>{c.customer_name}</option>)}
             </select>
           </div>
-          <div className="min-w-[160px]">
+          <div className="w-full sm:w-auto min-w-[160px]">
             <label className="block text-[10.5px] font-bold uppercase text-slate-500 mb-1">Supplier</label>
             <select className={selectClass} value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
               <option value="">All Suppliers</option>
               {suppliers.map((s) => <option key={s.supplier_id} value={s.supplier_id}>{s.supplier_name}</option>)}
             </select>
           </div>
-          <div className="min-w-[170px]">
+          <div className="w-full sm:w-auto min-w-[170px]">
             <label className="block text-[10.5px] font-bold uppercase text-slate-500 mb-1">Finished Good</label>
             <select className={selectClass} value={productId} onChange={(e) => setProductId(e.target.value)}>
               <option value="">All Finished Goods</option>
