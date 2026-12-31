@@ -269,3 +269,66 @@ export const revealUserPasswordService = async (tenantId, userId, authContext) =
     password: decrypted,
   };
 };
+
+export const deleteUserService = async (tenantId, userId, actorUserId) => {
+  if (userId === actorUserId) {
+    throw new ApiError(400, 'You cannot delete your own account.');
+  }
+
+  const user = await User.findOne({ tenant_id: tenantId, user_id: userId });
+  if (!user) {
+    throw new ApiError(404, 'User not found.');
+  }
+
+  const targetIsAdmin = (user.role_assignments_embedded || []).some(
+    (r) => r.role_name === ROLES.TENANT_ADMIN
+  );
+  if (targetIsAdmin) {
+    const adminCount = await User.countDocuments({
+      tenant_id: tenantId,
+      'role_assignments_embedded.role_name': ROLES.TENANT_ADMIN,
+    });
+    if (adminCount <= 1) {
+      throw new ApiError(409, 'Cannot delete the last Tenant Admin account.');
+    }
+  }
+
+  await User.deleteOne({ tenant_id: tenantId, user_id: userId });
+  return { user_id: userId, deleted: true };
+};
+
+export const removeRoleService = async (tenantId, userId, roleInput = {}) => {
+  const user = await User.findOne({ tenant_id: tenantId, user_id: userId });
+  if (!user) {
+    throw new ApiError(404, 'User not found.');
+  }
+
+  const targetRole = String(roleInput.role_name || '').trim().toUpperCase();
+  const targetBranch = roleInput.branch_id ? String(roleInput.branch_id).trim() : null;
+  const targetScope = roleInput.branch_scope ? String(roleInput.branch_scope).trim().toUpperCase() : null;
+
+  if (targetRole === ROLES.TENANT_ADMIN) {
+    const adminCount = await User.countDocuments({
+      tenant_id: tenantId,
+      'role_assignments_embedded.role_name': ROLES.TENANT_ADMIN,
+    });
+    if (adminCount <= 1) {
+      throw new ApiError(409, 'Cannot remove the Tenant Admin role from the last admin account.');
+    }
+  }
+
+  const idx = (user.role_assignments_embedded || []).findIndex(
+    (entry) =>
+      entry.role_name === targetRole &&
+      (targetBranch === null ? (entry.branch_id || null) === null : entry.branch_id === targetBranch) &&
+      (!targetScope || entry.branch_scope === targetScope)
+  );
+  if (idx < 0) {
+    throw new ApiError(404, 'Role assignment not found.');
+  }
+
+  user.role_assignments_embedded.splice(idx, 1);
+  user.markModified('role_assignments_embedded');
+  await user.save();
+  return user.toJSON();
+};

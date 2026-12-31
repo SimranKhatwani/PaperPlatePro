@@ -8,8 +8,10 @@ import { logAudit } from '../services/auditLog.service.js';
 import {
   assignRoleService,
   createUserService,
+  deleteUserService,
   getUserByIdService,
   listUsersService,
+  removeRoleService,
   revealUserPasswordService,
   updateUserService,
   updateUserStatusService,
@@ -88,4 +90,28 @@ export const revealUserPassword = asyncHandler(async (req, res) => {
     recordId: req.params.id,
   });
   return ApiResponse.ok(res, 'Credential lookup completed.', result);
+});
+
+export const deleteUser = asyncHandler(async (req, res) => {
+  const result = await deleteUserService(req.tenantId, req.params.id, req.auth.user_id);
+  await logAudit({
+    tenantId: req.tenantId,
+    userId: req.auth.user_id,
+    action: 'DELETE',
+    module: 'USER',
+    recordId: req.params.id,
+  });
+  return ApiResponse.ok(res, 'User deleted successfully.', result);
+});
+
+export const removeRole = asyncHandler(async (req, res) => {
+  const user = await removeRoleService(req.tenantId, req.params.id, req.body);
+  await logAudit({
+    tenantId: req.tenantId,
+    userId: req.auth.user_id,
+    action: 'REMOVE_ROLE',
+    module: 'USER',
+    recordId: req.params.id,
+  });
+  return ApiResponse.ok(res, 'Role removed successfully.', user);
 });

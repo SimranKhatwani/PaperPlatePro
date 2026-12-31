@@ -502,6 +502,49 @@ export function UsersPermissionsModule() {
 
   const [roleForm, setRoleForm] = useState({ role_name: 'BRANCH_MANAGER', branch_id: '', branch_scope: 'ASSIGNED' });
 
+  const deleteUser = async (u) => {
+    const ok = await askConfirm({
+      title: 'Delete User?',
+      message: `Permanently delete "${u.name}" (${u.email})? This action cannot be undone.`,
+      confirmLabel: 'Delete',
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await api.delete(`/users/${u.user_id}`);
+      toast(`User "${u.name}" deleted.`, 'info');
+      if (selectedUserId === u.user_id) setSelectedUserId('');
+      load();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  };
+
+  const removeRoleInline = async (ra) => {
+    if (!editUser) return;
+    const ok = await askConfirm({
+      title: 'Remove Role?',
+      message: `Remove role "${ra.role_name}"${ra.branch_id ? ` (${ra.branch_id})` : ''} from ${editUser.name}?`,
+      confirmLabel: 'Remove',
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      const res = await api.delete(`/users/${editUser.user_id}/roles`, {
+        body: {
+          role_name: ra.role_name,
+          branch_id: ra.branch_id || null,
+          branch_scope: ra.branch_scope,
+        },
+      });
+      toast('Role removed.', 'info');
+      if (res?.data) setEditUser(res.data);
+      load();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  };
+
   const assignRoleInline = async () => {
     if (!editUser) return;
     const cleanRole = String(roleForm.role_name || '').trim().toUpperCase().replace(/\s+/g, '_');
@@ -641,13 +684,23 @@ export function UsersPermissionsModule() {
               type="button"
               onClick={() => toggleUserStatus(r)}
               title={r.status === 'ACTIVE' ? 'Deactivate user' : 'Activate user'}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 text-[12px] font-semibold rounded-md border transition-colors cursor-pointer whitespace-nowrap ${
+              className={`inline-flex items-center gap-1 h-[28px] px-2.5 py-1 text-[12px] font-semibold leading-none rounded-md border transition-colors cursor-pointer whitespace-nowrap ${
                 r.status === 'ACTIVE'
-                  ? 'bg-white text-red-700 hover:bg-red-50 border-red-200'
+                  ? 'bg-white text-amber-700 hover:bg-amber-50 border-amber-200'
                   : 'bg-[#174236] text-white hover:bg-[#1E5345] border-transparent'
               }`}
             >
               <Power className="w-3 h-3" /> {r.status === 'ACTIVE' ? 'Deactivate' : 'Activate'}
+            </button>
+          )}
+          {can('users:update') && r.user_id !== user?.user_id && !(r.role_assignments_embedded || []).some((x) => x.role_name === 'TENANT_ADMIN') && (
+            <button
+              type="button"
+              onClick={() => deleteUser(r)}
+              title="Delete user"
+              className="inline-flex items-center gap-1 h-[28px] px-2.5 py-1 text-[12px] font-semibold leading-none rounded-md bg-white text-red-600 hover:bg-red-50 border border-red-200 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Trash2 className="w-3 h-3" /> Delete
             </button>
           )}
         </div>
@@ -1090,8 +1143,18 @@ export function UsersPermissionsModule() {
                   <span className="text-[12.5px] text-slate-400">No roles assigned yet.</span>
                 ) : (
                   editUser.role_assignments_embedded.map((ra, idx) => (
-                    <span key={idx} className="px-2.5 py-1 rounded-md bg-[#EEF5F2] text-[#174236] border border-[#CFE2DA] text-[12px] font-semibold">
+                    <span key={idx} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#EEF5F2] text-[#174236] border border-[#CFE2DA] text-[12px] font-semibold">
                       {ra.role_name} · {ra.branch_scope}{ra.branch_id ? ` (${ra.branch_id})` : ''}
+                      {can('users:assign_role') && (
+                        <button
+                          type="button"
+                          onClick={() => removeRoleInline(ra)}
+                          title="Remove role"
+                          className="ml-0.5 text-red-500 hover:text-red-700 font-bold leading-none cursor-pointer"
+                        >
+                          ×
+                        </button>
+                      )}
                     </span>
                   ))
                 )}

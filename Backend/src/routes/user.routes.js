@@ -11,8 +11,10 @@ import { PERMISSIONS } from '../rbac/permissions.js';
 import {
   assignRole,
   createUser,
+  deleteUser,
   getUserById,
   listUsers,
+  removeRole,
   revealUserPassword,
   updateUser,
   updateUserStatus,
@@ -64,6 +66,20 @@ router.post(
   authorizePermission(PERMISSIONS.USERS_ASSIGN_ROLE),
   validateRequest(assignRoleSchema),
   assignRole
+);
+
+router.delete(
+  '/:id/roles',
+  authorizePermission(PERMISSIONS.USERS_ASSIGN_ROLE),
+  validateRequest(userIdParamSchema),
+  removeRole
+);
+
+router.delete(
+  '/:id',
+  authorizePermission(PERMISSIONS.USERS_UPDATE),
+  validateRequest(userIdParamSchema),
+  deleteUser
 );
 
 router.get(
