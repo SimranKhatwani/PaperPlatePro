@@ -238,6 +238,42 @@ export function QualityControlModule() {
     },
   ];
 
+  const getGrnMeta = (grnId) => {
+    const grn = grns.find((g) => g.grn_id === grnId);
+    if (!grn) return { totalQty: 0, unit: '' };
+    const items = grn.received_items_embedded || [];
+    const totalQty = items.reduce((s, i) => s + Number(i.received_qty || 0), 0);
+    const units = Array.from(new Set(items.map((i) => String(i.unit || '').trim().toUpperCase()).filter(Boolean)));
+    return { totalQty: Number(totalQty.toFixed(3)), unit: units.length === 1 ? units[0] : (units[0] || '') };
+  };
+
+  const getProdMeta = (prodId) => {
+    const prod = productions.find((p) => p.production_id === prodId);
+    if (!prod) return { totalQty: 0, unit: 'PCS' };
+    const totalQty = Number(prod.sent_to_qc_qty ?? prod.produced_qty ?? 0);
+    return { totalQty: Number(totalQty.toFixed(3)), unit: String(prod.unit || 'PCS').toUpperCase() };
+  };
+
+  const openNewInspection = () => {
+    const nextType = tab === 'outbound' ? 'OUTBOUND' : 'INBOUND';
+    const firstGrn = grns[0];
+    const firstProd = productions[0];
+    const meta = nextType === 'INBOUND'
+      ? (firstGrn ? getGrnMeta(firstGrn.grn_id) : { totalQty: 0, unit: '' })
+      : (firstProd ? getProdMeta(firstProd.production_id) : { totalQty: 0, unit: 'PCS' });
+    const qtyStr = meta.totalQty > 0 ? String(meta.totalQty) : '';
+    setForm({
+      qc_type: nextType,
+      grn_id: firstGrn?.grn_id || '',
+      production_id: firstProd?.production_id || '',
+      inspected_qty: qtyStr,
+      passed_qty: qtyStr,
+      rejected_qty: 0,
+      remarks: '',
+    });
+    setCreateOpen(true);
+  };
+
   return (
     <div className="space-y-5">
       <PageHeader
@@ -247,7 +283,7 @@ export function QualityControlModule() {
           <div className="flex gap-2">
             <Button variant="secondary" size="sm" onClick={load}><RefreshCw className="w-3.5 h-3.5" /> Refresh</Button>
             {can('qc:inspect') && (
-              <Button variant="primary" size="sm" onClick={() => { setForm({ qc_type: tab === 'outbound' ? 'OUTBOUND' : 'INBOUND', grn_id: grns[0]?.grn_id || '', production_id: productions[0]?.production_id || '', inspected_qty: '', passed_qty: '', rejected_qty: 0, remarks: '' }); setCreateOpen(true); }}><Plus className="w-3.5 h-3.5" /> New Inspection</Button>
+              <Button variant="primary" size="sm" onClick={openNewInspection}><Plus className="w-3.5 h-3.5" /> New Inspection</Button>
             )}
           </div>
         }
@@ -281,35 +317,149 @@ export function QualityControlModule() {
 
       <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Record QC Inspection">
         <form onSubmit={handleCreate} className="space-y-3">
-          <Field label="QC Type" required><select className={selectClass} value={form.qc_type} onChange={(e) => setForm({ ...form, qc_type: e.target.value })}><option value="INBOUND">INBOUND (GRN)</option><option value="OUTBOUND">OUTBOUND (Production)</option></select></Field>
+          <Field label="QC Type" required>
+            <select
+              className={selectClass}
+              value={form.qc_type}
+              onChange={(e) => {
+                const nextType = e.target.value;
+                const meta = nextType === 'INBOUND'
+                  ? getGrnMeta(form.grn_id)
+                  : getProdMeta(form.production_id);
+                const qtyStr = meta.totalQty > 0 ? String(meta.totalQty) : '';
+                setForm({
+                  ...form,
+                  qc_type: nextType,
+                  inspected_qty: qtyStr,
+                  passed_qty: qtyStr,
+                  rejected_qty: 0,
+                });
+              }}
+            >
+              <option value="INBOUND">INBOUND (GRN)</option>
+              <option value="OUTBOUND">OUTBOUND (Production)</option>
+            </select>
+          </Field>
           {form.qc_type === 'INBOUND' ? (
-            <Field label="GRN" required><select className={selectClass} required value={form.grn_id} onChange={(e) => setForm({ ...form, grn_id: e.target.value })}><option value="">Select GRN</option>{grns.map((g) => <option key={g.grn_id} value={g.grn_id}>{g.grn_number} ({g.status})</option>)}</select></Field>
+            <Field label="GRN" required>
+              <select
+                className={selectClass}
+                required
+                value={form.grn_id}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  const meta = getGrnMeta(id);
+                  const qtyStr = meta.totalQty > 0 ? String(meta.totalQty) : '';
+                  setForm({
+                    ...form,
+                    grn_id: id,
+                    inspected_qty: qtyStr,
+                    passed_qty: qtyStr,
+                    rejected_qty: 0,
+                  });
+                }}
+              >
+                <option value="">Select GRN</option>
+                {grns.map((g) => {
+                  const gm = getGrnMeta(g.grn_id);
+                  return (
+                    <option key={g.grn_id} value={g.grn_id}>
+                      {g.grn_number}{gm.totalQty > 0 ? ` — ${gm.totalQty}${gm.unit ? ` ${gm.unit}` : ''}` : ''} ({g.status})
+                    </option>
+                  );
+                })}
+              </select>
+            </Field>
           ) : (
-            <Field label="Production Entry" required><select className={selectClass} required value={form.production_id} onChange={(e) => setForm({ ...form, production_id: e.target.value })}><option value="">Select Production</option>{productions.map((p) => <option key={p.production_id} value={p.production_id}>{p.production_id} (qty: {p.produced_qty})</option>)}</select></Field>
+            <Field label="Production Entry" required>
+              <select
+                className={selectClass}
+                required
+                value={form.production_id}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  const meta = getProdMeta(id);
+                  const qtyStr = meta.totalQty > 0 ? String(meta.totalQty) : '';
+                  setForm({
+                    ...form,
+                    production_id: id,
+                    inspected_qty: qtyStr,
+                    passed_qty: qtyStr,
+                    rejected_qty: 0,
+                  });
+                }}
+              >
+                <option value="">Select Production</option>
+                {productions.map((p) => (
+                  <option key={p.production_id} value={p.production_id}>
+                    {p.production_id} (qty: {p.produced_qty} {p.unit || 'PCS'})
+                  </option>
+                ))}
+              </select>
+            </Field>
           )}
           {(() => {
-            const maxSource = form.qc_type === 'INBOUND'
-              ? (() => {
-                  const grn = grns.find((g) => g.grn_id === form.grn_id);
-                  return grn ? (grn.received_items_embedded || []).reduce((s, i) => s + Number(i.received_qty || 0), 0) : null;
-                })()
-              : (() => {
-                  const prod = productions.find((p) => p.production_id === form.production_id);
-                  return prod ? Number(prod.sent_to_qc_qty ?? prod.produced_qty ?? 0) : null;
-                })();
+            const meta = form.qc_type === 'INBOUND' ? getGrnMeta(form.grn_id) : getProdMeta(form.production_id);
+            const maxSource = meta.totalQty > 0 ? meta.totalQty : null;
+            const unitSuffix = meta.unit ? ` (${meta.unit})` : '';
+            const unitSpace = meta.unit ? ` ${meta.unit}` : '';
             const inspectedNum = Number(form.inspected_qty || 0);
             const passedNum = Number(form.passed_qty || 0);
             const maxRej = Math.max(0, Number((inspectedNum - passedNum).toFixed(3)));
             return (
               <>
-                <Field label="Inspected Qty" required hint={maxSource !== null && maxSource > 0 ? `Max available: ${maxSource}` : undefined}>
-                  <input type="number" step="0.001" min="0.001" max={maxSource !== null && maxSource > 0 ? maxSource : undefined} required className={inputClass} value={form.inspected_qty} onChange={(e) => setForm({ ...form, inspected_qty: e.target.value })} />
+                <Field label={`Inspected Qty${unitSuffix}`} required hint={maxSource !== null ? `Max available: ${maxSource}${unitSpace}` : undefined}>
+                  <input
+                    type="number"
+                    step="0.001"
+                    min="0.001"
+                    max={maxSource !== null ? maxSource : undefined}
+                    required
+                    className={inputClass}
+                    value={form.inspected_qty}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      const insp = Number(val || 0);
+                      const rej = Number(form.rejected_qty || 0);
+                      setForm({
+                        ...form,
+                        inspected_qty: val,
+                        passed_qty: val === '' ? '' : String(Math.max(0, Number((insp - rej).toFixed(3)))),
+                      });
+                    }}
+                  />
                 </Field>
-                <Field label="Passed Qty" required hint={inspectedNum > 0 ? `Max: ${inspectedNum}` : undefined}>
-                  <input type="number" step="0.001" min="0" max={inspectedNum > 0 ? inspectedNum : undefined} required className={inputClass} value={form.passed_qty} onChange={(e) => setForm({ ...form, passed_qty: e.target.value })} />
+                <Field label={`Passed Qty${unitSuffix}`} required hint={inspectedNum > 0 ? `Max: ${inspectedNum}${unitSpace}` : undefined}>
+                  <input
+                    type="number"
+                    step="0.001"
+                    min="0"
+                    max={inspectedNum > 0 ? inspectedNum : undefined}
+                    required
+                    className={inputClass}
+                    value={form.passed_qty}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      const p = Number(val || 0);
+                      setForm({
+                        ...form,
+                        passed_qty: val,
+                        rejected_qty: val === '' ? '0' : String(Math.max(0, Number((inspectedNum - p).toFixed(3)))),
+                      });
+                    }}
+                  />
                 </Field>
-                <Field label="Rejected Qty" required hint={inspectedNum > 0 ? `Max remaining: ${maxRej}` : undefined}>
-                  <input type="number" step="0.001" min="0" max={inspectedNum > 0 ? maxRej : undefined} required className={inputClass} value={form.rejected_qty} onChange={(e) => setForm({ ...form, rejected_qty: e.target.value })} />
+                <Field label={`Rejected Qty${unitSuffix}`} required hint={inspectedNum > 0 ? `Max remaining: ${maxRej}${unitSpace}` : undefined}>
+                  <input
+                    type="number"
+                    step="0.001"
+                    min="0"
+                    max={inspectedNum > 0 ? maxRej : undefined}
+                    required
+                    className={inputClass}
+                    value={form.rejected_qty}
+                    onChange={(e) => setForm({ ...form, rejected_qty: e.target.value })}
+                  />
                 </Field>
               </>
             );
