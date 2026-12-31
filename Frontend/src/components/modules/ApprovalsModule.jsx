@@ -137,16 +137,68 @@ export function ApprovalsModule() {
   }, [allItems, tab, typeFilter, search]);
 
   const handleApprove = async (item) => {
+    setBusyId(item.id);
+    let alertMsg = `This confirms the Sales Order for ${item.customerName} (${formatINR(item.raw.total_amount || 0)}) and updates its status to CONFIRMED.`;
+    let hasShortage = false;
+
+    try {
+      // Revalidate latest branch-aware Finished Goods stock before asking for confirmation
+      const fgRes = await api.get('/finished-goods', {
+        params: { branch_id: item.raw.branch_id || activeBranchId || undefined, limit: 200 },
+        skipCache: true,
+      });
+      const fgList = extractItems(fgRes);
+      const shortages = [];
+      for (const line of item.raw.items_embedded || []) {
+        const fg = fgList.find((p) => p.product_id === line.product_id);
+        const masterUnit = String(fg?.selling_unit || fg?.unit || 'PCS').toUpperCase();
+        const lineUnit = String(line.unit || masterUnit).toUpperCase();
+        const ppp = Number(line.pieces_per_pack || fg?.pieces_per_pack || 1) || 1;
+        const availBase = Math.max(0, Number(fg?.current_stock || 0));
+        const availInLineUnit =
+          masterUnit === 'PCS' && lineUnit !== 'PCS'
+            ? Math.floor(availBase / ppp)
+            : masterUnit !== 'PCS' && lineUnit === 'PCS'
+              ? availBase * ppp
+              : availBase;
+        const ordered = Number(line.ordered_qty || 0);
+        const shortage = Math.max(0, Number((ordered - availInLineUnit).toFixed(3)));
+        if (shortage > 0) {
+          shortages.push({
+            name: line.product_name || line.product_id,
+            ordered,
+            available: availInLineUnit,
+            shortage,
+            unit: lineUnit,
+          });
+        }
+      }
+      if (shortages.length > 0) {
+        hasShortage = true;
+        const summary = shortages
+          .map((s) => `${s.name}: Ordered ${s.ordered} ${s.unit} | Available ${s.available} ${s.unit} | Production Required ${s.shortage} ${s.unit}`)
+          .join('\n');
+        alertMsg = `Insufficient Finished Goods Stock!\n\n${summary}\n\nDo you still want to approve this order and send the shortage to Production?`;
+      } else {
+        alertMsg = `Sufficient Finished Goods stock is available for ${item.customerName} (${formatINR(item.raw.total_amount || 0)}). Confirm approval?`;
+      }
+    } catch {
+      // Proceed with standard confirmation if stock check endpoint briefly fails
+    } finally {
+      setBusyId('');
+    }
+
     const ok = await askConfirm({
-      title: `Approve ${item.reference}?`,
-      message: `This confirms the Sales Order for ${item.customerName} (${formatINR(item.raw.total_amount || 0)}) and updates its status to CONFIRMED.`,
-      confirmLabel: 'Approve',
+      title: hasShortage ? `Insufficient Stock — Approve ${item.reference}?` : `Approve ${item.reference}?`,
+      message: alertMsg,
+      confirmLabel: hasShortage ? 'Approve Anyway' : 'Approve',
+      danger: hasShortage,
     });
     if (!ok) return;
     setBusyId(item.id);
     try {
       await api.post(`/sales-orders/${item.id}/confirm`);
-      toast(`${item.reference} approved.`);
+      toast(hasShortage ? `${item.reference} approved. Shortage sent to Production.` : `${item.reference} approved.`);
       setViewItem(null);
       await load();
     } catch (err) {

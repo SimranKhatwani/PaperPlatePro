@@ -19,7 +19,7 @@ import { sessionOpt, withTransaction } from '../utils/dbTransaction.js';
 import { buildPaginatedResult, parsePagination, round2, round3, toNumber } from '../utils/pagination.js';
 import { applyBranchFilter, assertBranchAccess } from '../utils/branchScope.js';
 import { logAudit } from './auditLog.service.js';
-import { validateInvoiceAgainstSalesOrder } from './quantityControl.service.js';
+import { getAvailableStock, validateInvoiceAgainstSalesOrder } from './quantityControl.service.js';
 
 const getStateCode = (gstin) => {
   if (!gstin || typeof gstin !== 'string' || gstin.trim().length < 2) return null;
@@ -249,7 +249,10 @@ export const confirmSalesOrderService = async (tenantId, salesOrderId, actorUser
           .session(session)
           .lean();
         if (!fg) continue;
-        const plannedQty = round3(toNumber(item.ordered_qty));
+        const orderedQty = round3(toNumber(item.ordered_qty));
+        const availableFgStock = await getAvailableStock(tenantId, so.branch_id, 'FINISHED_GOOD', fg.product_id, { session });
+        const plannedQty = round3(Math.max(0, orderedQty - availableFgStock));
+        if (plannedQty <= 0.001) continue; // Existing inventory fulfills this line; no production required
         totalPlanned = round3(totalPlanned + plannedQty);
 
         productionItems.push({

@@ -61,7 +61,7 @@ export function SalesModule() {
     try {
       const [cRes, pRes, oRes, iRes] = await Promise.all([
         api.get('/customers', { params: { limit: 100 } }),
-        api.get('/finished-goods', { params: { limit: 100 } }),
+        api.get('/finished-goods', { params: { branch_id: activeBranchId || undefined, limit: 100 } }),
         api.get('/sales-orders', { params: { branch_id: activeBranchId || undefined, limit: 100 } }),
         api.get('/sales-invoices', { params: { branch_id: activeBranchId || undefined, limit: 100 } }),
       ]);
@@ -697,6 +697,32 @@ export function SalesModule() {
                     Manual rate override applied ({formatINR(defRate)}/{soForm.unit} → {formatINR(curRate)}/{soForm.unit}). Logged in audit history on save.
                   </p>
                 )}
+
+                {qty > 0 && (() => {
+                  const selectedFg = products.find((p) => p.product_id === soForm.product_id);
+                  const masterUnit = String(selectedFg?.selling_unit || selectedFg?.unit || 'PCS').toUpperCase();
+                  const ppp = masterUnit === 'PCS' ? 1 : Math.max(1, Math.floor(Number(selectedFg?.pieces_per_pack || 1)));
+                  const availBase = Math.max(0, Number(selectedFg?.current_stock || 0));
+                  const availInOrderUnit =
+                    masterUnit === 'PCS' && soForm.unit !== 'PCS'
+                      ? Math.floor(availBase / ppp)
+                      : masterUnit !== 'PCS' && soForm.unit === 'PCS'
+                        ? availBase * ppp
+                        : availBase;
+                  const shortage = Math.max(0, Number((qty - availInOrderUnit).toFixed(3)));
+                  return shortage > 0 ? (
+                    <div className="rounded-lg bg-amber-50 border border-amber-300 px-3 py-2 text-[11.5px] text-amber-900 space-y-0.5">
+                      <p className="font-bold">Insufficient Finished Goods Stock</p>
+                      <p className="tabular-nums">
+                        Ordered: <strong>{qty} {soForm.unit}</strong> | Available: <strong>{availInOrderUnit} {soForm.unit}</strong> | Production Required: <strong>{shortage} {soForm.unit}</strong>
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="rounded-lg bg-[#EEF6F3] border border-[#C0E1D2] px-3 py-1.5 text-[11.5px] font-semibold text-[#174236]">
+                      Stock available ({availInOrderUnit} {soForm.unit} in inventory) — ready to fulfill without production.
+                    </div>
+                  );
+                })()}
 
                 {qty > 0 && curRate > 0 && (
                   <div className="rounded-xl bg-[#F7FAF9] border border-[#DCE5E1] px-3.5 py-2.5 text-[12px] space-y-1">

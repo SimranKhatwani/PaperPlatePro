@@ -22,7 +22,7 @@ export function QualityControlModule() {
   const [approveItem, setApproveItem] = useState(null);
   const [approveSaving, setApproveSaving] = useState(false);
   const [approveForm, setApproveForm] = useState({ inspected_qty: '', passed_qty: '', rejected_qty: '0', remarks: '' });
-  const [form, setForm] = useState({ qc_type: 'INBOUND', grn_id: '', production_id: '', inspected_qty: '', passed_qty: '', rejected_qty: 0, remarks: '' });
+  const [form, setForm] = useState({ qc_type: 'INBOUND', grn_id: '', production_id: '', unit: 'KG', inspected_qty: '', passed_qty: '', rejected_qty: 0, remarks: '' });
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -266,6 +266,7 @@ export function QualityControlModule() {
       qc_type: nextType,
       grn_id: firstGrn?.grn_id || '',
       production_id: firstProd?.production_id || '',
+      unit: meta.unit || (nextType === 'INBOUND' ? 'KG' : 'PCS'),
       inspected_qty: qtyStr,
       passed_qty: qtyStr,
       rejected_qty: 0,
@@ -330,6 +331,7 @@ export function QualityControlModule() {
                 setForm({
                   ...form,
                   qc_type: nextType,
+                  unit: meta.unit || (nextType === 'INBOUND' ? 'KG' : 'PCS'),
                   inspected_qty: qtyStr,
                   passed_qty: qtyStr,
                   rejected_qty: 0,
@@ -353,6 +355,7 @@ export function QualityControlModule() {
                   setForm({
                     ...form,
                     grn_id: id,
+                    unit: meta.unit || form.unit || 'KG',
                     inspected_qty: qtyStr,
                     passed_qty: qtyStr,
                     rejected_qty: 0,
@@ -383,6 +386,7 @@ export function QualityControlModule() {
                   setForm({
                     ...form,
                     production_id: id,
+                    unit: meta.unit || form.unit || 'PCS',
                     inspected_qty: qtyStr,
                     passed_qty: qtyStr,
                     rejected_qty: 0,
@@ -400,35 +404,57 @@ export function QualityControlModule() {
           )}
           {(() => {
             const meta = form.qc_type === 'INBOUND' ? getGrnMeta(form.grn_id) : getProdMeta(form.production_id);
+            const activeUnit = form.unit || meta.unit || '';
             const maxSource = meta.totalQty > 0 ? meta.totalQty : null;
-            const unitSuffix = meta.unit ? ` (${meta.unit})` : '';
-            const unitSpace = meta.unit ? ` ${meta.unit}` : '';
+            const unitSuffix = activeUnit ? ` (${activeUnit})` : '';
+            const unitSpace = activeUnit ? ` ${activeUnit}` : '';
             const inspectedNum = Number(form.inspected_qty || 0);
             const passedNum = Number(form.passed_qty || 0);
             const maxRej = Math.max(0, Number((inspectedNum - passedNum).toFixed(3)));
             return (
               <>
-                <Field label={`Inspected Qty${unitSuffix}`} required hint={maxSource !== null ? `Max available: ${maxSource}${unitSpace}` : undefined}>
-                  <input
-                    type="number"
-                    step="0.001"
-                    min="0.001"
-                    max={maxSource !== null ? maxSource : undefined}
-                    required
-                    className={inputClass}
-                    value={form.inspected_qty}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      const insp = Number(val || 0);
-                      const rej = Number(form.rejected_qty || 0);
-                      setForm({
-                        ...form,
-                        inspected_qty: val,
-                        passed_qty: val === '' ? '' : String(Math.max(0, Number((insp - rej).toFixed(3)))),
-                      });
-                    }}
-                  />
-                </Field>
+                <div className="grid grid-cols-[1fr_130px] gap-3">
+                  <Field label={`Inspected Qty${unitSuffix}`} required hint={maxSource !== null ? `Max available: ${maxSource}${unitSpace}` : undefined}>
+                    <input
+                      type="number"
+                      step="0.001"
+                      min="0.001"
+                      max={maxSource !== null ? maxSource : undefined}
+                      required
+                      className={inputClass}
+                      value={form.inspected_qty}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        const insp = Number(val || 0);
+                        const rej = Number(form.rejected_qty || 0);
+                        setForm({
+                          ...form,
+                          inspected_qty: val,
+                          passed_qty: val === '' ? '' : String(Math.max(0, Number((insp - rej).toFixed(3)))),
+                        });
+                      }}
+                    />
+                  </Field>
+                  <Field label="Unit" required>
+                    <select
+                      className={selectClass}
+                      value={activeUnit || 'KG'}
+                      onChange={(e) => setForm({ ...form, unit: e.target.value })}
+                    >
+                      <option value="KG">KG</option>
+                      <option value="GRAM">GRAM</option>
+                      <option value="PACK">PACK</option>
+                      <option value="BOX">BOX</option>
+                      <option value="PCS">PCS</option>
+                      <option value="ROLL">ROLL</option>
+                      <option value="CARTON">CARTON</option>
+                      <option value="DOZEN">DOZEN</option>
+                      <option value="SET">SET</option>
+                      <option value="BUNDLE">BUNDLE</option>
+                      <option value="UNIT">UNIT</option>
+                    </select>
+                  </Field>
+                </div>
                 <Field label={`Passed Qty${unitSuffix}`} required hint={inspectedNum > 0 ? `Max: ${inspectedNum}${unitSpace}` : undefined}>
                   <input
                     type="number"
