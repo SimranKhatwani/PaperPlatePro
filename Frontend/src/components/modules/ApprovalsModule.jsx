@@ -14,6 +14,7 @@ import { Button, Modal, PageHeader, StatusText } from '../ui/Primitives.jsx';
 import { extractItems } from '../ui/LiveTable.jsx';
 import { formatDate, formatINR } from '../../utils/calculations.js';
 import { shortId } from '../../utils/formatId.js';
+import { convertUnitQty, effectiveConsumptionPerPiece } from '../../utils/yieldCalculator.js';
 
 const APPROVED_SO_STATUSES = ['CONFIRMED', 'IN_PRODUCTION', 'FINISHED', 'PARTIALLY_DELIVERED', 'DELIVERED'];
 
@@ -142,43 +143,88 @@ export function ApprovalsModule() {
     let hasShortage = false;
 
     try {
-      // Revalidate latest branch-aware Finished Goods stock before asking for confirmation
-      const fgRes = await api.get('/finished-goods', {
-        params: { branch_id: item.raw.branch_id || activeBranchId || undefined, limit: 200 },
-        skipCache: true,
-      });
+      // Cross-check BOTH Finished Goods stock and QC-passed Raw Material stock (via StockLedger)
+      const [fgRes, rmRes] = await Promise.all([
+        api.get('/finished-goods', {
+          params: { branch_id: item.raw.branch_id || activeBranchId || undefined, limit: 200 },
+          skipCache: true,
+        }),
+        api.get('/raw-materials', {
+          params: { branch_id: item.raw.branch_id || activeBranchId || undefined, limit: 200 },
+          skipCache: true,
+        }),
+      ]);
       const fgList = extractItems(fgRes);
-      const shortages = [];
+      const rmList = extractItems(rmRes);
+      const rmShortages = [];
+      const rmChecks = [];
+      let missingBom = false;
+
       for (const line of item.raw.items_embedded || []) {
         const fg = fgList.find((p) => p.product_id === line.product_id);
         const masterUnit = String(fg?.selling_unit || fg?.unit || 'PCS').toUpperCase();
         const lineUnit = String(line.unit || masterUnit).toUpperCase();
         const ppp = Number(line.pieces_per_pack || fg?.pieces_per_pack || 1) || 1;
-        const availBase = Math.max(0, Number(fg?.current_stock || 0));
-        const availInLineUnit =
-          masterUnit === 'PCS' && lineUnit !== 'PCS'
-            ? Math.floor(availBase / ppp)
-            : masterUnit !== 'PCS' && lineUnit === 'PCS'
-              ? availBase * ppp
-              : availBase;
-        const ordered = Number(line.ordered_qty || 0);
-        const shortage = Math.max(0, Number((ordered - availInLineUnit).toFixed(3)));
-        if (shortage > 0) {
-          shortages.push({
-            name: line.product_name || line.product_id,
-            ordered,
-            available: availInLineUnit,
+        const orderedQty = Number(line.ordered_qty || 0);
+        const orderedPcs = lineUnit === 'PCS' ? orderedQty : orderedQty * ppp;
+
+        // Deduct any free Finished Goods already on hand to get true pieces needing production
+        const fgAvailBase = Math.max(0, Number(fg?.current_stock || 0));
+        const fgAvailPcs = masterUnit === 'PCS' ? fgAvailBase : fgAvailBase * ppp;
+        const prodPcsNeeded = Math.max(0, orderedPcs - fgAvailPcs);
+
+        if (prodPcsNeeded <= 0) continue;
+
+        const bom = fg?.BOM_embedded || [];
+        if (bom.length === 0) {
+          missingBom = true;
+          continue;
+        }
+
+        for (const b of bom) {
+          const mat = rmList.find((m) => m.material_id === b.material_id);
+          const bomUnit = String(b.unit || mat?.unit || 'KG').toUpperCase();
+          const stockUnit = String(mat?.unit || bomUnit).toUpperCase();
+          const availStock = Math.max(0, Number(mat?.current_stock || 0));
+          const availInBomUnit = convertUnitQty(availStock, stockUnit, bomUnit);
+          const effPerPc = effectiveConsumptionPerPiece(b.quantity_per_unit, b.wastage_percent);
+          const reqQty = Number((prodPcsNeeded * effPerPc).toFixed(3));
+          const availVal = availInBomUnit !== null ? Number(availInBomUnit.toFixed(3)) : 0;
+          const shortage = Math.max(0, Number((reqQty - availVal).toFixed(3)));
+
+          rmChecks.push({
+            name: b.material_name || mat?.material_name || b.material_id,
+            required: reqQty,
+            available: availVal,
             shortage,
-            unit: lineUnit,
+            unit: bomUnit,
           });
+          if (shortage > 0.001) {
+            rmShortages.push({
+              name: b.material_name || mat?.material_name || b.material_id,
+              required: reqQty,
+              available: availVal,
+              shortage,
+              unit: bomUnit,
+            });
+          }
         }
       }
-      if (shortages.length > 0) {
+
+      if (rmShortages.length > 0) {
         hasShortage = true;
-        const summary = shortages
-          .map((s) => `${s.name}: Ordered ${s.ordered} ${s.unit} | Available ${s.available} ${s.unit} | Production Required ${s.shortage} ${s.unit}`)
+        const summary = rmShortages
+          .map((s) => `• ${s.name}: Required ${s.required} ${s.unit} | Available (QC-Passed) ${s.available} ${s.unit} | Shortage ${s.shortage} ${s.unit}`)
           .join('\n');
-        alertMsg = `Insufficient Finished Goods Stock!\n\n${summary}\n\nDo you still want to approve this order and send the shortage to Production?`;
+        alertMsg = `Insufficient QC-Passed Raw Material Stock!\n\n${summary}\n\nDo you still want to approve this Sales Order?`;
+      } else if (missingBom) {
+        hasShortage = true;
+        alertMsg = `No BOM is configured for this product to verify raw material stock. Approve ${item.reference} anyway?`;
+      } else if (rmChecks.length > 0) {
+        const okSummary = rmChecks
+          .map((s) => `• ${s.name}: Required ${s.required} ${s.unit} | Available (QC-Passed) ${s.available} ${s.unit}`)
+          .join('\n');
+        alertMsg = `Sufficient QC-passed raw material stock is available.\n\n${okSummary}\n\nConfirm approval for ${item.reference}?`;
       } else {
         alertMsg = `Sufficient Finished Goods stock is available for ${item.customerName} (${formatINR(item.raw.total_amount || 0)}). Confirm approval?`;
       }
@@ -189,7 +235,7 @@ export function ApprovalsModule() {
     }
 
     const ok = await askConfirm({
-      title: hasShortage ? `Insufficient Stock — Approve ${item.reference}?` : `Approve ${item.reference}?`,
+      title: hasShortage ? `Raw Material Shortage — Approve ${item.reference}?` : `Approve ${item.reference}?`,
       message: alertMsg,
       confirmLabel: hasShortage ? 'Approve Anyway' : 'Approve',
       danger: hasShortage,

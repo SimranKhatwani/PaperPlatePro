@@ -31,6 +31,7 @@ import { LoginPage } from './components/auth/LoginPage.jsx';
 import { LandingPage } from './components/landing/LandingPage.jsx';
 import { SuperAdminRoutes } from './superadmin/SuperAdminRoutes.jsx';
 import { BrandMark, ConfirmDialog, ToastStack } from './components/ui/Primitives.jsx';
+import { NotificationBell } from './components/ui/NotificationBell.jsx';
 import { DashboardModule } from './components/modules/DashboardModule.jsx';
 import { MasterDataModule } from './components/modules/MasterDataModule.jsx';
 import { PurchaseModule } from './components/modules/PurchaseModule.jsx';
@@ -358,6 +359,8 @@ function ErpShell() {
                 </select>
               </div>
             )}
+
+            <NotificationBell onNavigate={navigate} />
 
             <div className="hidden md:flex items-center gap-2.5 pl-1 pr-2 py-1 rounded-lg">
               <div className="w-9 h-9 rounded-full bg-gradient-to-br from-[#174236] to-[#2F6F5E] text-white text-[13px] font-bold flex items-center justify-center shrink-0 shadow-xs">
