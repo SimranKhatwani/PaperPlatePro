@@ -49,10 +49,18 @@ const PERIODS = [
   { id: 'all', label: 'All Time' },
 ];
 
-function getPeriodRange(periodId) {
+function getPeriodRange(periodId, customFrom = '', customTo = '') {
   const now = new Date();
   const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0);
   const endOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999);
+
+  if (periodId === 'custom' && (customFrom || customTo)) {
+    const start = customFrom ? startOfDay(new Date(customFrom)) : null;
+    const end = customTo ? endOfDay(new Date(customTo)) : null;
+    const fromTxt = start ? start.toLocaleDateString('en-IN') : 'Start';
+    const toTxt = end ? end.toLocaleDateString('en-IN') : 'Today';
+    return { start, end, label: `Custom (${fromTxt} – ${toTxt})` };
+  }
 
   if (periodId === 'today') {
     return { start: startOfDay(now), end: endOfDay(now), label: `Today (${now.toLocaleDateString('en-IN')})` };
@@ -136,6 +144,11 @@ export function DashboardModule({ onNavigate }) {
   const [purchaseOrders, setPurchaseOrders] = useState([]);
   const [payments, setPayments] = useState([]);
   const [period, setPeriod] = useState('all');
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [customFrom, setCustomFrom] = useState('');
+  const [customTo, setCustomTo] = useState('');
+  const [draftFrom, setDraftFrom] = useState('');
+  const [draftTo, setDraftTo] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [clock, setClock] = useState(() => new Date());
@@ -146,7 +159,10 @@ export function DashboardModule({ onNavigate }) {
   }, []);
 
   const activeBranch = branches.find((b) => b.branch_id === activeBranchId);
-  const range = useMemo(() => getPeriodRange(period), [period]);
+  const range = useMemo(
+    () => getPeriodRange(period, customFrom, customTo),
+    [period, customFrom, customTo]
+  );
   const greeting = getGreeting();
   const GreetingIcon = greeting.Icon;
 
@@ -341,18 +357,101 @@ export function DashboardModule({ onNavigate }) {
 
         {/* Compact Filter Period Strip */}
         <div className="pt-3 flex flex-col md:flex-row md:items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-[0.06em] text-slate-500 mr-1">
+          <div className="flex flex-wrap items-center gap-1.5 relative">
+            <button
+              type="button"
+              onClick={() => {
+                setDraftFrom(customFrom);
+                setDraftTo(customTo);
+                setCalendarOpen((prev) => !prev);
+              }}
+              title="Select custom date range"
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-bold uppercase tracking-[0.06em] border transition-colors cursor-pointer mr-1 ${
+                period === 'custom' || calendarOpen
+                  ? 'bg-[#E6F2EC] text-[#174236] border-[#8BB5A3]'
+                  : 'bg-white text-slate-600 border-[#D9E3DE] hover:border-[#8BB5A3] hover:text-[#174236]'
+              }`}
+            >
               <Calendar className="w-3.5 h-3.5 text-[#2F6F5E]" />
-              Period:
-            </span>
+              Period
+            </button>
+            {calendarOpen && (
+              <div className="absolute left-0 top-9 z-40 w-[270px] bg-white border border-[#DCE5E1] rounded-xl p-3.5 shadow-xl space-y-3">
+                <div className="flex items-center justify-between">
+                  <p className="text-[12px] font-extrabold text-[#0F1E36]">Select Date Range</p>
+                  <button
+                    type="button"
+                    onClick={() => setCalendarOpen(false)}
+                    className="text-slate-400 hover:text-slate-700 text-[16px] leading-none cursor-pointer"
+                    aria-label="Close calendar"
+                  >
+                    ×
+                  </button>
+                </div>
+                <div className="space-y-2">
+                  <div>
+                    <label className="block text-[10.5px] font-bold uppercase text-slate-500 mb-1">From Date</label>
+                    <input
+                      type="date"
+                      value={draftFrom}
+                      max={draftTo || undefined}
+                      onChange={(e) => setDraftFrom(e.target.value)}
+                      className="w-full h-[34px] px-2.5 rounded-lg border border-[#D4DFDA] text-[12.5px] text-[#0F1E36] focus:outline-none focus:border-[#2F6F5E]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10.5px] font-bold uppercase text-slate-500 mb-1">To Date</label>
+                    <input
+                      type="date"
+                      value={draftTo}
+                      min={draftFrom || undefined}
+                      onChange={(e) => setDraftTo(e.target.value)}
+                      className="w-full h-[34px] px-2.5 rounded-lg border border-[#D4DFDA] text-[12.5px] text-[#0F1E36] focus:outline-none focus:border-[#2F6F5E]"
+                    />
+                  </div>
+                </div>
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCustomFrom('');
+                      setCustomTo('');
+                      setDraftFrom('');
+                      setDraftTo('');
+                      setPeriod('all');
+                      setCalendarOpen(false);
+                    }}
+                    className="h-[28px] px-2.5 rounded-md text-[12px] font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (draftFrom || draftTo) {
+                        setCustomFrom(draftFrom);
+                        setCustomTo(draftTo);
+                        setPeriod('custom');
+                      }
+                      setCalendarOpen(false);
+                    }}
+                    className="h-[28px] px-3 rounded-md bg-[#174236] hover:bg-[#1E5345] text-white text-[12px] font-semibold cursor-pointer"
+                  >
+                    Apply
+                  </button>
+                </div>
+              </div>
+            )}
             {PERIODS.map((p) => {
               const active = period === p.id;
               return (
                 <button
                   key={p.id}
                   type="button"
-                  onClick={() => setPeriod(p.id)}
+                  onClick={() => {
+                    setPeriod(p.id);
+                    setCalendarOpen(false);
+                  }}
                   className={`px-3 py-1 rounded-md text-[12.5px] font-semibold transition-all cursor-pointer border ${
                     active
                       ? 'bg-[#1E5345] text-white border-[#1E5345]'

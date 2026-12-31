@@ -259,7 +259,13 @@ export const revealUserPasswordService = async (tenantId, userId, authContext) =
   try {
     decrypted = decryptCredential(user.password_enc);
   } catch {
-    throw new ApiError(500, 'Unable to decrypt stored credential.');
+    return {
+      user_id: user.user_id,
+      email: user.email,
+      has_recoverable_password: false,
+      password: null,
+      message: 'Encrypted with a different key. Set a new password below to re-sync.',
+    };
   }
 
   return {

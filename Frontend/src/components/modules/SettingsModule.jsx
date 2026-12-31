@@ -19,6 +19,8 @@ export function SettingsModule() {
   const { can, toast } = useAuth();
   const [tab, setTab] = useState(can('settings:manage') ? 'settings' : 'audit');
   const [tenantForm, setTenantForm] = useState({ business_name: '', phone: '', GSTIN: '', PAN: '' });
+  const [activePlan, setActivePlan] = useState(null);
+  const [activeSubscription, setActiveSubscription] = useState(null);
   const [rows, setRows] = useState([]);
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -42,6 +44,8 @@ export function SettingsModule() {
       if (tab === 'settings') {
         const res = await api.get('/tenants/me');
         const t = res.data?.tenant || {};
+        setActivePlan(res.data?.plan || null);
+        setActiveSubscription(res.data?.subscription || null);
         setTenantForm({
           business_name: t.business_name || '',
           phone: t.phone || '',
@@ -136,7 +140,33 @@ export function SettingsModule() {
       )}
 
       {tab === 'settings' && (
-        <form onSubmit={saveSettings} className="bg-white border border-[#DCE5E1] rounded-xl p-6 max-w-xl space-y-4 shadow-[0_1px_2px_rgba(15,30,54,0.03)]">
+        <div className="space-y-4 max-w-xl">
+          {/* Active Subscription Plan Summary */}
+          <div className="bg-white border border-[#DCE5E1] rounded-xl p-5 shadow-[0_1px_2px_rgba(15,30,54,0.03)] flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Current Active Plan</p>
+              <p className="text-[18px] font-extrabold text-[#174236] mt-0.5">
+                {activePlan?.plan_name || activePlan?.name || 'No Active Plan'}
+              </p>
+              {activeSubscription?.end_date && (
+                <p className="text-[12px] text-slate-500 mt-0.5">
+                  Valid till <strong className="text-slate-700">{formatDate(activeSubscription.end_date)}</strong>
+                  {activeSubscription.payment_status ? ` · ${activeSubscription.payment_status}` : ''}
+                </p>
+              )}
+            </div>
+            <span
+              className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${
+                activeSubscription?.status === 'ACTIVE'
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : 'bg-amber-50 text-amber-700 border-amber-200'
+              }`}
+            >
+              {activeSubscription?.status || 'INACTIVE'}
+            </span>
+          </div>
+
+          <form onSubmit={saveSettings} className="bg-white border border-[#DCE5E1] rounded-xl p-6 space-y-4 shadow-[0_1px_2px_rgba(15,30,54,0.03)]">
           <Field label="Business Name" required>
             <input
               className={inputClass}
@@ -170,12 +200,13 @@ export function SettingsModule() {
               onChange={(e) => setTenantForm({ ...tenantForm, PAN: e.target.value.toUpperCase() })}
             />
           </Field>
-          {can('settings:manage') && (
-            <Button type="submit" variant="primary">
-              <Save className="w-4 h-4" /> Save Settings
-            </Button>
-          )}
-        </form>
+            {can('settings:manage') && (
+              <Button type="submit" variant="primary">
+                <Save className="w-4 h-4" /> Save Settings
+              </Button>
+            )}
+          </form>
+        </div>
       )}
 
       {tab === 'audit' && (
