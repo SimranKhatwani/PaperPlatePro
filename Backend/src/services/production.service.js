@@ -19,6 +19,13 @@ import { buildPaginatedResult, parsePagination, round3, toNumber } from '../util
 import { applyBranchFilter, assertBranchAccess } from '../utils/branchScope.js';
 import { postStockLedgerEntry } from './inventory.service.js';
 import { logAudit } from './auditLog.service.js';
+import {
+  buildBomSnapshotForItem,
+  validateMaterialIssueAgainstBom,
+  validatePackagingQuantity,
+  validateProductionAndQcQuantities,
+  validateSalesOrderAllocation,
+} from './quantityControl.service.js';
 
 // ---------------- Work Orders ----------------
 export const createWorkOrderService = async (tenantId, branchId, payload, actorUserId) => {
@@ -40,38 +47,14 @@ export const createWorkOrderService = async (tenantId, branchId, payload, actorU
         );
       }
 
-      // Compute already-planned quantities across existing non-cancelled WOs to allow partial production without over-planning
-      const existingWos = await WorkOrder.find({
-        tenant_id: tenantId,
-        sales_order_id: payload.sales_order_id,
-        status: { $ne: 'CANCELLED' },
-      })
-        .session(session)
-        .lean();
-      const alreadyPlannedByProduct = {};
-      for (const ew of existingWos) {
-        for (const pItem of ew.production_items_embedded || []) {
-          alreadyPlannedByProduct[pItem.product_id] = round3(
-            (alreadyPlannedByProduct[pItem.product_id] || 0) + toNumber(pItem.planned_qty)
-          );
-        }
-      }
-
       for (const reqItem of payload.production_items_embedded) {
-        const soLine = (linkedSo.items_embedded || []).find((l) => l.product_id === reqItem.product_id);
-        if (!soLine) {
-          throw new ApiError(400, `Product '${reqItem.product_id}' is not part of sales order '${linkedSo.order_number}'.`);
-        }
-        const ordered = toNumber(soLine.ordered_qty);
-        const alreadyPlanned = alreadyPlannedByProduct[reqItem.product_id] || 0;
-        const pending = round3(Math.max(0, ordered - alreadyPlanned));
-        const plannedNow = round3(reqItem.planned_qty);
-        if (plannedNow > pending + 0.001) {
-          throw new ApiError(
-            409,
-            `Planned quantity (${plannedNow}) exceeds pending quantity (${pending}) for '${soLine.product_name || reqItem.product_id}'.`
-          );
-        }
+        await validateSalesOrderAllocation(
+          tenantId,
+          linkedSo,
+          reqItem.product_id,
+          reqItem.planned_qty,
+          { session, includePendingWos: true }
+        );
       }
     }
 
@@ -98,20 +81,7 @@ export const createWorkOrderService = async (tenantId, branchId, payload, actorU
       });
 
       // Snapshot the BOM at creation time; future BOM edits never mutate this work order.
-      for (const bomEntry of fg.BOM_embedded || []) {
-        const qtyPerUnit = toNumber(bomEntry.quantity_per_unit);
-        const wastagePct = toNumber(bomEntry.wastage_percent);
-        const reqQty = round3(plannedQty * qtyPerUnit * (1 + wastagePct / 100));
-        bomSnapshot.push({
-          product_id: fg.product_id,
-          material_id: bomEntry.material_id,
-          material_name: bomEntry.material_name,
-          quantity_per_unit: String(qtyPerUnit),
-          unit: bomEntry.unit,
-          wastage_percent: String(wastagePct),
-          required_qty: String(reqQty),
-        });
-      }
+      bomSnapshot.push(...buildBomSnapshotForItem(fg.product_id, plannedQty, fg.BOM_embedded));
     }
 
     const woNumber = await generateDocumentNumber(WorkOrder, {
@@ -186,59 +156,21 @@ export const moveToWipService = async (tenantId, branchId, payload, actorUserId)
     if (soLineIdx < 0) {
       throw new ApiError(400, `Product '${payload.product_id}' is not part of sales order '${so.order_number}'.`);
     }
-    const soLine = so.items_embedded[soLineIdx];
-    const orderedQty = toNumber(soLine.ordered_qty);
-
-    // Sum already-allocated quantities from non-cancelled WIP/active WOs (safe against over-allocation)
-    const activeWos = await WorkOrder.find({
-      tenant_id: tenantId,
-      sales_order_id: so.sales_order_id,
-      status: { $in: ['WORK_IN_PROCESS', 'PACKAGING', 'COMPLETED'] },
-    })
-      .session(session)
-      .lean();
-
-    let alreadyAllocated = 0;
-    for (const ew of activeWos) {
-      for (const pi of ew.production_items_embedded || []) {
-        if (pi.product_id === payload.product_id) {
-          alreadyAllocated = round3(alreadyAllocated + toNumber(pi.planned_qty));
-        }
-      }
-    }
-
-    const remainingQty = round3(Math.max(0, orderedQty - alreadyAllocated));
     const prodQtyNow = round3(payload.production_qty);
-    if (prodQtyNow <= 0) {
-      throw new ApiError(400, 'Production quantity must be greater than zero.');
-    }
-    if (prodQtyNow > remainingQty + 0.001) {
-      throw new ApiError(
-        409,
-        `Production quantity (${prodQtyNow}) exceeds remaining quantity (${remainingQty}) for '${soLine.product_name || payload.product_id}'.`
-      );
-    }
+    const { alreadyAllocated, remaining: remainingQty } = await validateSalesOrderAllocation(
+      tenantId,
+      so,
+      payload.product_id,
+      prodQtyNow,
+      { session, includePendingWos: false }
+    );
 
     const fg = await FinishedGood.findOne({ tenant_id: tenantId, product_id: payload.product_id })
       .session(session)
       .lean();
     if (!fg) throw new ApiError(404, `Finished good '${payload.product_id}' not found.`);
 
-    const bomSnapshot = [];
-    for (const bomEntry of fg.BOM_embedded || []) {
-      const qtyPerUnit = toNumber(bomEntry.quantity_per_unit);
-      const wastagePct = toNumber(bomEntry.wastage_percent);
-      const reqQty = round3(prodQtyNow * qtyPerUnit * (1 + wastagePct / 100));
-      bomSnapshot.push({
-        product_id: fg.product_id,
-        material_id: bomEntry.material_id,
-        material_name: bomEntry.material_name,
-        quantity_per_unit: String(qtyPerUnit),
-        unit: bomEntry.unit,
-        wastage_percent: String(wastagePct),
-        required_qty: String(reqQty),
-      });
-    }
+    const bomSnapshot = buildBomSnapshotForItem(fg.product_id, prodQtyNow, fg.BOM_embedded);
 
     const woNumber = await generateDocumentNumber(WorkOrder, {
       tenantId,
@@ -364,6 +296,7 @@ export const createMaterialIssueService = async (tenantId, branchId, payload, ac
 
       const qty = round3(item.issued_qty);
       if (qty <= 0) throw new ApiError(400, 'issued_qty must be positive.');
+      await validateMaterialIssueAgainstBom(tenantId, wo, item.material_id, qty, { session });
 
       if (item.roll_id) {
         const roll = await Roll.findOne({
@@ -459,24 +392,7 @@ export const createProductionEntryService = async (tenantId, branchId, payload, 
     }
 
     const producedNow = round3(payload.produced_qty);
-    if (producedNow <= 0) throw new ApiError(400, 'produced_qty must be positive.');
-
-    const existingEntries = await ProductionEntry.find({
-      tenant_id: tenantId,
-      work_order_id: wo.work_order_id,
-      status: { $ne: 'CANCELLED' },
-    })
-      .session(session)
-      .lean();
-    const totalProduced = round3(existingEntries.reduce((s, p) => s + toNumber(p.produced_qty), 0));
-    const plannedTotal = toNumber(wo.planned_qty);
-
-    if (totalProduced + producedNow > plannedTotal + 0.001) {
-      throw new ApiError(
-        409,
-        `Produced quantity exceeds authorized work order quantity (remaining: ${round3(plannedTotal - totalProduced)}).`
-      );
-    }
+    await validateProductionAndQcQuantities(tenantId, wo, producedNow, { session });
 
     const [entry] = await ProductionEntry.create(
       [
@@ -521,40 +437,14 @@ export const sendToOutboundQcService = async (tenantId, branchId, payload, actor
     const prodRejected = round3(payload.production_rejected_qty ?? 0);
     const qcTransferQty = round3(payload.qc_transfer_qty);
 
-    if (actualProduced <= 0) {
-      throw new ApiError(400, 'Actual produced quantity must be greater than zero.');
-    }
-    if (prodRejected < 0 || prodRejected > actualProduced + 0.001) {
-      throw new ApiError(400, `Production rejected quantity (${prodRejected}) cannot exceed actual produced quantity (${actualProduced}).`);
-    }
-    const goodProduced = round3(Math.max(0, actualProduced - prodRejected));
-    if (qcTransferQty <= 0) {
-      throw new ApiError(400, 'Quantity sending to QC must be greater than zero.');
-    }
-    if (qcTransferQty > goodProduced + 0.001) {
-      throw new ApiError(
-        409,
-        `QC transfer quantity (${qcTransferQty}) exceeds available good produced quantity (${goodProduced}).`
-      );
-    }
-
-    const existingEntries = await ProductionEntry.find({
-      tenant_id: tenantId,
-      work_order_id: wo.work_order_id,
-      status: { $ne: 'CANCELLED' },
-    })
-      .session(session)
-      .lean();
-    const totalProducedBefore = round3(existingEntries.reduce((s, p) => s + toNumber(p.produced_qty), 0));
-    const plannedTotal = toNumber(wo.planned_qty);
-    const remainingBefore = round3(Math.max(0, plannedTotal - totalProducedBefore));
-
-    if (actualProduced > remainingBefore + 0.001) {
-      throw new ApiError(
-        409,
-        `Actual produced quantity (${actualProduced}) exceeds remaining Work Order quantity (${remainingBefore}).`
-      );
-    }
+    const {
+      plannedTotal,
+      previouslyProduced: totalProducedBefore,
+    } = await validateProductionAndQcQuantities(tenantId, wo, actualProduced, {
+      prodRejectedQty: prodRejected,
+      qcTransferQty,
+      session,
+    });
 
     const productionId = generateId('PRD');
     const [entry] = await ProductionEntry.create(
@@ -648,33 +538,13 @@ export const createPackagingService = async (tenantId, branchId, payload, actorU
       throw new ApiError(409, `Only QC-approved production entries can be packed (current status: ${prod.status}).`);
     }
 
-    const approvedQcs = await QcInspection.find({
-      tenant_id: tenantId,
-      qc_type: 'OUTBOUND',
-      production_id: prod.production_id,
-      status: 'APPROVED',
-    })
-      .session(session)
-      .lean();
-    const eligibleQty = round3(approvedQcs.reduce((s, q) => s + toNumber(q.passed_qty), 0));
-
-    const existingPacks = await Packaging.find({
-      tenant_id: tenantId,
-      production_id: prod.production_id,
-      status: { $ne: 'CANCELLED' },
-    })
-      .session(session)
-      .lean();
-    const alreadyPacked = round3(existingPacks.reduce((s, p) => s + toNumber(p.packed_qty), 0));
     const packNow = round3(payload.packed_qty);
-
-    if (packNow <= 0) throw new ApiError(400, 'packed_qty must be positive.');
-    if (alreadyPacked + packNow > eligibleQty + 0.001) {
-      throw new ApiError(
-        409,
-        `Packed quantity (${packNow}) exceeds eligible QC-passed quantity (remaining to pack: ${round3(eligibleQty - alreadyPacked)}).`
-      );
-    }
+    const { eligibleQty, alreadyPacked } = await validatePackagingQuantity(
+      tenantId,
+      prod.production_id,
+      packNow,
+      { session }
+    );
 
     const wo = await WorkOrder.findOne({ tenant_id: tenantId, work_order_id: prod.work_order_id }).session(session);
     if (!wo || wo.production_items_embedded.length === 0) {

@@ -15,6 +15,7 @@ import { sessionOpt, withTransaction } from '../utils/dbTransaction.js';
 import { buildPaginatedResult, parsePagination, round2, round3, toNumber } from '../utils/pagination.js';
 import { applyBranchFilter, assertBranchAccess } from '../utils/branchScope.js';
 import { logAudit } from './auditLog.service.js';
+import { validatePoReceiptQuantity } from './quantityControl.service.js';
 
 const buildPoItems = async (tenantId, items, options = {}, session = null) => {
   const built = [];
@@ -266,25 +267,14 @@ export const createGrnService = async (tenantId, branchId, payload, actorUserId)
     const createdRolls = [];
 
     for (const reqItem of payload.received_items_embedded) {
-      const poLine = po.items_embedded.find((i) => i.material_id === reqItem.material_id);
-      if (!poLine) {
-        throw new ApiError(400, `Material '${reqItem.material_id}' is not part of purchase order '${po.po_number}'.`);
-      }
-
-      const ordered = toNumber(poLine.ordered_qty);
-      const alreadyReceived = toNumber(poLine.received_qty);
-      const pending = round3(ordered - alreadyReceived);
       const receiveNow = round3(reqItem.received_qty);
-
-      if (receiveNow <= 0) {
-        throw new ApiError(400, `Received quantity for '${reqItem.material_id}' must be positive.`);
-      }
-      if (receiveNow > pending) {
-        throw new ApiError(
-          409,
-          `Received quantity (${receiveNow}) exceeds pending PO quantity (${pending}) for material '${reqItem.material_id}'.`
-        );
-      }
+      const { poLine, alreadyReceived } = await validatePoReceiptQuantity(
+        tenantId,
+        po,
+        reqItem.material_id,
+        receiveNow,
+        { session }
+      ).then((r) => ({ poLine: r.poLine, alreadyReceived: r.previouslyReceived }));
 
       if (reqItem.location_id) {
         const loc = await StockLocation.findOne({

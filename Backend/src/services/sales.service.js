@@ -19,6 +19,7 @@ import { sessionOpt, withTransaction } from '../utils/dbTransaction.js';
 import { buildPaginatedResult, parsePagination, round2, round3, toNumber } from '../utils/pagination.js';
 import { applyBranchFilter, assertBranchAccess } from '../utils/branchScope.js';
 import { logAudit } from './auditLog.service.js';
+import { validateInvoiceAgainstSalesOrder } from './quantityControl.service.js';
 
 const getStateCode = (gstin) => {
   if (!gstin || typeof gstin !== 'string' || gstin.trim().length < 2) return null;
@@ -404,6 +405,10 @@ export const createSalesInvoiceService = async (tenantId, branchId, payload, act
         .session(session)
         .lean();
       if (!so) throw new ApiError(404, 'Sales order not found in this branch.');
+      if (so.status === 'CANCELLED') {
+        throw new ApiError(409, `Cannot generate invoice for a CANCELLED sales order ('${so.order_number}').`);
+      }
+      await validateInvoiceAgainstSalesOrder(tenantId, so, payload.items_embedded, { session });
     }
 
     const builtItems = [];

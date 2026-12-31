@@ -558,7 +558,44 @@ export function SalesModule() {
           </Field>
           <Field label="Customer" required><select className={selectClass} required value={invForm.customer_id} onChange={(e) => setInvForm({ ...invForm, customer_id: e.target.value })}>{customers.map((c) => <option key={c.customer_id} value={c.customer_id}>{c.customer_name}</option>)}</select></Field>
           <Field label="Finished Good" required><select className={selectClass} required value={invForm.product_id} onChange={(e) => setInvForm({ ...invForm, product_id: e.target.value })}>{products.map((p) => <option key={p.product_id} value={p.product_id}>{p.product_name}</option>)}</select></Field>
-          <Field label="Quantity" required><input type="number" step="0.001" required className={inputClass} value={invForm.quantity} onChange={(e) => setInvForm({ ...invForm, quantity: e.target.value })} /></Field>
+          {(() => {
+            const linkedSo = invForm.sales_order_id ? orders.find((o) => o.sales_order_id === invForm.sales_order_id) : null;
+            const soLine = linkedSo ? (linkedSo.items_embedded || []).find((i) => i.product_id === invForm.product_id) : null;
+            const alreadyInvoiced = linkedSo
+              ? invoices
+                  .filter((inv) => inv.sales_order_id === linkedSo.sales_order_id && inv.status !== 'CANCELLED')
+                  .reduce((sum, inv) => {
+                    const line = (inv.items_embedded || []).find((l) => l.product_id === invForm.product_id);
+                    return sum + Number(line?.quantity || 0);
+                  }, 0)
+              : 0;
+            const maxInvQty = soLine ? Math.max(0, Number(soLine.ordered_qty || 0) - alreadyInvoiced) : null;
+            const enteredQty = Number(invForm.quantity || 0);
+            const exceeds = maxInvQty !== null && enteredQty > maxInvQty + 0.001;
+            return (
+              <Field
+                label="Quantity"
+                required
+                hint={maxInvQty !== null ? `Ordered: ${soLine.ordered_qty} | Invoiced: ${alreadyInvoiced} | Max remaining: ${maxInvQty}` : undefined}
+              >
+                <input
+                  type="number"
+                  step="0.001"
+                  min="0.001"
+                  max={maxInvQty !== null ? maxInvQty : undefined}
+                  required
+                  className={`${inputClass} ${exceeds ? 'border-red-400 focus:ring-red-200' : ''}`}
+                  value={invForm.quantity}
+                  onChange={(e) => setInvForm({ ...invForm, quantity: e.target.value })}
+                />
+                {exceeds && (
+                  <p className="text-[11.5px] font-semibold text-red-600 mt-1">
+                    Requested quantity ({enteredQty}) exceeds maximum permitted ({maxInvQty}). Reason: Sales Order quantity limit exceeded.
+                  </p>
+                )}
+              </Field>
+            );
+          })()}
           <Field label="Unit Price" required><input type="number" step="0.01" required className={inputClass} value={invForm.unit_price} onChange={(e) => setInvForm({ ...invForm, unit_price: e.target.value })} /></Field>
           <Field label="GST Rate %"><input type="number" step="0.01" className={inputClass} value={invForm.gst_rate} onChange={(e) => setInvForm({ ...invForm, gst_rate: e.target.value })} /></Field>
           <label className="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" checked={invForm.post_immediately} onChange={(e) => setInvForm({ ...invForm, post_immediately: e.target.checked })} /> Post immediately</label>

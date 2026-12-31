@@ -14,6 +14,7 @@ import { sessionOpt, withTransaction } from '../utils/dbTransaction.js';
 import { buildPaginatedResult, parsePagination } from '../utils/pagination.js';
 import { applyBranchFilter, assertBranchAccess } from '../utils/branchScope.js';
 import { logAudit } from './auditLog.service.js';
+import { assertInvoicesNotAlreadyDispatched } from './quantityControl.service.js';
 
 const syncSalesOrderDeliveryStatus = async (tenantId, dispatchId, deliveryStatus, session) => {
   if (!['DELIVERED', 'PARTIALLY_DELIVERED'].includes(deliveryStatus)) return;
@@ -74,6 +75,12 @@ export const createDispatchService = async (tenantId, branchId, payload, actorUs
       }
       invoiceRefs.push({ invoice_id: inv.invoice_id, invoice_number: inv.invoice_number });
     }
+
+    await assertInvoicesNotAlreadyDispatched(
+      tenantId,
+      invoiceRefs.map((r) => r.invoice_id),
+      { session }
+    );
 
     const dispatchNumber = await generateDocumentNumber(VehicleDispatch, {
       tenantId,
