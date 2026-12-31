@@ -28,6 +28,19 @@ const finishedGoodSchema = new mongoose.Schema(
     description: { type: String, trim: true, default: '' },
     category: { type: String, required: true, trim: true },
     unit: { type: String, required: true, trim: true, uppercase: true },
+    base_unit: { type: String, trim: true, uppercase: true, default: 'PCS' },
+    selling_unit: {
+      type: String,
+      enum: ['PCS', 'PACK', 'BOX', 'BUNDLE'],
+      default: 'PCS',
+      uppercase: true,
+      trim: true,
+    },
+    pieces_per_pack: {
+      type: Number,
+      default: 1,
+      min: 1,
+    },
     size: { type: String, trim: true, default: '' },
     HSN: { type: String, trim: true, default: '' },
     GST_rate: {

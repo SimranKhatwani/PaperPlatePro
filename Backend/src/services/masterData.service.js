@@ -525,6 +525,10 @@ export const createFinishedGoodService = async (tenantId, payload, actorUserId) 
     : await generateNextFinishedGoodCode(tenantId);
 
   const bom = await validateAndNormalizeBom(tenantId, payload.BOM_embedded || []);
+  const sellingUnit = String(payload.selling_unit || payload.unit || 'PCS').trim().toUpperCase();
+  const safeSellingUnit = ['PCS', 'PACK', 'BOX', 'BUNDLE'].includes(sellingUnit) ? sellingUnit : 'PCS';
+  const piecesPerPack =
+    safeSellingUnit === 'PCS' ? 1 : Math.max(1, Math.floor(Number(payload.pieces_per_pack || 1)));
   const product = await FinishedGood.create({
     product_id: generateId('FG'),
     item_code: code,
@@ -533,6 +537,9 @@ export const createFinishedGoodService = async (tenantId, payload, actorUserId) 
     description: payload.description ? payload.description.trim() : '',
     category: payload.category.trim(),
     unit: payload.unit.trim().toUpperCase(),
+    base_unit: 'PCS',
+    selling_unit: safeSellingUnit,
+    pieces_per_pack: piecesPerPack,
     size: payload.size ? payload.size.trim() : '',
     HSN: payload.HSN ? payload.HSN.trim() : '',
     GST_rate: String(payload.GST_rate ?? 0),
@@ -585,6 +592,18 @@ export const updateFinishedGoodService = async (tenantId, productId, payload, ac
   if (payload.description !== undefined) product.description = String(payload.description).trim();
   if (payload.category !== undefined) product.category = payload.category.trim();
   if (payload.unit !== undefined) product.unit = payload.unit.trim().toUpperCase();
+  if (payload.base_unit !== undefined) product.base_unit = 'PCS';
+  if (payload.selling_unit !== undefined) {
+    const su = String(payload.selling_unit).trim().toUpperCase();
+    if (['PCS', 'PACK', 'BOX', 'BUNDLE'].includes(su)) {
+      product.selling_unit = su;
+    }
+  }
+  if (payload.pieces_per_pack !== undefined || payload.selling_unit !== undefined) {
+    const activeSu = product.selling_unit || 'PCS';
+    product.pieces_per_pack =
+      activeSu === 'PCS' ? 1 : Math.max(1, Math.floor(Number(payload.pieces_per_pack ?? product.pieces_per_pack ?? 1)));
+  }
   if (payload.size !== undefined) product.size = payload.size.trim();
   if (payload.HSN !== undefined) product.HSN = payload.HSN.trim();
   if (payload.GST_rate !== undefined) product.GST_rate = String(payload.GST_rate);

@@ -9,6 +9,8 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import { Button, Field, inputClass, Modal, PageHeader, sanitizePhone, SectionTabs, selectClass, StatusText } from '../ui/Primitives.jsx';
 import { extractItems, LiveTable } from '../ui/LiveTable.jsx';
 import { formatINR } from '../../utils/calculations.js';
+import { BomYieldCalculator } from '../ui/BomYieldCalculator.jsx';
+import { effectiveConsumptionPerPiece, formatPackConversionLabel } from '../../utils/yieldCalculator.js';
 
 const PAYMENT_TERMS = ['Advance', 'Net 15', 'Net 30', 'Net 45', 'Net 60', 'Due on Receipt'];
 
@@ -336,6 +338,9 @@ export function MasterDataModule() {
         category: fgCategories[0] || DEFAULT_FG_CATEGORIES[0],
         size: '',
         unit: 'PACK',
+        base_unit: 'PCS',
+        selling_unit: 'PACK',
+        pieces_per_pack: 50,
         HSN: '',
         GST_rate: 12,
         price_per_unit: 0,
@@ -477,6 +482,9 @@ export function MasterDataModule() {
       category: p.category || '',
       size: p.size || '',
       unit: p.unit || 'PACK',
+      base_unit: 'PCS',
+      selling_unit: (p.selling_unit || p.unit || 'PCS').toUpperCase(),
+      pieces_per_pack: (p.selling_unit || p.unit || 'PCS').toUpperCase() === 'PCS' ? 1 : (p.pieces_per_pack || 1),
       HSN: p.HSN || '',
       GST_rate: p.GST_rate ?? 12,
       price_per_unit: p.price_per_unit ?? 0,
@@ -628,7 +636,13 @@ export function MasterDataModule() {
           description: String(form.description || '').trim(),
           category: String(form.category || '').trim(),
           size: String(form.size || '').trim(),
-          unit: String(form.unit || 'PACK').trim().toUpperCase(),
+          unit: String(form.selling_unit || form.unit || 'PACK').trim().toUpperCase(),
+          base_unit: 'PCS',
+          selling_unit: String(form.selling_unit || 'PCS').trim().toUpperCase(),
+          pieces_per_pack:
+            String(form.selling_unit || 'PCS').trim().toUpperCase() === 'PCS'
+              ? 1
+              : Math.max(1, Math.floor(Number(form.pieces_per_pack || 1))),
           HSN: String(form.HSN || '').trim(),
           GST_rate: Number(form.GST_rate ?? 0),
           price_per_unit: Number(form.price_per_unit ?? 0),
@@ -2204,6 +2218,55 @@ export function MasterDataModule() {
                 </Field>
               </div>
 
+              {/* Unit & Pack Configuration */}
+              <div className="rounded-xl border border-[#DCE5E1] bg-[#F7FAF9] p-3.5 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-[11.5px] font-extrabold uppercase tracking-wider text-[#174236]">
+                    Unit &amp; Pack Configuration
+                  </p>
+                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#E6F0EC] text-[#174236] border border-[#C0E1D2] text-[11.5px] font-bold tabular-nums">
+                    {formatPackConversionLabel(form.selling_unit || 'PCS', form.pieces_per_pack || 1)}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <Field label="Base Unit">
+                    <input className={`${inputClass} bg-white font-bold text-[#174236]`} readOnly value="PCS" />
+                  </Field>
+                  <Field label="Selling / Packaging Unit" required>
+                    <select
+                      className={selectClass}
+                      value={form.selling_unit || 'PCS'}
+                      onChange={(e) => {
+                        const su = e.target.value;
+                        setForm({
+                          ...form,
+                          selling_unit: su,
+                          unit: su,
+                          pieces_per_pack: su === 'PCS' ? 1 : (Number(form.pieces_per_pack) > 1 ? form.pieces_per_pack : 50),
+                        });
+                      }}
+                    >
+                      <option value="PCS">PCS</option>
+                      <option value="PACK">PACK</option>
+                      <option value="BOX">BOX</option>
+                      <option value="BUNDLE">BUNDLE</option>
+                    </select>
+                  </Field>
+                  <Field label={`Pieces Per ${form.selling_unit || 'Unit'}`} required>
+                    <input
+                      type="number"
+                      min="1"
+                      step="1"
+                      required
+                      disabled={(form.selling_unit || 'PCS') === 'PCS'}
+                      className={`${inputClass} ${(form.selling_unit || 'PCS') === 'PCS' ? 'bg-slate-100 text-slate-500' : ''}`}
+                      value={(form.selling_unit || 'PCS') === 'PCS' ? 1 : (form.pieces_per_pack ?? 1)}
+                      onChange={(e) => setForm({ ...form, pieces_per_pack: e.target.value })}
+                    />
+                  </Field>
+                </div>
+              </div>
+
               {editingFinishedGood && (
                 <div className="rounded-xl border border-[#DCE5E1] bg-[#FAFDFB] p-4 space-y-3">
                   <div className="flex items-center justify-between">
@@ -2218,19 +2281,22 @@ export function MasterDataModule() {
                         <thead>
                           <tr className="bg-[#F5F9F7] border-b border-[#DCE5E1] text-slate-500 text-[11px] uppercase">
                             <th className="px-3 py-2 font-bold">Raw Material</th>
-                            <th className="px-3 py-2 font-bold text-right">Qty / Unit</th>
+                            <th className="px-3 py-2 font-bold text-right">Qty / Pc</th>
                             <th className="px-3 py-2 font-bold text-right">Wastage %</th>
+                            <th className="px-3 py-2 font-bold text-right">Total Est. / Pc</th>
                             <th className="px-3 py-2 font-bold text-right w-16"></th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[#EDF2F0]">
                           {(editingFinishedGood.BOM_embedded || []).map((b, bIdx) => {
                             const mat = rawMaterials.find((m) => m.material_id === b.material_id);
+                            const eff = effectiveConsumptionPerPiece(b.quantity_per_unit, b.wastage_percent);
                             return (
                               <tr key={bIdx}>
                                 <td className="px-3 py-2 font-semibold text-[#0F1E36]">{b.material_name || mat?.material_name || b.material_id}</td>
                                 <td className="px-3 py-2 text-right font-semibold text-[#17523F] tabular-nums">{b.quantity_per_unit} {b.unit || ''}</td>
                                 <td className="px-3 py-2 text-right tabular-nums text-slate-600">{b.wastage_percent ?? 0}%</td>
+                                <td className="px-3 py-2 text-right font-bold tabular-nums text-[#0F1E36]">{Number(eff.toFixed(6))} {b.unit || ''}</td>
                                 <td className="px-3 py-2 text-right">
                                   <div className="inline-flex items-center gap-0.5">
                                     <button
@@ -2342,6 +2408,15 @@ export function MasterDataModule() {
                     </Button>
                   </div>
                 </div>
+              )}
+
+              {editingFinishedGood && (
+                <BomYieldCalculator
+                  bomItems={editingFinishedGood.BOM_embedded || []}
+                  rawMaterials={rawMaterials}
+                  sellingUnit={form.selling_unit || editingFinishedGood.selling_unit || editingFinishedGood.unit || 'PCS'}
+                  piecesPerPack={form.pieces_per_pack ?? editingFinishedGood.pieces_per_pack ?? 1}
+                />
               )}
 
               <div className="flex items-center justify-between pt-3 border-t border-[#E6ECE9]">
@@ -2555,6 +2630,7 @@ export function MasterDataModule() {
                 <div><p className="text-[11px] font-bold uppercase text-slate-400">Size</p><p className="font-semibold text-slate-700 mt-0.5">{p.size || '—'}</p></div>
                 <div><p className="text-[11px] font-bold uppercase text-slate-400">Unit (UOM)</p><p className="font-semibold text-slate-700 mt-0.5">{p.unit || '—'}</p></div>
                 <div><p className="text-[11px] font-bold uppercase text-slate-400">Selling Price</p><p className="font-bold text-[#17523F] mt-0.5 tabular-nums">{formatINR(p.price_per_unit || 0)}</p></div>
+                  <div><p className="text-[11px] font-bold uppercase text-slate-400">Pack Conversion</p><p className="font-bold text-[#174236] mt-0.5 tabular-nums">{formatPackConversionLabel(p.selling_unit || p.unit || 'PCS', p.pieces_per_pack || 1)}</p></div>
                 <div><p className="text-[11px] font-bold uppercase text-slate-400">HSN Code</p><p className="font-mono font-semibold text-slate-700 mt-0.5">{p.HSN_code || '—'}</p></div>
                 <div><p className="text-[11px] font-bold uppercase text-slate-400">GST Rate</p><p className="font-semibold text-slate-700 mt-0.5">{p.GST_rate ?? 0}%</p></div>
                 <div><p className="text-[11px] font-bold uppercase text-slate-400">Current Stock</p><p className="font-bold text-[#0F1E36] mt-0.5 tabular-nums">{p.current_stock ?? 0}</p></div>
