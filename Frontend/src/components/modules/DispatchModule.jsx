@@ -152,10 +152,24 @@ export function DispatchModule() {
     [workOrders, productions, packagingList]
   );
 
+  // Only POSTED invoices are eligible for dispatch; if linked to a Sales Order, that order must be FINISHED (or PARTIALLY_DELIVERED).
+  // Orders still in DRAFT / CONFIRMED / IN_PRODUCTION or not yet converted to an invoice cannot be dispatched.
+  const isInvoiceDispatchEligible = useCallback(
+    (inv) => {
+      if (!inv || inv.status !== 'POSTED') return false;
+      if (inv.sales_order_id) {
+        const so = salesOrders.find((s) => s.sales_order_id === inv.sales_order_id);
+        if (so && !['FINISHED', 'PARTIALLY_DELIVERED'].includes(so.status)) return false;
+      }
+      return true;
+    },
+    [salesOrders]
+  );
+
   const dispatchRefOptions = useMemo(() => {
     const opts = [];
     for (const inv of invoices) {
-      if (inv.status === 'CANCELLED' || dispatchedInvoiceIds.has(inv.invoice_id)) continue;
+      if (!isInvoiceDispatchEligible(inv) || dispatchedInvoiceIds.has(inv.invoice_id)) continue;
       const cust = customers.find((c) => c.customer_id === inv.customer_id);
       const firstItem = (inv.items_embedded || [])[0] || null;
       const invQty = (inv.items_embedded || []).reduce((sum, i) => sum + Number(i.quantity || 0), 0);
@@ -173,37 +187,12 @@ export function DispatchModule() {
         location_id: pkg.locationId,
       });
     }
-    // Hide Sales Orders that already have an active Invoice (avoid duplicate entries for the same order)
-    for (const so of salesOrders) {
-      if (['CANCELLED', 'DELIVERED', 'DRAFT'].includes(so.status)) continue;
-      if (invoicedSoIds.has(so.sales_order_id)) continue;
-      const cust = customers.find((c) => c.customer_id === so.customer_id);
-      const firstItem = (so.items_embedded || [])[0] || null;
-      const soQty = (so.items_embedded || []).reduce((sum, i) => sum + Number(i.pending_qty ?? i.ordered_qty ?? 0), 0);
-      const packSize = resolvePackSize(firstItem?.product_id, so.sales_order_id);
-      const pkg = resolvePackagingForSo(so.sales_order_id, soQty, packSize);
-      opts.push({
-        value: `SO::${so.sales_order_id}`,
-        label: `${so.order_number} — ${cust?.customer_name || so.customer_id}`,
-        sub: `Sales Order · Qty: ${pkg.packedQty || soQty || '—'}${pkg.hasPackaging ? ` (Packed: ${pkg.packsCount})` : ''} · ${so.status}`,
-        customer_id: so.customer_id,
-        invoice_id: '',
-        qty: pkg.packedQty || soQty,
-        pack_size: packSize,
-        packs_count: pkg.packsCount,
-        location_id: pkg.locationId,
-      });
-    }
     return opts;
-  }, [invoices, salesOrders, customers, dispatchedInvoiceIds, invoicedSoIds, resolvePackSize, resolvePackagingForSo]);
+  }, [invoices, customers, dispatchedInvoiceIds, isInvoiceDispatchEligible, resolvePackSize, resolvePackagingForSo]);
 
   const totalDispatchRefs = useMemo(
-    () =>
-      invoices.filter((i) => i.status !== 'CANCELLED').length +
-      salesOrders.filter(
-        (s) => !['CANCELLED', 'DELIVERED', 'DRAFT'].includes(s.status) && !invoicedSoIds.has(s.sales_order_id)
-      ).length,
-    [invoices, salesOrders, invoicedSoIds]
+    () => invoices.filter((i) => isInvoiceDispatchEligible(i)).length,
+    [invoices, isInvoiceDispatchEligible]
   );
 
   const openNewDispatch = () => {
@@ -609,15 +598,24 @@ export function DispatchModule() {
         <form onSubmit={createDelivery} className="space-y-3">
           <Field label="Dispatch" required>
             <SearchableSelect
-              options={dispatches.map((d) => {
-                const cust = customers.find((c) => c.customer_id === d.customer_id);
-                const custInfo = [cust?.customer_name, cust?.phone].filter(Boolean).join(' · ');
-                return {
-                  value: d.dispatch_id,
-                  label: `${d.dispatch_number} (${d.vehicle_number})`,
-                  sub: custInfo || d.status || '',
-                };
-              })}
+              options={dispatches
+                .filter((d) => {
+                  const refs = d.invoice_references_embedded || [];
+                  if (refs.length === 0) return false;
+                  return refs.every((ref) => {
+                    const inv = invoices.find((i) => i.invoice_id === ref.invoice_id);
+                    return isInvoiceDispatchEligible(inv);
+                  });
+                })
+                .map((d) => {
+                  const cust = customers.find((c) => c.customer_id === d.customer_id);
+                  const custInfo = [cust?.customer_name, cust?.phone].filter(Boolean).join(' · ');
+                  return {
+                    value: d.dispatch_id,
+                    label: `${d.dispatch_number} (${d.vehicle_number})`,
+                    sub: custInfo || d.status || '',
+                  };
+                })}
               value={delForm.dispatch_id}
               onChange={(selectedId) => {
                 const dsp = dispatches.find((d) => d.dispatch_id === selectedId);

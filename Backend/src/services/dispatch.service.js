@@ -62,7 +62,11 @@ export const createDispatchService = async (tenantId, branchId, payload, actorUs
     if (!customer) throw new ApiError(404, 'Customer not found.');
 
     const invoiceRefs = [];
-    for (const ref of payload.invoice_references_embedded || []) {
+    const requestedRefs = payload.invoice_references_embedded || [];
+    if (requestedRefs.length === 0) {
+      throw new ApiError(400, 'Dispatch is only allowed against a posted Tax Invoice for a finished order.');
+    }
+    for (const ref of requestedRefs) {
       const inv = await SalesInvoice.findOne({
         tenant_id: tenantId,
         customer_id: customer.customer_id,
@@ -72,6 +76,20 @@ export const createDispatchService = async (tenantId, branchId, payload, actorUs
         .lean();
       if (!inv) {
         throw new ApiError(404, `Sales invoice '${ref.invoice_id}' not found for this customer.`);
+      }
+      if (inv.status !== 'POSTED') {
+        throw new ApiError(409, `Invoice '${inv.invoice_number}' must be POSTED before dispatch (current status: ${inv.status}).`);
+      }
+      if (inv.sales_order_id) {
+        const so = await SalesOrder.findOne({ tenant_id: tenantId, sales_order_id: inv.sales_order_id })
+          .session(session)
+          .lean();
+        if (so && !['FINISHED', 'PARTIALLY_DELIVERED'].includes(so.status)) {
+          throw new ApiError(
+            409,
+            `Sales Order '${so.order_number}' must be FINISHED and invoiced before dispatch (current status: ${so.status}).`
+          );
+        }
       }
       invoiceRefs.push({ invoice_id: inv.invoice_id, invoice_number: inv.invoice_number });
     }
@@ -139,6 +157,34 @@ export const createDeliveryService = async (tenantId, branchId, payload, actorUs
       dispatch_id: payload.dispatch_id,
     }).session(session);
     if (!dispatch) throw new ApiError(404, 'Vehicle dispatch not found in this branch.');
+
+    // Enforce: Delivery is only allowed for dispatches tied to POSTED invoices of FINISHED orders
+    const dspInvRefs = dispatch.invoice_references_embedded || [];
+    if (dspInvRefs.length === 0) {
+      throw new ApiError(400, 'Delivery requires a dispatch linked to a posted Tax Invoice for a finished order.');
+    }
+    const dspInvs = await SalesInvoice.find({
+      tenant_id: tenantId,
+      invoice_id: { $in: dspInvRefs.map((r) => r.invoice_id) },
+    })
+      .session(session)
+      .lean();
+    for (const inv of dspInvs) {
+      if (inv.status !== 'POSTED') {
+        throw new ApiError(409, `Invoice '${inv.invoice_number}' must be POSTED before delivery (current status: ${inv.status}).`);
+      }
+      if (inv.sales_order_id) {
+        const so = await SalesOrder.findOne({ tenant_id: tenantId, sales_order_id: inv.sales_order_id })
+          .session(session)
+          .lean();
+        if (so && !['FINISHED', 'PARTIALLY_DELIVERED'].includes(so.status)) {
+          throw new ApiError(
+            409,
+            `Sales Order '${so.order_number}' must be FINISHED and invoiced before delivery (current status: ${so.status}).`
+          );
+        }
+      }
+    }
 
     const deliveryNumber = await generateDocumentNumber(DeliveryRegister, {
       tenantId,
