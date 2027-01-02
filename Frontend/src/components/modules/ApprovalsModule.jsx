@@ -10,7 +10,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, CheckCircle2, Eye, RefreshCw, Search, X } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { Button, Modal, PageHeader, StatusText } from '../ui/Primitives.jsx';
+import { Button, CenteredLoader, Modal, PageHeader, StatusText } from '../ui/Primitives.jsx';
 import { extractItems } from '../ui/LiveTable.jsx';
 import { formatDate, formatINR } from '../../utils/calculations.js';
 import { shortId } from '../../utils/formatId.js';
@@ -367,8 +367,8 @@ export function ApprovalsModule() {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-slate-400 text-[13px]">
-                    Loading approval requests...
+                  <td colSpan={8} className="py-4">
+                    <CenteredLoader label="Loading..." minHeight="min-h-[180px]" />
                   </td>
                 </tr>
               ) : filtered.length === 0 ? (

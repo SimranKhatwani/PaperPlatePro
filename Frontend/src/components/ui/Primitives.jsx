@@ -1,5 +1,15 @@
 import React, { useState } from 'react';
-import { X, AlertTriangle, CheckCircle2, Info, XCircle, Eye, EyeOff } from 'lucide-react';
+import { X, AlertTriangle, CheckCircle2, Info, XCircle, Eye, EyeOff, Loader2 } from 'lucide-react';
+
+// Centered spinner loader used across tables & modules while fetching data
+export function CenteredLoader({ label = 'Loading...', minHeight = 'min-h-[220px]' }) {
+  return (
+    <div className={`w-full ${minHeight} flex flex-col items-center justify-center gap-3 py-10`}>
+      <Loader2 className="w-7 h-7 animate-spin text-[#174236]" />
+      <p className="text-[13.5px] font-semibold text-slate-600">{label}</p>
+    </div>
+  );
+}
 
 // Primary Brand Emblem SVG (used in sidebar, login, landing & invoice preview)
 export function BrandMark({ size = 32 }) {

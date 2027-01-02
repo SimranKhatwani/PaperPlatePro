@@ -3,7 +3,7 @@
  */
 import React from 'react';
 import { RefreshCw } from 'lucide-react';
-import { Button } from './Primitives.jsx';
+import { Button, CenteredLoader } from './Primitives.jsx';
 import { DataTable } from './DataTable.jsx';
 
 export function LiveTable({ columns, rows, loading, error, onRefresh, emptyTitle = 'No records found', searchPlaceholder = 'Search...' }) {
@@ -20,18 +20,26 @@ export function LiveTable({ columns, rows, loading, error, onRefresh, emptyTitle
     );
   }
 
+  if (loading && (!rows || rows.length === 0)) {
+    return (
+      <div className="bg-white border border-[#DCE5E1] rounded-xl shadow-[0_1px_3px_rgba(15,30,54,0.03)]">
+        <CenteredLoader label="Loading..." minHeight="min-h-[260px]" />
+      </div>
+    );
+  }
+
   return (
-    <div className="space-y-2">
+    <div className="relative">
       {loading && (
-        <p className="text-xs text-slate-500 flex items-center gap-1.5">
-          <RefreshCw className="w-3.5 h-3.5 animate-spin" /> Loading from backend...
-        </p>
+        <div className="absolute inset-0 z-10 bg-white/75 backdrop-blur-[1px] rounded-xl flex items-center justify-center">
+          <CenteredLoader label="Loading..." minHeight="min-h-[120px]" />
+        </div>
       )}
       <DataTable
         columns={columns}
         data={rows}
         searchPlaceholder={searchPlaceholder}
-        emptyMessage={loading ? 'Loading...' : emptyTitle}
+        emptyMessage={emptyTitle}
       />
     </div>
   );

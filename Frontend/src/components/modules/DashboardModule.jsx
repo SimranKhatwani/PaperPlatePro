@@ -37,7 +37,7 @@ import {
 } from 'recharts';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { Button, StatusText } from '../ui/Primitives.jsx';
+import { Button, CenteredLoader, StatusText } from '../ui/Primitives.jsx';
 import { extractItems } from '../ui/LiveTable.jsx';
 import { formatINR, formatQty } from '../../utils/calculations.js';
 
@@ -548,6 +548,12 @@ export function DashboardModule({ onNavigate }) {
       {/* Prominent Red Low Stock Alert Banner at Top of Dashboard */}
       <PendingShortagesCard onNavigate={onNavigate} />
 
+      {loading && !data ? (
+        <div className="bg-white border border-[#DCE5E1] rounded-xl shadow-[0_1px_3px_rgba(15,30,54,0.03)]">
+          <CenteredLoader label="Loading..." minHeight="min-h-[340px]" />
+        </div>
+      ) : (
+      <>
       {/* 4 Essential KPI Cards */}
       <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {/* Card 1: Sales Revenue */}
@@ -872,6 +878,8 @@ export function DashboardModule({ onNavigate }) {
           </div>
         </div>
       </section>
+      </>
+      )}
     </div>
   );
 }

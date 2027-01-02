@@ -31,7 +31,7 @@ import {
 } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { Button, Field, inputClass, Modal, PageHeader, PasswordInput, sanitizePhone, SectionTabs, selectClass, StatusText } from '../ui/Primitives.jsx';
+import { Button, CenteredLoader, Field, inputClass, Modal, PageHeader, PasswordInput, sanitizePhone, SectionTabs, selectClass, StatusText } from '../ui/Primitives.jsx';
 import { extractItems, LiveTable } from '../ui/LiveTable.jsx';
 
 const SYSTEM_ROLES = [
@@ -784,7 +784,11 @@ export function UsersPermissionsModule() {
             </div>
 
             {allUsers.length === 0 ? (
-              <p className="text-[13.5px] text-slate-500 py-4">{loading ? 'Loading users...' : 'No users found.'}</p>
+              loading ? (
+                <CenteredLoader label="Loading..." minHeight="min-h-[140px]" />
+              ) : (
+                <p className="text-[13.5px] text-slate-500 py-4">No users found.</p>
+              )
             ) : (
               <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
                 {allUsers.map((u) => {

@@ -6,7 +6,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Eye, Plus, RefreshCw, Search, Download, Pencil, Trash2, Users, Truck, Layers, PackageCheck } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { Button, Field, inputClass, Modal, PageHeader, sanitizePhone, SectionTabs, selectClass, StatusText } from '../ui/Primitives.jsx';
+import { Button, CenteredLoader, Field, inputClass, Modal, PageHeader, sanitizePhone, SectionTabs, selectClass, StatusText } from '../ui/Primitives.jsx';
 import { extractItems, LiveTable } from '../ui/LiveTable.jsx';
 import { formatINR } from '../../utils/calculations.js';
 import { BomYieldCalculator } from '../ui/BomYieldCalculator.jsx';
@@ -982,7 +982,7 @@ export function MasterDataModule() {
                       <td colSpan={9} className="px-5 py-12 text-center">
                         <Users className="w-8 h-8 text-slate-300 mx-auto mb-2" />
                         <p className="text-[14.5px] font-semibold text-[#0F1E36]">
-                          {loading ? 'Loading customers...' : 'No customers found'}
+                          {loading ? <CenteredLoader label="Loading..." minHeight="min-h-[140px]" /> : 'No customers found'}
                         </p>
                       </td>
                     </tr>
@@ -1111,7 +1111,7 @@ export function MasterDataModule() {
                       <td colSpan={9} className="px-5 py-12 text-center">
                         <Truck className="w-8 h-8 text-slate-300 mx-auto mb-2" />
                         <p className="text-[14.5px] font-semibold text-[#0F1E36]">
-                          {loading ? 'Loading suppliers...' : 'No suppliers found'}
+                          {loading ? <CenteredLoader label="Loading..." minHeight="min-h-[140px]" /> : 'No suppliers found'}
                         </p>
                       </td>
                     </tr>
@@ -1245,7 +1245,7 @@ export function MasterDataModule() {
                       <td colSpan={11} className="px-5 py-12 text-center">
                         <Layers className="w-8 h-8 text-slate-300 mx-auto mb-2" />
                         <p className="text-[14.5px] font-semibold text-[#0F1E36]">
-                          {loading ? 'Loading raw materials...' : 'No raw materials found'}
+                          {loading ? <CenteredLoader label="Loading..." minHeight="min-h-[140px]" /> : 'No raw materials found'}
                         </p>
                       </td>
                     </tr>
@@ -1385,7 +1385,7 @@ export function MasterDataModule() {
                       <td colSpan={11} className="px-5 py-12 text-center">
                         <PackageCheck className="w-8 h-8 text-slate-300 mx-auto mb-2" />
                         <p className="text-[14.5px] font-semibold text-[#0F1E36]">
-                          {loading ? 'Loading finished goods...' : 'No finished goods found'}
+                          {loading ? <CenteredLoader label="Loading..." minHeight="min-h-[140px]" /> : 'No finished goods found'}
                         </p>
                       </td>
                     </tr>

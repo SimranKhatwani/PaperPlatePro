@@ -28,7 +28,7 @@ import {
   uploadGrnAttachmentFile,
 } from '../ui/SupplierInvoiceUploader.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { Button, Field, inputClass, Modal, PageHeader, SectionTabs, selectClass, StatusText } from '../ui/Primitives.jsx';
+import { Button, CenteredLoader, Field, inputClass, Modal, PageHeader, SectionTabs, selectClass, StatusText } from '../ui/Primitives.jsx';
 import { SearchableSelect } from '../ui/SearchableSelect.jsx';
 import { extractItems } from '../ui/LiveTable.jsx';
 import { formatDate, formatINR } from '../../utils/calculations.js';
@@ -969,9 +969,15 @@ export function PurchaseModule() {
               <tbody className="divide-y divide-[#EDF2F0]">
                 {filteredRows.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="px-5 py-12 text-center">
-                      <FileText className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-                      <p className="text-[14.5px] font-semibold text-[#0F1E36]">{loading ? 'Loading purchase orders...' : 'No purchase orders found'}</p>
+                    <td colSpan={9} className="px-5 py-6 text-center">
+                      {loading ? (
+                        <CenteredLoader label="Loading..." minHeight="min-h-[160px]" />
+                      ) : (
+                        <>
+                          <FileText className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+                          <p className="text-[14.5px] font-semibold text-[#0F1E36]">No purchase orders found</p>
+                        </>
+                      )}
                     </td>
                   </tr>
                 ) : (
@@ -1037,9 +1043,15 @@ export function PurchaseModule() {
               <tbody className="divide-y divide-[#EDF2F0]">
                 {filteredRows.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="px-5 py-12 text-center">
-                      <PackageCheck className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-                      <p className="text-[14.5px] font-semibold text-[#0F1E36]">{loading ? 'Loading GRNs...' : 'No GRN records found'}</p>
+                    <td colSpan={9} className="px-5 py-6 text-center">
+                      {loading ? (
+                        <CenteredLoader label="Loading..." minHeight="min-h-[160px]" />
+                      ) : (
+                        <>
+                          <PackageCheck className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+                          <p className="text-[14.5px] font-semibold text-[#0F1E36]">No GRN records found</p>
+                        </>
+                      )}
                     </td>
                   </tr>
                 ) : (
@@ -1086,9 +1098,15 @@ export function PurchaseModule() {
               <tbody className="divide-y divide-[#EDF2F0]">
                 {filteredRows.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="px-5 py-12 text-center">
-                      <Wallet className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-                      <p className="text-[14.5px] font-semibold text-[#0F1E36]">{loading ? 'Loading balances...' : 'No suppliers found'}</p>
+                    <td colSpan={9} className="px-5 py-6 text-center">
+                      {loading ? (
+                        <CenteredLoader label="Loading..." minHeight="min-h-[160px]" />
+                      ) : (
+                        <>
+                          <Wallet className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+                          <p className="text-[14.5px] font-semibold text-[#0F1E36]">No suppliers found</p>
+                        </>
+                      )}
                     </td>
                   </tr>
                 ) : (
