@@ -8,6 +8,7 @@ import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { Button, Field, inputClass, Modal, PageHeader, SectionTabs, selectClass, StatusText } from '../ui/Primitives.jsx';
 import { extractItems, LiveTable } from '../ui/LiveTable.jsx';
+import { TransactionContextPanel } from '../ui/TransactionContextPanel.jsx';
 import { formatDate, formatINR } from '../../utils/calculations.js';
 import { shortId } from '../../utils/formatId.js';
 import { downloadInvoicePdf, printInvoice } from '../../utils/invoiceDocument.js';
@@ -1062,9 +1063,10 @@ export function SalesModule() {
           <div className="flex justify-end gap-2 pt-2"><Button variant="secondary" type="button" onClick={() => setRcpOpen(false)}>Cancel</Button><Button variant="primary" type="submit">Save Receipt</Button></div>
         </form>
       </Modal>
-      <Modal open={Boolean(viewSo)} onClose={() => setViewSo(null)} title={`Sales Order — ${viewSo ? shortId(viewSo.sales_order_id, viewSo.order_number) : ''}`} width="max-w-lg">
+      <Modal open={Boolean(viewSo)} onClose={() => setViewSo(null)} title={`Sales Order — ${viewSo ? shortId(viewSo.sales_order_id, viewSo.order_number) : ''}`} width="max-w-xl">
         {viewSo && (
           <div className="space-y-4">
+            <TransactionContextPanel entityType="sales-order" entityId={viewSo.sales_order_id} currentKey="SO" />
             <div className="grid grid-cols-2 gap-3 bg-[#F7FAF9] border border-[#DCE5E1] rounded-xl p-4 text-[13px]">
               <div><p className="text-[11px] font-bold uppercase text-slate-400">Customer</p><p className="font-bold text-[#0F1E36] mt-0.5">{customerLabel(viewSo.customer_id)}</p></div>
               <div><p className="text-[11px] font-bold uppercase text-slate-400">Status</p><div className="mt-1"><StatusText status={resolveSoStatus(viewSo)} /></div></div>

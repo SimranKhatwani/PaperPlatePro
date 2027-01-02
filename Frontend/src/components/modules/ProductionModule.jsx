@@ -7,6 +7,7 @@ import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { Button, Field, inputClass, Modal, PageHeader, SectionTabs, selectClass, StatusText } from '../ui/Primitives.jsx';
 import { extractItems, LiveTable } from '../ui/LiveTable.jsx';
+import { TransactionContextPanel } from '../ui/TransactionContextPanel.jsx';
 import { formatDate, formatINR } from '../../utils/calculations.js';
 import { shortId } from '../../utils/formatId.js';
 import { convertUnitQty, effectiveConsumptionPerPiece } from '../../utils/yieldCalculator.js';
@@ -900,7 +901,19 @@ export function ProductionModule() {
   const pkgColumns = [
     { key: 'packaging_id', label: 'Packaging Code', render: (r) => r._isReadyToPack ? <span className="text-[12px] font-semibold text-amber-700 whitespace-nowrap">Awaiting Packing</span> : <span className="font-mono text-[12.5px] font-semibold text-[#174236]" title={r.packaging_id}>{shortId(r.packaging_id)}</span> },
     { key: 'packaging_date', label: 'Date', render: (r) => formatDate(r.packaging_date) },
-    { key: 'production_id', label: 'Production Code', render: (r) => <span className="font-mono text-[12.5px] text-slate-700" title={r.production_id}>{shortId(r.production_id)}</span> },
+    {
+      key: 'production_id',
+      label: 'Sales Order',
+      render: (r) => {
+        const { so, wo } = getPkgProductInfo(r.production_id);
+        const display = so?.order_number || (wo?.sales_order_id ? soLabel(wo.sales_order_id) : wo?.work_order_number || shortId(r.production_id));
+        return (
+          <span className="font-mono text-[12.5px] font-semibold text-[#174236] whitespace-nowrap" title={`Production: ${shortId(r.production_id)}`}>
+            {display}
+          </span>
+        );
+      },
+    },
     { key: 'location_id', label: 'FG Location', render: (r) => r._isReadyToPack ? '—' : locLabel(r.location_id) },
     { key: 'packed_qty', label: 'Qty', render: (r) => <span className="font-bold tabular-nums">{r.packed_qty}</span> },
     { key: 'packaging_type', label: 'Type' },
@@ -945,7 +958,19 @@ export function ProductionModule() {
 
   const qcColumns = [
     { key: 'qc_id', label: 'QC Code', render: (r) => <span className="font-mono text-[12.5px] font-semibold text-[#174236]" title={r.qc_id}>{shortId(r.qc_id)}</span> },
-    { key: 'production_id', label: 'Production Ref', render: (r) => <span className="font-mono text-[12.5px] text-slate-700" title={r.production_id}>{shortId(r.production_id)}</span> },
+    {
+      key: 'production_id',
+      label: 'Sales Order',
+      render: (r) => {
+        const { so, wo } = getPkgProductInfo(r.production_id);
+        const display = so?.order_number || (wo?.sales_order_id ? soLabel(wo.sales_order_id) : wo?.work_order_number || shortId(r.production_id));
+        return (
+          <span className="font-mono text-[12.5px] font-semibold text-[#174236] whitespace-nowrap" title={`Production: ${shortId(r.production_id)}`}>
+            {display}
+          </span>
+        );
+      },
+    },
     { key: 'inspected_qty', label: 'Inspected', render: (r) => <span className="tabular-nums font-semibold">{r.inspected_qty}</span> },
     { key: 'passed_qty', label: 'Passed', render: (r) => <span className="tabular-nums font-semibold text-[#17523F]">{r.passed_qty}</span> },
     { key: 'rejected_qty', label: 'Rejected', render: (r) => <span className="tabular-nums font-semibold text-red-600">{r.rejected_qty}</span> },
@@ -1562,13 +1587,25 @@ export function ProductionModule() {
           const itemRows = viewWo._isSalesOrder ? (linkedSo?.items_embedded || []) : (viewWo.production_items_embedded || []);
           return (
             <div className="space-y-4">
+              <TransactionContextPanel
+                entityType={viewWo._isSalesOrder ? 'sales-order' : 'work-order'}
+                entityId={viewWo._isSalesOrder ? viewWo.sales_order_id : viewWo.work_order_id}
+                currentKey={viewWo._isSalesOrder ? 'SO' : 'WO'}
+              />
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 bg-[#F7FAF9] border border-[#DCE5E1] rounded-xl p-4 text-[13px]">
-                <div><p className="text-[11px] font-bold uppercase text-slate-400">Sales Order</p><p className="font-mono font-semibold text-[#174236] mt-0.5">{soLabel(viewWo.sales_order_id)}</p></div>
-                <div><p className="text-[11px] font-bold uppercase text-slate-400">Customer</p><p className="font-bold text-[#0F1E36] mt-0.5">{linkedSo ? customerName(linkedSo.customer_id) : '—'}</p></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">Sales Order</p><p className="font-mono font-semibold text-[#174236] mt-0.5">{linkedSo ? soLabel(viewWo.sales_order_id) : 'Internal (Stock WO)'}</p></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">{linkedSo ? 'Customer' : 'Source'}</p><p className="font-bold text-[#0F1E36] mt-0.5">{linkedSo ? customerName(linkedSo.customer_id) : 'General Stock'}</p></div>
                 <div><p className="text-[11px] font-bold uppercase text-slate-400">Status</p><div className="mt-1"><StatusText status={viewWo.status} /></div></div>
-                <div><p className="text-[11px] font-bold uppercase text-slate-400">Order Date</p><p className="font-semibold text-slate-700 mt-0.5">{linkedSo?.order_date ? formatDate(linkedSo.order_date) : '—'}</p></div>
-                <div><p className="text-[11px] font-bold uppercase text-slate-400">Delivery Date</p><p className="font-semibold text-slate-700 mt-0.5">{linkedSo?.expected_delivery_date ? formatDate(linkedSo.expected_delivery_date) : '—'}</p></div>
-                <div><p className="text-[11px] font-bold uppercase text-slate-400">Order Total</p><p className="font-bold text-[#17523F] mt-0.5 tabular-nums">{linkedSo ? formatINR(linkedSo.total_amount) : '—'}</p></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">{linkedSo ? 'Order Date' : 'WO Start Date'}</p><p className="font-semibold text-slate-700 mt-0.5">{linkedSo?.order_date ? formatDate(linkedSo.order_date) : (viewWo.start_date || viewWo.createdAt ? formatDate(viewWo.start_date || viewWo.createdAt) : '—')}</p></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">{linkedSo ? 'Delivery Date' : 'Target Date'}</p><p className="font-semibold text-slate-700 mt-0.5">{linkedSo?.expected_delivery_date ? formatDate(linkedSo.expected_delivery_date) : (viewWo.target_completion_date ? formatDate(viewWo.target_completion_date) : '—')}</p></div>
+                <div>
+                  <p className="text-[11px] font-bold uppercase text-slate-400">{linkedSo ? 'Order Total' : 'Planned Qty'}</p>
+                  <p className="font-bold text-[#17523F] mt-0.5 tabular-nums">
+                    {linkedSo
+                      ? formatINR(linkedSo.total_amount)
+                      : itemRows.map((it) => `${it.planned_qty ?? it.ordered_qty ?? 0} ${it.unit || ''}`).join(', ') || '—'}
+                  </p>
+                </div>
               </div>
 
               {itemRows.length > 0 && (
@@ -1631,7 +1668,7 @@ export function ProductionModule() {
         })()}
       </Modal>
 
-      <Modal open={Boolean(viewPkg)} onClose={() => setViewPkg(null)} title={`Packaging — ${viewPkg ? shortId(viewPkg.packaging_id) : ''}`} width="max-w-lg">
+      <Modal open={Boolean(viewPkg)} onClose={() => setViewPkg(null)} title={`Packaging — ${viewPkg ? shortId(viewPkg.packaging_id) : ''}`} width="max-w-xl">
         {viewPkg && (() => {
           const info = getPkgProductInfo(viewPkg.production_id);
           const qty = Math.max(0, Number(viewPkg.packed_qty || 0));
@@ -1641,6 +1678,7 @@ export function ProductionModule() {
           const loosePcs = showPacks ? Number((qty % info.piecesPerPack).toFixed(3)) : 0;
           return (
             <div className="space-y-4">
+              <TransactionContextPanel entityType="packaging" entityId={viewPkg.packaging_id} currentKey="PKG" />
               <div className="grid grid-cols-2 gap-3 bg-[#F7FAF9] border border-[#DCE5E1] rounded-xl p-4 text-[13px]">
                 <div><p className="text-[11px] font-bold uppercase text-slate-400">Date</p><p className="font-semibold text-slate-700 mt-0.5">{formatDate(viewPkg.packaging_date)}</p></div>
                 <div><p className="text-[11px] font-bold uppercase text-slate-400">Status</p><div className="mt-1"><StatusText status={viewPkg.status} /></div></div>
@@ -1662,9 +1700,10 @@ export function ProductionModule() {
           );
         })()}
       </Modal>
-      <Modal open={Boolean(viewQc)} onClose={() => setViewQc(null)} title={`Outbound QC — ${viewQc ? shortId(viewQc.qc_id) : ''}`} width="max-w-lg">
+      <Modal open={Boolean(viewQc)} onClose={() => setViewQc(null)} title={`Outbound QC — ${viewQc ? shortId(viewQc.qc_id) : ''}`} width="max-w-xl">
         {viewQc && (
           <div className="space-y-4">
+            <TransactionContextPanel entityType="qc-inspection" entityId={viewQc.qc_id} currentKey="QC" />
             <div className="grid grid-cols-2 gap-3 bg-[#F7FAF9] border border-[#DCE5E1] rounded-xl p-4 text-[13px]">
               <div><p className="text-[11px] font-bold uppercase text-slate-400">Production Ref</p><p className="font-mono font-semibold text-[#174236] mt-0.5">{shortId(viewQc.production_id)}</p></div>
               <div><p className="text-[11px] font-bold uppercase text-slate-400">Status</p><div className="mt-1"><StatusText status={viewQc.status} /></div></div>

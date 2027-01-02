@@ -31,6 +31,7 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import { Button, CenteredLoader, Field, inputClass, Modal, PageHeader, SectionTabs, selectClass, StatusText } from '../ui/Primitives.jsx';
 import { SearchableSelect } from '../ui/SearchableSelect.jsx';
 import { extractItems } from '../ui/LiveTable.jsx';
+import { TransactionContextPanel } from '../ui/TransactionContextPanel.jsx';
 import { formatDate, formatINR } from '../../utils/calculations.js';
 
 const PO_UNITS = ['KG', 'ROLL', 'SHEET', 'PACK', 'BOX', 'PCS', 'LTR'];
@@ -1194,6 +1195,7 @@ export function PurchaseModule() {
       <Modal open={Boolean(viewPo)} onClose={() => setViewPo(null)} title={`Purchase Order — ${viewPo?.po_number || ''}`} width="max-w-2xl">
         {viewPo && (
           <div className="space-y-4">
+            <TransactionContextPanel entityType="purchase-order" entityId={viewPo.po_id} currentKey="PO" />
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-[#F7FAF9] border border-[#DCE5E1] rounded-xl p-4 text-[13px]">
               <div><p className="text-[11px] font-bold uppercase text-slate-400">Supplier</p><p className="font-bold text-[#0F1E36] mt-0.5">{supplierNameById(viewPo.supplier_id)}</p></div>
               <div><p className="text-[11px] font-bold uppercase text-slate-400">PO Date</p><p className="font-semibold text-slate-700 mt-0.5">{formatDate(viewPo.po_date)}</p></div>
@@ -1261,6 +1263,7 @@ export function PurchaseModule() {
       <Modal open={Boolean(viewGrn)} onClose={closeViewGrn} title={`GRN Details — ${viewGrn?.grn_number || ''}`} width="max-w-2xl">
         {viewGrn && (
           <div className="space-y-4">
+            <TransactionContextPanel entityType="grn" entityId={viewGrn.grn_id} currentKey="GRN" />
             <div className="grid grid-cols-2 gap-4 bg-[#F7FAF9] border border-[#DCE5E1] rounded-xl p-4 text-[13px]">
               <div className="min-w-0"><p className="text-[11px] font-bold uppercase text-slate-400">PO Reference</p><p className="font-mono font-bold text-[#174236] mt-0.5 truncate">{poNumberById(viewGrn.po_id)}</p></div>
               <div className="min-w-0"><p className="text-[11px] font-bold uppercase text-slate-400">Status</p><div className="mt-1"><StatusText status={viewGrn.status} /></div></div>

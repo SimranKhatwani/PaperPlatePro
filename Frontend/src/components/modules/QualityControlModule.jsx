@@ -7,6 +7,7 @@ import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { Button, Field, inputClass, Modal, PageHeader, SectionTabs, selectClass, StatusText } from '../ui/Primitives.jsx';
 import { extractItems, LiveTable } from '../ui/LiveTable.jsx';
+import { TransactionContextPanel } from '../ui/TransactionContextPanel.jsx';
 import { shortId } from '../../utils/formatId.js';
 
 export function QualityControlModule() {
@@ -15,6 +16,8 @@ export function QualityControlModule() {
   const [rows, setRows] = useState([]);
   const [grns, setGrns] = useState([]);
   const [productions, setProductions] = useState([]);
+  const [workOrders, setWorkOrders] = useState([]);
+  const [salesOrders, setSalesOrders] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
@@ -31,10 +34,12 @@ export function QualityControlModule() {
       const params = { branch_id: activeBranchId || undefined, limit: 100 };
       if (tab === 'inbound') params.qc_type = 'INBOUND';
       if (tab === 'outbound') params.qc_type = 'OUTBOUND';
-      const [qcRes, grnRes, prodRes] = await Promise.all([
+      const [qcRes, grnRes, prodRes, woRes, soRes] = await Promise.all([
         api.get('/qc-inspections', { params }),
         api.get('/grns', { params: { branch_id: activeBranchId || undefined, limit: 100 } }),
         api.get('/production-entries', { params: { branch_id: activeBranchId || undefined, limit: 100 } }),
+        api.get('/work-orders', { params: { branch_id: activeBranchId || undefined, limit: 100 } }).catch(() => null),
+        api.get('/sales-orders', { params: { branch_id: activeBranchId || undefined, limit: 100 } }).catch(() => null),
       ]);
       const items = extractItems(qcRes);
       const prods = extractItems(prodRes);
@@ -68,6 +73,8 @@ export function QualityControlModule() {
       }
       setGrns(extractItems(grnRes));
       setProductions(prods);
+      if (woRes) setWorkOrders(extractItems(woRes));
+      if (soRes) setSalesOrders(extractItems(soRes));
     } catch (err) {
       setError(err.message);
       setRows([]);
@@ -177,8 +184,16 @@ export function QualityControlModule() {
       const g = grns.find((x) => x.grn_id === r.grn_id);
       return shortId(r.grn_id, g?.grn_number);
     }
-    if (r.production_id) {
-      return shortId(r.production_id);
+    if (r.qc_type === 'OUTBOUND' || r.production_id || r.work_order_id) {
+      const prod = r.production_id ? productions.find((p) => p.production_id === r.production_id) : null;
+      const woId = r.work_order_id || prod?.work_order_id;
+      const wo = woId ? workOrders.find((w) => w.work_order_id === woId) : null;
+      if (wo?.sales_order_id) {
+        const so = salesOrders.find((s) => s.sales_order_id === wo.sales_order_id);
+        return shortId(wo.sales_order_id, so?.order_number);
+      }
+      if (wo?.work_order_number) return wo.work_order_number;
+      if (r.production_id) return shortId(r.production_id);
     }
     return '—';
   };
@@ -292,9 +307,10 @@ export function QualityControlModule() {
       <SectionTabs active={tab} onChange={setTab} tabs={[{ id: 'inbound', label: 'Inbound QC' }, { id: 'outbound', label: 'Outbound QC' }, { id: 'passed', label: 'Passed Stock' }, { id: 'rejected', label: 'Rejected Stock' }]} />
       <LiveTable columns={columns} rows={rows} loading={loading} error={error} onRefresh={load} />
 
-      <Modal open={Boolean(viewQc)} onClose={() => setViewQc(null)} title={`QC Inspection — ${viewQc ? shortId(viewQc.qc_id) : ''}`} width="max-w-lg">
+      <Modal open={Boolean(viewQc)} onClose={() => setViewQc(null)} title={`QC Inspection — ${viewQc ? shortId(viewQc.qc_id) : ''}`} width="max-w-xl">
         {viewQc && (
           <div className="space-y-4">
+            <TransactionContextPanel entityType="qc-inspection" entityId={viewQc.qc_id} currentKey="QC" />
             <div className="grid grid-cols-2 gap-3 bg-[#F7FAF9] border border-[#DCE5E1] rounded-xl p-4 text-[13px]">
               <div><p className="text-[11px] font-bold uppercase text-slate-400">Type</p><p className="font-bold text-[#0F1E36] mt-0.5">{viewQc.qc_type}</p></div>
               <div><p className="text-[11px] font-bold uppercase text-slate-400">Status</p><div className="mt-1"><StatusText status={viewQc.status} /></div></div>

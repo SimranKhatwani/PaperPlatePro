@@ -9,6 +9,7 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import { Button, Field, inputClass, Modal, PageHeader, SectionTabs, selectClass, StatusText } from '../ui/Primitives.jsx';
 import { SearchableSelect } from '../ui/SearchableSelect.jsx';
 import { extractItems, LiveTable } from '../ui/LiveTable.jsx';
+import { TransactionContextPanel } from '../ui/TransactionContextPanel.jsx';
 import { formatDate, formatINR } from '../../utils/calculations.js';
 import { shortId } from '../../utils/formatId.js';
 
@@ -541,11 +542,12 @@ export function ReturnsModule() {
         </form>
       </Modal>
 
-      <Modal open={Boolean(viewRet)} onClose={() => setViewRet(null)} title={`Return — ${viewRet ? shortId(viewRet.return_id, viewRet.return_number) : ''}`} width="max-w-lg">
+      <Modal open={Boolean(viewRet)} onClose={() => setViewRet(null)} title={`Return — ${viewRet ? shortId(viewRet.return_id, viewRet.return_number) : ''}`} width="max-w-xl">
         {viewRet && (() => {
           const breakdown = getReturnGstBreakdown(viewRet);
           return (
             <div className="space-y-4">
+              <TransactionContextPanel entityType="return" entityId={viewRet.return_id} currentKey="RET" />
               <div className="grid grid-cols-2 gap-3 bg-[#F7FAF9] border border-[#DCE5E1] rounded-xl p-4 text-[13px]">
                 <div><p className="text-[11px] font-bold uppercase text-slate-400">Type</p><p className="font-bold text-[#0F1E36] mt-0.5">{viewRet.return_type}</p></div>
                 <div><p className="text-[11px] font-bold uppercase text-slate-400">Status</p><div className="mt-1"><StatusText status={viewRet.status} /></div></div>

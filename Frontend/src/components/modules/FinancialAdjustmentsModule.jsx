@@ -7,6 +7,7 @@ import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { Button, Field, inputClass, Modal, PageHeader, selectClass, StatusText } from '../ui/Primitives.jsx';
 import { extractItems, LiveTable } from '../ui/LiveTable.jsx';
+import { TransactionContextPanel } from '../ui/TransactionContextPanel.jsx';
 import { formatDate, formatINR } from '../../utils/calculations.js';
 import { shortId } from '../../utils/formatId.js';
 
@@ -330,9 +331,10 @@ export function FinancialAdjustmentsModule() {
           <div className="flex justify-end gap-2 pt-2"><Button variant="secondary" type="button" onClick={() => setCreateOpen(false)}>Cancel</Button><Button variant="primary" type="submit">Create</Button></div>
         </form>
       </Modal>
-      <Modal open={Boolean(viewAdj)} onClose={() => setViewAdj(null)} title={`Adjustment — ${viewAdj ? shortId(viewAdj.adjustment_id, viewAdj.adjustment_number) : ''}`} width="max-w-lg">
+      <Modal open={Boolean(viewAdj)} onClose={() => setViewAdj(null)} title={`Adjustment — ${viewAdj ? shortId(viewAdj.adjustment_id, viewAdj.adjustment_number) : ''}`} width="max-w-xl">
         {viewAdj && (
           <div className="space-y-4">
+            <TransactionContextPanel entityType="financial-adjustment" entityId={viewAdj.adjustment_id} />
             <div className="grid grid-cols-2 gap-3 bg-[#F7FAF9] border border-[#DCE5E1] rounded-xl p-4 text-[13px]">
               <div><p className="text-[11px] font-bold uppercase text-slate-400">Type</p><p className="font-bold text-[#0F1E36] mt-0.5">{viewAdj.adjustment_type}</p></div>
               <div><p className="text-[11px] font-bold uppercase text-slate-400">Status</p><div className="mt-1"><StatusText status={viewAdj.status} /></div></div>

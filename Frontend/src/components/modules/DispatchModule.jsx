@@ -8,6 +8,7 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import { Button, Field, inputClass, Modal, PageHeader, sanitizePhone, SectionTabs, selectClass, StatusText } from '../ui/Primitives.jsx';
 import { SearchableSelect } from '../ui/SearchableSelect.jsx';
 import { extractItems, LiveTable } from '../ui/LiveTable.jsx';
+import { TransactionContextPanel } from '../ui/TransactionContextPanel.jsx';
 import { formatDate } from '../../utils/calculations.js';
 import { shortId } from '../../utils/formatId.js';
 
@@ -670,9 +671,10 @@ export function DispatchModule() {
           <div className="flex justify-end gap-2 pt-2"><Button variant="secondary" type="button" onClick={() => setDelOpen(false)}>Cancel</Button><Button variant="primary" type="submit">Save Delivery</Button></div>
         </form>
       </Modal>
-      <Modal open={Boolean(viewDsp)} onClose={() => setViewDsp(null)} title={`Dispatch — ${viewDsp ? shortId(viewDsp.dispatch_id, viewDsp.dispatch_number) : ''}`} width="max-w-lg">
+      <Modal open={Boolean(viewDsp)} onClose={() => setViewDsp(null)} title={`Dispatch — ${viewDsp ? shortId(viewDsp.dispatch_id, viewDsp.dispatch_number) : ''}`} width="max-w-xl">
         {viewDsp && (
           <div className="space-y-4">
+            <TransactionContextPanel entityType="dispatch" entityId={viewDsp.dispatch_id} currentKey="DSP" />
             <div className="grid grid-cols-2 gap-3 bg-[#F7FAF9] border border-[#DCE5E1] rounded-xl p-4 text-[13px]">
               <div><p className="text-[11px] font-bold uppercase text-slate-400">Date</p><p className="font-semibold text-slate-700 mt-0.5">{formatDate(viewDsp.dispatch_date)}</p></div>
               <div><p className="text-[11px] font-bold uppercase text-slate-400">Status</p><div className="mt-1"><StatusText status={viewDsp.status} /></div></div>
@@ -685,9 +687,10 @@ export function DispatchModule() {
         )}
       </Modal>
 
-      <Modal open={Boolean(viewDel)} onClose={() => setViewDel(null)} title={`Delivery — ${viewDel ? shortId(viewDel.delivery_id, viewDel.delivery_number) : ''}`} width="max-w-lg">
+      <Modal open={Boolean(viewDel)} onClose={() => setViewDel(null)} title={`Delivery — ${viewDel ? shortId(viewDel.delivery_id, viewDel.delivery_number) : ''}`} width="max-w-xl">
         {viewDel && (
           <div className="space-y-4">
+            <TransactionContextPanel entityType="delivery" entityId={viewDel.delivery_id} currentKey="DEL" />
             <div className="grid grid-cols-2 gap-3 bg-[#F7FAF9] border border-[#DCE5E1] rounded-xl p-4 text-[13px]">
               <div><p className="text-[11px] font-bold uppercase text-slate-400">Dispatch #</p><p className="font-mono font-bold text-[#174236] mt-0.5">{dispatchLabel(viewDel.dispatch_id)}</p></div>
               <div><p className="text-[11px] font-bold uppercase text-slate-400">Status</p><div className="mt-1"><StatusText status={viewDel.delivery_status} /></div></div>
