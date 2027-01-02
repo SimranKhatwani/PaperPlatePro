@@ -11,7 +11,8 @@ const DEFAULT_API_URL = import.meta.env.PROD
   : 'http://localhost:5000/api/v1';
 const API_BASE_URL = (import.meta.env.VITE_API_URL || DEFAULT_API_URL).replace(/\/+$/, '');
 const TOKEN_KEY = 'paperflow_jwt_token';
-const DEFAULT_GET_TTL_MS = 10 * 1000;
+// 60s cache for instant module/tab switching; every write mutation immediately clears the entire cache.
+const DEFAULT_GET_TTL_MS = 60 * 1000;
 
 const inflightGets = new Map();
 const getCache = new Map();

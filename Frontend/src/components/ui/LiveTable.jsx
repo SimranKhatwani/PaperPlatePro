@@ -31,8 +31,8 @@ export function LiveTable({ columns, rows, loading, error, onRefresh, emptyTitle
   return (
     <div className="relative">
       {loading && (
-        <div className="absolute inset-0 z-10 bg-white/75 backdrop-blur-[1px] rounded-xl flex items-center justify-center">
-          <CenteredLoader label="Loading..." minHeight="min-h-[120px]" />
+        <div className="absolute top-3 right-3 z-10 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/95 border border-[#DCE5E1] shadow-xs text-[11.5px] font-semibold text-[#174236]">
+          <RefreshCw className="w-3 h-3 animate-spin" /> Loading...
         </div>
       )}
       <DataTable

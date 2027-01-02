@@ -510,7 +510,8 @@ export function NotificationBell({ onNavigate }) {
   }, [activeBranchId, can]);
 
   useEffect(() => {
-    loadNotifications();
+    // Defer initial background bell fetch so the active module loads first without competing requests
+    const initTimer = setTimeout(() => loadNotifications(), 800);
     const timer = setInterval(() => loadNotifications(), 120000);
     const onDataChanged = () => loadNotifications({ force: true });
     const onMutation = (e) => {
@@ -599,6 +600,7 @@ export function NotificationBell({ onNavigate }) {
     window.addEventListener('paperflow:data-changed', onDataChanged);
     window.addEventListener('paperflow:mutation', onMutation);
     return () => {
+      clearTimeout(initTimer);
       clearInterval(timer);
       window.removeEventListener('paperflow:data-changed', onDataChanged);
       window.removeEventListener('paperflow:mutation', onMutation);
