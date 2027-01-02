@@ -484,12 +484,12 @@ function ErpShell() {
         )}
 
         {/* Main Viewport */}
-        <main className="flex-1 w-full min-w-0 p-3 sm:p-6 lg:p-7 max-w-[1480px] mx-auto">
+        <main className="flex-1 w-full min-w-0 p-3 sm:p-6 lg:p-7 pb-20 sm:pb-16 max-w-[1480px] mx-auto">
           {renderPage()}
         </main>
 
-        {/* Sticky Constant Application Footer */}
-        <footer className="sticky bottom-0 z-10 w-full border-t border-[#DCE5E1] bg-white/95 backdrop-blur-md px-4 sm:px-6 lg:px-8 py-2.5 shadow-[0_-2px_10px_-4px_rgba(15,30,54,0.06)] print-hide">
+        {/* Fixed Constant Application Footer */}
+        <footer className={`fixed bottom-0 right-0 left-0 z-20 border-t border-[#DCE5E1] bg-white/95 backdrop-blur-md px-4 sm:px-6 lg:px-8 py-2.5 shadow-[0_-2px_10px_-4px_rgba(15,30,54,0.06)] transition-all duration-200 print-hide ${collapsed ? 'lg:left-[80px]' : 'lg:left-[278px]'}`}>
           <div className="max-w-[1480px] mx-auto flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2.5 text-[12.5px] text-slate-500 text-center">
             <span>© 2026 PaperFlow ERP. All Rights Reserved.</span>
             <span className="hidden sm:inline text-slate-300">•</span>
