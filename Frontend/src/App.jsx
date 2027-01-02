@@ -403,30 +403,30 @@ function ErpShell() {
               </button>
 
               {profileOpen && (
-                <div className="fixed left-3 right-3 top-[66px] sm:absolute sm:left-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-[270px] bg-white border border-[#DCE5E1] rounded-xl shadow-xl overflow-hidden z-50">
+                <div className="fixed left-3 right-3 top-[66px] sm:absolute sm:left-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-[340px] bg-white border border-[#DCE5E1] rounded-xl shadow-xl overflow-hidden z-50">
                   <div className="px-4 py-3.5 bg-[#F8FBFA] border-b border-[#DCE5E1] flex items-center gap-3">
                     <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#174236] to-[#2F6F5E] text-white text-[14px] font-bold flex items-center justify-center shrink-0">
                       {getInitials(user.name)}
                     </div>
                     <div className="min-w-0">
-                      <p className="text-[13.5px] font-extrabold text-[#0F1E36] truncate">{user.name}</p>
-                      <p className="text-[11.5px] text-slate-500 truncate">{user.email}</p>
+                      <p className="text-[13.5px] font-extrabold text-[#0F1E36] break-words">{user.name}</p>
+                      <p className="text-[11.5px] text-slate-500 break-all">{user.email}</p>
                     </div>
                   </div>
-                  <div className="p-3.5 space-y-2 text-[12.5px]">
-                    <div className="flex justify-between gap-2">
-                      <span className="text-slate-500">Role</span>
-                      <span className="font-bold text-[#174236]">
+                  <div className="p-4 space-y-2.5 text-[12.5px]">
+                    <div className="flex items-start justify-between gap-4">
+                      <span className="text-slate-500 shrink-0">Role</span>
+                      <span className="font-bold text-[#174236] text-right">
                         {user.is_tenant_admin ? 'Tenant Admin' : ((user.role_assignments_embedded || []).map((r) => r.role_name).join(', ') || 'User')}
                       </span>
                     </div>
-                    <div className="flex justify-between gap-2">
-                      <span className="text-slate-500">Workspace</span>
-                      <span className="font-semibold text-[#0F1E36] truncate max-w-[140px]">{tenant?.business_name || '—'}</span>
+                    <div className="flex items-start justify-between gap-4">
+                      <span className="text-slate-500 shrink-0">Workspace</span>
+                      <span className="font-semibold text-[#0F1E36] text-right">{tenant?.business_name || '—'}</span>
                     </div>
-                    <div className="flex justify-between gap-2">
-                      <span className="text-slate-500">Branch</span>
-                      <span className="font-semibold text-[#0F1E36] truncate max-w-[140px]">
+                    <div className="flex items-start justify-between gap-4">
+                      <span className="text-slate-500 shrink-0">Branch</span>
+                      <span className="font-semibold text-[#0F1E36] text-right">
                         {branches.find((b) => b.branch_id === activeBranchId)?.branch_name || 'All'}
                       </span>
                     </div>
