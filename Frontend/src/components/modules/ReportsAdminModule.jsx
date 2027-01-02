@@ -7,6 +7,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   BarChart3,
+  Loader2,
   RefreshCw,
 } from 'lucide-react';
 import {
@@ -21,7 +22,7 @@ import {
 } from 'recharts';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { Button, inputClass, PageHeader, SectionTabs, selectClass } from '../ui/Primitives.jsx';
+import { Button, inputClass, PageHeader, SectionTabs, selectClass, StatusText } from '../ui/Primitives.jsx';
 import { extractItems, LiveTable } from '../ui/LiveTable.jsx';
 import { formatDate, formatINR } from '../../utils/calculations.js';
 
@@ -261,8 +262,15 @@ export function ReportsAdminModule() {
         <div className="bg-red-50 border border-red-200 rounded-xl p-3.5 text-[13px] font-semibold text-red-700">{error}</div>
       )}
 
+      {loading && isFinancialTab && (
+        <div className="bg-white border border-[#DCE5E1] rounded-xl py-16 flex flex-col items-center justify-center gap-2.5 text-slate-500">
+          <Loader2 className="w-7 h-7 animate-spin text-[#174236]" />
+          <p className="text-[13.5px] font-semibold text-[#174236]">Loading report data...</p>
+        </div>
+      )}
+
       {/* 1. OVERVIEW */}
-      {tab === 'overview' && finData?.summary && (
+      {!loading && tab === 'overview' && finData?.summary && (
         <div className="space-y-4">
           {finData.summary.has_incomplete_costs && (
             <div className="flex items-start gap-2 rounded-xl bg-amber-50 border border-amber-200 px-4 py-2.5 text-[12.5px] text-amber-900">
@@ -336,7 +344,7 @@ export function ReportsAdminModule() {
       )}
 
       {/* 2. PURCHASE ANALYSIS */}
-      {tab === 'purchase' && finData?.section === 'purchase' && (
+      {!loading && tab === 'purchase' && finData?.section === 'purchase' && (
         <div className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
             <KpiCard label="Total Purchase Value" value={formatINR(finData.summary.total_purchase_value)} tone="green" />
@@ -359,7 +367,7 @@ export function ReportsAdminModule() {
       )}
 
       {/* 3. PRODUCTION COSTING */}
-      {tab === 'production' && finData?.section === 'production' && simpleTable('Work Order-wise Production Costing', [
+      {!loading && tab === 'production' && finData?.section === 'production' && simpleTable('Work Order-wise Production Costing', [
         { key: 'work_order_number', label: 'WO #' },
         { key: 'product_name', label: 'Product' },
         { key: 'planned_qty', label: 'Planned', align: 'right' },
@@ -373,7 +381,7 @@ export function ReportsAdminModule() {
       ], finData.rows)}
 
       {/* 4. SALES & REVENUE */}
-      {tab === 'sales' && finData?.section === 'sales' && (
+      {!loading && tab === 'sales' && finData?.section === 'sales' && (
         <div className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-3.5">
             <KpiCard label="Gross Sales (Ex-GST)" value={formatINR(finData.summary.gross_sales_ex_gst)} />
@@ -398,7 +406,7 @@ export function ReportsAdminModule() {
       )}
 
       {/* 5. PRODUCT PROFITABILITY */}
-      {tab === 'product-profitability' && finData?.section === 'product-profitability' && simpleTable('Product-wise Profitability', [
+      {!loading && tab === 'product-profitability' && finData?.section === 'product-profitability' && simpleTable('Product-wise Profitability', [
         { key: 'product_name', label: 'Finished Good' },
         { key: 'selling_unit', label: 'Unit' },
         { key: 'qty_sold', label: 'Qty Sold', align: 'right' },
@@ -411,7 +419,7 @@ export function ReportsAdminModule() {
       ], finData.rows)}
 
       {/* 6. ORDER PROFITABILITY */}
-      {tab === 'order-profitability' && finData?.section === 'order-profitability' && simpleTable('Order-wise Profitability', [
+      {!loading && tab === 'order-profitability' && finData?.section === 'order-profitability' && simpleTable('Order-wise Profitability', [
         { key: 'sales_order_number', label: 'Sales Order' },
         { key: 'customer_name', label: 'Customer' },
         { key: 'ordered_qty', label: 'Ordered', align: 'right' },
@@ -424,7 +432,7 @@ export function ReportsAdminModule() {
       ], finData.rows)}
 
       {/* 7. PROFIT & LOSS STATEMENT */}
-      {tab === 'pnl' && finData?.statement && (
+      {!loading && tab === 'pnl' && finData?.statement && (
         <div className="bg-white border border-[#DCE5E1] rounded-xl overflow-hidden shadow-[0_1px_2px_rgba(15,30,54,0.03)] max-w-2xl">
           <div className="px-5 py-3.5 bg-[#174236] text-white">
             <h3 className="text-[15px] font-extrabold">Profit &amp; Loss Statement</h3>
@@ -456,7 +464,7 @@ export function ReportsAdminModule() {
       )}
 
       {/* 8. INVENTORY VALUATION */}
-      {tab === 'inventory-valuation' && finData?.section === 'inventory-valuation' && (
+      {!loading && tab === 'inventory-valuation' && finData?.section === 'inventory-valuation' && (
         <div className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
             <KpiCard label="Raw Material Value" value={formatINR(finData.summary.rm_inventory_value)} />
