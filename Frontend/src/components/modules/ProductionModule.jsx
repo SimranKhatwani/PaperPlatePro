@@ -794,6 +794,16 @@ export function ProductionModule() {
     const c = customers.find((x) => x.customer_id === id);
     return c ? c.customer_name : '—';
   };
+  const resolveItemUnitAndPack = (row, item, fg) => {
+    const so = row?._salesOrder || soById(row?.sales_order_id);
+    const soLine = so?.items_embedded?.find((l) => l.product_id === item?.product_id) || null;
+    const unit = String(item?.unit || soLine?.unit || fg?.base_unit || fg?.unit || 'PCS').trim().toUpperCase();
+    const ppp = unit === 'PCS'
+      ? 1
+      : Number(item?.pieces_per_pack || soLine?.pieces_per_pack || fg?.pieces_per_pack || 1) || 1;
+    return { unit, ppp };
+  };
+
   const productSummary = (r) => {
     const items = r._isSalesOrder ? (r._salesOrder?.items_embedded || []) : (r.production_items_embedded || []);
     if (items.length === 0) return '—';
@@ -802,7 +812,7 @@ export function ProductionModule() {
         const fg = products.find((p) => p.product_id === i.product_id);
         const name = i.product_name || fg?.product_name || shortId(i.product_id);
         const qty = i.ordered_qty ?? i.planned_qty ?? '';
-        const unit = i.unit || fg?.unit || '';
+        const { unit } = resolveItemUnitAndPack(r, i, fg);
         return `${name} (${qty}${unit ? ` ${unit}` : ''})`;
       })
       .join(', ');
@@ -835,44 +845,7 @@ export function ProductionModule() {
     {
       key: 'planned_qty',
       label: 'Qty',
-      render: (r) => {
-        if (tab !== 'pending') {
-          return <span className="font-bold tabular-nums">{r.planned_qty}</span>;
-        }
-        const items = r._isSalesOrder ? (r._salesOrder?.items_embedded || []) : (r.production_items_embedded || []);
-        const rmShorts = [];
-        for (const item of items) {
-          const fg = products.find((p) => p.product_id === item.product_id);
-          if (!fg) continue;
-          const unit = String(item.unit || fg.selling_unit || fg.unit || 'PCS').toUpperCase();
-          const ppp = Number(item.pieces_per_pack || fg.pieces_per_pack || 1) || 1;
-          const qty = Number(item.ordered_qty ?? item.planned_qty ?? 0);
-          const pcs = unit === 'PCS' ? qty : qty * ppp;
-          for (const b of fg.BOM_embedded || []) {
-            const mat = materials.find((m) => m.material_id === b.material_id);
-            const bomUnit = String(b.unit || mat?.unit || 'KG').toUpperCase();
-            const stockUnit = String(mat?.unit || bomUnit).toUpperCase();
-            const eff = effectiveConsumptionPerPiece(b.quantity_per_unit, b.wastage_percent);
-            const req = Number((pcs * eff).toFixed(3));
-            const availRaw = Math.max(0, Number(mat?.current_stock || 0));
-            const avail = convertUnitQty(availRaw, stockUnit, bomUnit) ?? 0;
-            const shortage = Math.max(0, Number((req - avail).toFixed(3)));
-            if (shortage > 0.001) {
-              rmShorts.push(`${b.material_name || mat?.material_name || b.material_id}: -${shortage} ${bomUnit}`);
-            }
-          }
-        }
-        return (
-          <div className="leading-tight">
-            <span className="font-bold tabular-nums">{r.planned_qty}</span>
-            {rmShorts.length > 0 && (
-              <div className="text-[10.5px] font-bold text-red-600 mt-0.5 whitespace-nowrap">
-                ● {rmShorts.join(', ')}
-              </div>
-            )}
-          </div>
-        );
-      },
+      render: (r) => <span className="font-bold tabular-nums">{r.planned_qty}</span>,
     },
     { key: 'status', label: 'Status', render: (r) => <StatusText status={r.status} /> },
     {
@@ -911,6 +884,19 @@ export function ProductionModule() {
     },
   ];
 
+  const getPkgProductInfo = (productionId) => {
+    const prod = productions.find((x) => x.production_id === productionId);
+    const wo = prod ? workOrders.find((w) => w.work_order_id === prod.work_order_id) : null;
+    const woItem = wo?.production_items_embedded?.[0] || null;
+    const fg = woItem ? products.find((p) => p.product_id === woItem.product_id) : null;
+    const so = wo?.sales_order_id ? salesOrders.find((s) => s.sales_order_id === wo.sales_order_id) : null;
+    const soLine = so?.items_embedded?.find((l) => l.product_id === woItem?.product_id) || so?.items_embedded?.[0] || null;
+    const rawUnit = String(soLine?.unit || fg?.selling_unit || 'CARTON').trim().toUpperCase();
+    const defaultType = ['PACK', 'BOX', 'BUNDLE', 'CARTON'].includes(rawUnit) ? rawUnit : 'CARTON';
+    const piecesPerPack = Math.max(1, Number(soLine?.pieces_per_pack || fg?.pieces_per_pack || 1) || 1);
+    return { fg, wo, so, defaultType, piecesPerPack };
+  };
+
   const pkgColumns = [
     { key: 'packaging_id', label: 'Packaging Code', render: (r) => r._isReadyToPack ? <span className="text-[12px] font-semibold text-amber-700 whitespace-nowrap">Awaiting Packing</span> : <span className="font-mono text-[12.5px] font-semibold text-[#174236]" title={r.packaging_id}>{shortId(r.packaging_id)}</span> },
     { key: 'packaging_date', label: 'Date', render: (r) => formatDate(r.packaging_date) },
@@ -929,11 +915,12 @@ export function ProductionModule() {
               <button
                 type="button"
                 onClick={() => {
+                  const info = getPkgProductInfo(r.production_id);
                   setPkgForm({
                     production_id: r.production_id,
                     location_id: locations[0]?.location_id || '',
                     packed_qty: String(r.packed_qty),
-                    packaging_type: 'CARTON',
+                    packaging_type: info.defaultType || 'CARTON',
                   });
                   setPkgOpen(true);
                 }}
@@ -1541,9 +1528,28 @@ export function ProductionModule() {
               </select>
             </Field>
           </div>
-          <div className="rounded-lg bg-[#F4F9F6] border border-[#CFE2DA] px-3.5 py-2.5 text-[12.5px] text-[#174236]">
-            Approving will post <strong>{pkgForm.packed_qty || 0}</strong> units directly into <strong>Inventory &rarr; Finished Goods</strong>.
-          </div>
+          {(() => {
+            const info = getPkgProductInfo(pkgForm.production_id);
+            const qty = Math.max(0, Number(pkgForm.packed_qty || 0));
+            const pType = String(pkgForm.packaging_type || 'CARTON').toUpperCase();
+            const showPacks = ['PACK', 'BOX', 'BUNDLE'].includes(pType) && info.piecesPerPack > 1 && qty > 0;
+            const completePacks = showPacks ? Math.floor(qty / info.piecesPerPack) : 0;
+            const loosePcs = showPacks ? Number((qty % info.piecesPerPack).toFixed(3)) : 0;
+            return (
+              <div className="rounded-lg bg-[#F4F9F6] border border-[#CFE2DA] px-3.5 py-2.5 text-[12.5px] text-[#174236] space-y-1">
+                <p>
+                  Approving will post <strong>{pkgForm.packed_qty || 0}</strong> units directly into <strong>Inventory &rarr; Finished Goods</strong>.
+                </p>
+                {showPacks && (
+                  <p className="font-bold text-[#17523F]">
+                    Forms: {completePacks} {pType}
+                    {loosePcs > 0 ? ` + ${loosePcs} PCS loose` : ''}
+                    <span className="font-normal text-slate-600"> (1 {pType} = {info.piecesPerPack} PCS)</span>
+                  </p>
+                )}
+              </div>
+            );
+          })()}
           <div className="flex justify-end gap-2.5 pt-2 border-t border-[#E6ECE9]">
             <Button variant="secondary" type="button" onClick={() => setPkgOpen(false)}>Cancel</Button>
             <Button variant="accent" type="submit">Approve &amp; Update FG Stock</Button>
@@ -1626,19 +1632,35 @@ export function ProductionModule() {
       </Modal>
 
       <Modal open={Boolean(viewPkg)} onClose={() => setViewPkg(null)} title={`Packaging — ${viewPkg ? shortId(viewPkg.packaging_id) : ''}`} width="max-w-lg">
-        {viewPkg && (
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-3 bg-[#F7FAF9] border border-[#DCE5E1] rounded-xl p-4 text-[13px]">
-              <div><p className="text-[11px] font-bold uppercase text-slate-400">Date</p><p className="font-semibold text-slate-700 mt-0.5">{formatDate(viewPkg.packaging_date)}</p></div>
-              <div><p className="text-[11px] font-bold uppercase text-slate-400">Status</p><div className="mt-1"><StatusText status={viewPkg.status} /></div></div>
-              <div><p className="text-[11px] font-bold uppercase text-slate-400">Production Code</p><p className="font-mono font-semibold text-[#174236] mt-0.5">{shortId(viewPkg.production_id)}</p></div>
-              <div><p className="text-[11px] font-bold uppercase text-slate-400">FG Location</p><p className="font-semibold text-slate-700 mt-0.5">{locLabel(viewPkg.location_id)}</p></div>
-              <div><p className="text-[11px] font-bold uppercase text-slate-400">Packed Qty</p><p className="font-bold text-[#0F1E36] mt-0.5 tabular-nums">{viewPkg.packed_qty}</p></div>
-              <div><p className="text-[11px] font-bold uppercase text-slate-400">Packaging Type</p><p className="font-semibold text-slate-700 mt-0.5">{viewPkg.packaging_type}</p></div>
+        {viewPkg && (() => {
+          const info = getPkgProductInfo(viewPkg.production_id);
+          const qty = Math.max(0, Number(viewPkg.packed_qty || 0));
+          const pType = String(viewPkg.packaging_type || '').toUpperCase();
+          const showPacks = ['PACK', 'BOX', 'BUNDLE'].includes(pType) && info.piecesPerPack > 1 && qty > 0;
+          const completePacks = showPacks ? Math.floor(qty / info.piecesPerPack) : 0;
+          const loosePcs = showPacks ? Number((qty % info.piecesPerPack).toFixed(3)) : 0;
+          return (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-3 bg-[#F7FAF9] border border-[#DCE5E1] rounded-xl p-4 text-[13px]">
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">Date</p><p className="font-semibold text-slate-700 mt-0.5">{formatDate(viewPkg.packaging_date)}</p></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">Status</p><div className="mt-1"><StatusText status={viewPkg.status} /></div></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">Production Code</p><p className="font-mono font-semibold text-[#174236] mt-0.5">{shortId(viewPkg.production_id)}</p></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">FG Location</p><p className="font-semibold text-slate-700 mt-0.5">{locLabel(viewPkg.location_id)}</p></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">Packed Qty</p><p className="font-bold text-[#0F1E36] mt-0.5 tabular-nums">{viewPkg.packed_qty}</p></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">Packaging Type</p><p className="font-semibold text-slate-700 mt-0.5">{viewPkg.packaging_type}</p></div>
+                {showPacks && (
+                  <div className="col-span-2 pt-2 border-t border-[#DCE5E1]">
+                    <p className="text-[11px] font-bold uppercase text-slate-400">Packs Formed (1 {pType} = {info.piecesPerPack} PCS)</p>
+                    <p className="font-extrabold text-[#17523F] mt-0.5 tabular-nums">
+                      {completePacks} {pType}{loosePcs > 0 ? ` + ${loosePcs} PCS loose` : ''}
+                    </p>
+                  </div>
+                )}
+              </div>
+              <div className="flex justify-end"><Button size="sm" variant="secondary" onClick={() => setViewPkg(null)}>Close</Button></div>
             </div>
-            <div className="flex justify-end"><Button size="sm" variant="secondary" onClick={() => setViewPkg(null)}>Close</Button></div>
-          </div>
-        )}
+          );
+        })()}
       </Modal>
       <Modal open={Boolean(viewQc)} onClose={() => setViewQc(null)} title={`Outbound QC — ${viewQc ? shortId(viewQc.qc_id) : ''}`} width="max-w-lg">
         {viewQc && (

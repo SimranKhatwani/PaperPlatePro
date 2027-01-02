@@ -21,7 +21,11 @@ export function DispatchModule() {
   const [dispatches, setDispatches] = useState([]);
   const [invoices, setInvoices] = useState([]);
   const [salesOrders, setSalesOrders] = useState([]);
+  const [products, setProducts] = useState([]);
   const [locations, setLocations] = useState([]);
+  const [packagingList, setPackagingList] = useState([]);
+  const [productions, setProductions] = useState([]);
+  const [workOrders, setWorkOrders] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -52,18 +56,26 @@ export function DispatchModule() {
   const loadRefs = useCallback(async () => {
     try {
       const branchParams = { branch_id: activeBranchId || undefined, limit: 100 };
-      const [cRes, iRes, soRes, dRes, lRes] = await Promise.all([
+      const [cRes, iRes, soRes, dRes, lRes, fgRes, pkgRes, prdRes, woRes] = await Promise.all([
         api.get('/customers', { params: { limit: 100 } }),
         api.get('/sales-invoices', { params: branchParams }),
         api.get('/sales-orders', { params: branchParams }).catch(() => null),
         api.get('/dispatches', { params: branchParams }),
         api.get('/stock-locations', { params: { branch_id: activeBranchId || undefined } }).catch(() => null),
+        api.get('/finished-goods', { params: { limit: 100 } }).catch(() => null),
+        api.get('/packaging', { params: branchParams }).catch(() => null),
+        api.get('/production-entries', { params: branchParams }).catch(() => null),
+        api.get('/work-orders', { params: branchParams }).catch(() => null),
       ]);
       setCustomers(extractItems(cRes));
       setInvoices(extractItems(iRes));
       setSalesOrders(soRes ? extractItems(soRes) : []);
       setDispatches(extractItems(dRes));
       setLocations(lRes ? extractItems(lRes) : []);
+      setProducts(fgRes ? extractItems(fgRes) : []);
+      setPackagingList(pkgRes ? extractItems(pkgRes) : []);
+      setProductions(prdRes ? extractItems(prdRes) : []);
+      setWorkOrders(woRes ? extractItems(woRes) : []);
     } catch {
       // handled per tab
     }
@@ -100,45 +112,104 @@ export function DispatchModule() {
     return s;
   }, [dispatches]);
 
+  const invoicedSoIds = useMemo(() => {
+    const s = new Set();
+    for (const inv of invoices) {
+      if (inv.status === 'CANCELLED') continue;
+      if (inv.sales_order_id) s.add(inv.sales_order_id);
+    }
+    return s;
+  }, [invoices]);
+
+  const resolvePackSize = useCallback(
+    (productId, salesOrderId) => {
+      const so = salesOrderId ? salesOrders.find((s) => s.sales_order_id === salesOrderId) : null;
+      const soLine = so?.items_embedded?.find((l) => l.product_id === productId) || so?.items_embedded?.[0] || null;
+      const fg = products.find((p) => p.product_id === (productId || soLine?.product_id));
+      const ppp = Number(fg?.pieces_per_pack || soLine?.pieces_per_pack || 1) || 1;
+      return ppp > 1 ? ppp : 1;
+    },
+    [products, salesOrders]
+  );
+
+  // Resolve actual Packaging summary (packed qty, location, pack count) linked to a Sales Order
+  const resolvePackagingForSo = useCallback(
+    (salesOrderId, fallbackQty, packSize) => {
+      if (!salesOrderId) {
+        return { packedQty: fallbackQty, locationId: '', packsCount: fallbackQty ? Math.ceil(fallbackQty / packSize) : 0, hasPackaging: false };
+      }
+      const woIds = new Set(workOrders.filter((w) => w.sales_order_id === salesOrderId).map((w) => w.work_order_id));
+      const prodIds = new Set(productions.filter((p) => woIds.has(p.work_order_id)).map((p) => p.production_id));
+      const linkedPkgs = packagingList.filter((pk) => prodIds.has(pk.production_id) && pk.status !== 'CANCELLED');
+      if (linkedPkgs.length === 0) {
+        return { packedQty: fallbackQty, locationId: '', packsCount: fallbackQty ? Math.ceil(fallbackQty / packSize) : 0, hasPackaging: false };
+      }
+      const totalPacked = Number(linkedPkgs.reduce((s, pk) => s + Number(pk.packed_qty || 0), 0).toFixed(3));
+      const locationId = linkedPkgs[0]?.location_id || '';
+      const packsCount = packSize > 1 ? Math.ceil(totalPacked / packSize) : totalPacked;
+      return { packedQty: totalPacked, locationId, packsCount, hasPackaging: true };
+    },
+    [workOrders, productions, packagingList]
+  );
+
   const dispatchRefOptions = useMemo(() => {
     const opts = [];
     for (const inv of invoices) {
       if (inv.status === 'CANCELLED' || dispatchedInvoiceIds.has(inv.invoice_id)) continue;
       const cust = customers.find((c) => c.customer_id === inv.customer_id);
-      const totalQty = (inv.items_embedded || []).reduce((sum, i) => sum + Number(i.quantity || 0), 0);
+      const firstItem = (inv.items_embedded || [])[0] || null;
+      const invQty = (inv.items_embedded || []).reduce((sum, i) => sum + Number(i.quantity || 0), 0);
+      const packSize = resolvePackSize(firstItem?.product_id, inv.sales_order_id);
+      const pkg = resolvePackagingForSo(inv.sales_order_id, invQty, packSize);
       opts.push({
         value: `INV::${inv.invoice_id}`,
         label: `${inv.invoice_number} — ${cust?.customer_name || inv.customer_id}`,
-        sub: `Invoice · Qty: ${totalQty || '—'} · ${inv.status}`,
+        sub: `Invoice · Qty: ${pkg.packedQty || invQty || '—'}${pkg.hasPackaging ? ` (Packed: ${pkg.packsCount})` : ''} · ${inv.status}`,
         customer_id: inv.customer_id,
         invoice_id: inv.invoice_id,
-        qty: totalQty,
+        qty: pkg.packedQty || invQty,
+        pack_size: packSize,
+        packs_count: pkg.packsCount,
+        location_id: pkg.locationId,
       });
     }
+    // Hide Sales Orders that already have an active Invoice (avoid duplicate entries for the same order)
     for (const so of salesOrders) {
       if (['CANCELLED', 'DELIVERED', 'DRAFT'].includes(so.status)) continue;
+      if (invoicedSoIds.has(so.sales_order_id)) continue;
       const cust = customers.find((c) => c.customer_id === so.customer_id);
-      const totalQty = (so.items_embedded || []).reduce((sum, i) => sum + Number(i.pending_qty ?? i.ordered_qty ?? 0), 0);
+      const firstItem = (so.items_embedded || [])[0] || null;
+      const soQty = (so.items_embedded || []).reduce((sum, i) => sum + Number(i.pending_qty ?? i.ordered_qty ?? 0), 0);
+      const packSize = resolvePackSize(firstItem?.product_id, so.sales_order_id);
+      const pkg = resolvePackagingForSo(so.sales_order_id, soQty, packSize);
       opts.push({
         value: `SO::${so.sales_order_id}`,
         label: `${so.order_number} — ${cust?.customer_name || so.customer_id}`,
-        sub: `Sales Order · Remaining Qty: ${totalQty || '—'} · ${so.status}`,
+        sub: `Sales Order · Qty: ${pkg.packedQty || soQty || '—'}${pkg.hasPackaging ? ` (Packed: ${pkg.packsCount})` : ''} · ${so.status}`,
         customer_id: so.customer_id,
         invoice_id: '',
-        qty: totalQty,
+        qty: pkg.packedQty || soQty,
+        pack_size: packSize,
+        packs_count: pkg.packsCount,
+        location_id: pkg.locationId,
       });
     }
     return opts;
-  }, [invoices, salesOrders, customers, dispatchedInvoiceIds]);
+  }, [invoices, salesOrders, customers, dispatchedInvoiceIds, invoicedSoIds, resolvePackSize, resolvePackagingForSo]);
 
   const totalDispatchRefs = useMemo(
-    () => invoices.filter((i) => i.status !== 'CANCELLED').length + salesOrders.filter((s) => !['CANCELLED', 'DELIVERED', 'DRAFT'].includes(s.status)).length,
-    [invoices, salesOrders]
+    () =>
+      invoices.filter((i) => i.status !== 'CANCELLED').length +
+      salesOrders.filter(
+        (s) => !['CANCELLED', 'DELIVERED', 'DRAFT'].includes(s.status) && !invoicedSoIds.has(s.sales_order_id)
+      ).length,
+    [invoices, salesOrders, invoicedSoIds]
   );
 
   const openNewDispatch = () => {
     const firstOpt = dispatchRefOptions[0] || null;
     const defaultQty = firstOpt?.qty || '';
+    const packSize = Number(firstOpt?.pack_size || 1) || 1;
     setDspForm({
       customer_id: firstOpt?.customer_id || customers[0]?.customer_id || '',
       ref_value: firstOpt?.value || '',
@@ -147,10 +218,10 @@ export function DispatchModule() {
       driver_name: '',
       driver_phone: '',
       dispatch_date: todayStr(),
-      location_id: locations[0]?.location_id || '',
+      location_id: firstOpt?.location_id || locations[0]?.location_id || '',
       load_qty: defaultQty !== '' ? String(defaultQty) : '',
-      bales_count: defaultQty ? String(Math.ceil(Number(defaultQty) / 10)) : '',
-      qty_per_bale: 10,
+      bales_count: firstOpt?.packs_count ? String(firstOpt.packs_count) : (defaultQty ? String(Math.ceil(Number(defaultQty) / packSize)) : ''),
+      qty_per_bale: packSize,
     });
     setDspOpen(true);
   };
@@ -158,18 +229,21 @@ export function DispatchModule() {
   const handleDispatchRefChange = (val) => {
     const match = dispatchRefOptions.find((o) => o.value === val);
     const qty = match?.qty || '';
+    const packSize = Number(match?.pack_size || 1) || 1;
     setDspForm((prev) => ({
       ...prev,
       ref_value: val,
       customer_id: match?.customer_id || prev.customer_id,
+      location_id: match?.location_id || prev.location_id,
       load_qty: qty !== '' ? String(qty) : prev.load_qty,
-      bales_count: qty ? String(Math.ceil(Number(qty) / (Number(prev.qty_per_bale) || 10))) : prev.bales_count,
+      qty_per_bale: packSize,
+      bales_count: match?.packs_count ? String(match.packs_count) : (qty ? String(Math.ceil(Number(qty) / packSize)) : prev.bales_count),
     }));
   };
 
   const handleLoadQtyChange = (val) => {
     const q = Number(val);
-    const perBale = Number(dspForm.qty_per_bale) || 10;
+    const perBale = Number(dspForm.qty_per_bale) || 1;
     setDspForm((prev) => ({
       ...prev,
       load_qty: val,
@@ -179,7 +253,7 @@ export function DispatchModule() {
 
   const handleBalesChange = (val) => {
     const b = Number(val);
-    const perBale = Number(dspForm.qty_per_bale) || 10;
+    const perBale = Number(dspForm.qty_per_bale) || 1;
     setDspForm((prev) => ({
       ...prev,
       bales_count: val,
@@ -375,7 +449,19 @@ export function DispatchModule() {
           <div className="flex gap-2">
             <Button variant="secondary" size="sm" onClick={() => { load(); loadRefs(); }}><RefreshCw className="w-3.5 h-3.5" /> Refresh</Button>
             {tab === 'dispatches' && can('dispatch:create') && <Button variant="primary" size="sm" onClick={openNewDispatch}><Plus className="w-3.5 h-3.5" /> New Dispatch</Button>}
-            {tab === 'deliveries' && can('delivery:create') && <Button variant="primary" size="sm" onClick={() => { setDelForm({ dispatch_id: dispatches[0]?.dispatch_id || '', delivery_address: '', receiver_name: '', receiver_phone: '', delivery_status: 'PENDING', delivered_qty: '' }); setDelOpen(true); }}><Plus className="w-3.5 h-3.5" /> New Delivery</Button>}
+            {tab === 'deliveries' && can('delivery:create') && <Button variant="primary" size="sm" onClick={() => {
+              const firstDsp = dispatches[0] || null;
+              const cust = firstDsp ? customers.find((c) => c.customer_id === firstDsp.customer_id) : null;
+              setDelForm({
+                dispatch_id: firstDsp?.dispatch_id || '',
+                delivery_address: cust?.address || '',
+                receiver_name: cust?.customer_name || '',
+                receiver_phone: sanitizePhone(cust?.phone || ''),
+                delivery_status: 'PENDING',
+                delivered_qty: '',
+              });
+              setDelOpen(true);
+            }}><Plus className="w-3.5 h-3.5" /> New Delivery</Button>}
           </div>
         }
       />
@@ -493,7 +579,10 @@ export function DispatchModule() {
                   onChange={(e) => handleLoadQtyChange(e.target.value)}
                 />
               </Field>
-              <Field label="No. of Bales / Packages">
+              <Field
+                label="No. of Bales / Packages"
+                hint={Number(dspForm.qty_per_bale) > 1 ? `Auto-synced from pack size: 1 pack = ${dspForm.qty_per_bale} PCS` : undefined}
+              >
                 <input
                   type="number"
                   min="0"
@@ -518,7 +607,34 @@ export function DispatchModule() {
 
       <Modal open={delOpen} onClose={() => setDelOpen(false)} title="Create Delivery Record">
         <form onSubmit={createDelivery} className="space-y-3">
-          <Field label="Dispatch" required><select className={selectClass} required value={delForm.dispatch_id} onChange={(e) => setDelForm({ ...delForm, dispatch_id: e.target.value })}>{dispatches.map((d) => <option key={d.dispatch_id} value={d.dispatch_id}>{d.dispatch_number} ({d.vehicle_number})</option>)}</select></Field>
+          <Field label="Dispatch" required>
+            <SearchableSelect
+              options={dispatches.map((d) => {
+                const cust = customers.find((c) => c.customer_id === d.customer_id);
+                const custInfo = [cust?.customer_name, cust?.phone].filter(Boolean).join(' · ');
+                return {
+                  value: d.dispatch_id,
+                  label: `${d.dispatch_number} (${d.vehicle_number})`,
+                  sub: custInfo || d.status || '',
+                };
+              })}
+              value={delForm.dispatch_id}
+              onChange={(selectedId) => {
+                const dsp = dispatches.find((d) => d.dispatch_id === selectedId);
+                const cust = dsp ? customers.find((c) => c.customer_id === dsp.customer_id) : null;
+                setDelForm({
+                  ...delForm,
+                  dispatch_id: selectedId,
+                  receiver_name: cust?.customer_name || delForm.receiver_name,
+                  receiver_phone: cust?.phone ? sanitizePhone(cust.phone) : delForm.receiver_phone,
+                  delivery_address: cust?.address || delForm.delivery_address,
+                });
+              }}
+              placeholder="Select dispatch..."
+              searchPlaceholder="Search dispatch, vehicle, customer, or phone..."
+              required
+            />
+          </Field>
           <Field label="Receiver Name" required><input className={inputClass} required value={delForm.receiver_name} onChange={(e) => setDelForm({ ...delForm, receiver_name: e.target.value })} /></Field>
           <Field label="Receiver Phone" required hint="10 digits only"><input type="tel" inputMode="numeric" maxLength={10} pattern="[0-9]{10}" title="Enter a valid 10-digit phone number" placeholder="9876543210" className={inputClass} required value={delForm.receiver_phone} onChange={(e) => setDelForm({ ...delForm, receiver_phone: sanitizePhone(e.target.value) })} /></Field>
           <Field label="Delivery Address" required><input className={inputClass} required value={delForm.delivery_address} onChange={(e) => setDelForm({ ...delForm, delivery_address: e.target.value })} /></Field>

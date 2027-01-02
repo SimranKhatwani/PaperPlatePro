@@ -484,7 +484,7 @@ function ErpShell() {
         )}
 
         {/* Main Viewport */}
-        <main className="flex-1 w-full min-w-0 p-3 sm:p-6 lg:p-7 pb-20 sm:pb-16 max-w-[1480px] mx-auto">
+        <main className="flex-1 w-full min-w-0 px-3 pt-3 pb-20 sm:px-6 sm:pt-6 sm:pb-20 lg:px-7 lg:pt-7 lg:pb-20 max-w-[1480px] mx-auto">
           {renderPage()}
         </main>
 

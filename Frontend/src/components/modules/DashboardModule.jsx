@@ -143,6 +143,7 @@ export function DashboardModule({ onNavigate }) {
   const [invoices, setInvoices] = useState([]);
   const [purchaseOrders, setPurchaseOrders] = useState([]);
   const [payments, setPayments] = useState([]);
+  const [returns, setReturns] = useState([]);
   const [period, setPeriod] = useState('all');
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [customFrom, setCustomFrom] = useState('');
@@ -171,11 +172,12 @@ export function DashboardModule({ onNavigate }) {
     setError('');
     const params = { branch_id: activeBranchId || undefined };
     try {
-      const [dashRes, invRes, poRes, payRes] = await Promise.allSettled([
+      const [dashRes, invRes, poRes, payRes, retRes] = await Promise.allSettled([
         can('dashboard:view') ? api.get('/dashboard', { params }) : Promise.resolve({ data: null }),
         can('invoices:read') ? api.get('/sales-invoices', { params: { ...params, limit: 50 } }) : Promise.resolve(null),
         can('purchase_orders:read') ? api.get('/purchase-orders', { params: { ...params, limit: 50 } }) : Promise.resolve(null),
         can('payments:read') ? api.get('/payments', { params: { ...params, limit: 50 } }) : Promise.resolve(null),
+        can('returns:read') ? api.get('/returns', { params: { ...params, limit: 100 } }) : Promise.resolve(null),
       ]);
 
       if (dashRes.status === 'fulfilled') {
@@ -187,6 +189,9 @@ export function DashboardModule({ onNavigate }) {
       if (invRes.status === 'fulfilled' && invRes.value) setInvoices(extractItems(invRes.value));
       if (poRes.status === 'fulfilled' && poRes.value) setPurchaseOrders(extractItems(poRes.value));
       if (payRes.status === 'fulfilled' && payRes.value) setPayments(extractItems(payRes.value));
+      if (retRes.status === 'fulfilled' && retRes.value) {
+        setReturns(extractItems(retRes.value).filter((r) => ['APPROVED', 'COMPLETED'].includes(r.status)));
+      }
     } catch (err) {
       setError(err.message);
     } finally {
@@ -196,6 +201,9 @@ export function DashboardModule({ onNavigate }) {
 
   useEffect(() => {
     load();
+    const onDataChanged = () => load();
+    window.addEventListener('paperflow:data-changed', onDataChanged);
+    return () => window.removeEventListener('paperflow:data-changed', onDataChanged);
   }, [load]);
 
   // Period-filtered views
@@ -211,20 +219,53 @@ export function DashboardModule({ onNavigate }) {
     () => payments.filter((p) => inRange(p.payment_date || p.createdAt, range)),
     [payments, range]
   );
+  const filteredReturns = useMemo(
+    () => returns.filter((r) => inRange(r.return_date || r.createdAt, range)),
+    [returns, range]
+  );
+
+  // Compute GST-inclusive sales return amount using the linked SalesInvoice line GST rate
+  const getSalesReturnGrand = useCallback(
+    (ret) => {
+      const exGst = Number(ret.total_amount || 0);
+      const srcInv = invoices.find((i) => i.invoice_id === ret.source_id);
+      if (!srcInv) return exGst;
+      const invTaxable = Number(srcInv.taxable_amount || 0);
+      const invGst = Number(srcInv.cgst || 0) + Number(srcInv.sgst || 0) + Number(srcInv.igst || 0);
+      const fallbackRatio = invTaxable > 0 ? invGst / invTaxable : 0;
+      let retGst = 0;
+      for (const ri of ret.items_embedded || []) {
+        const lineTotal = Number(ri.line_total || Number(ri.quantity || 0) * Number(ri.unit_price || 0));
+        const invLine = (srcInv.items_embedded || []).find((li) => li.product_id === ri.item_id);
+        const lineRate = invLine ? Number(invLine.gst_rate || 0) / 100 : fallbackRatio;
+        retGst += lineTotal * lineRate;
+      }
+      return exGst + retGst;
+    },
+    [invoices]
+  );
 
   const periodSalesTotal = useMemo(() => {
     if (period === 'all') return Number(data?.sales_summary?.total_amount || 0);
-    return filteredInvoices
+    const gross = filteredInvoices
       .filter((i) => i.status === 'POSTED')
       .reduce((acc, i) => acc + Number(i.grand_total || 0), 0);
-  }, [period, data, filteredInvoices]);
+    const retSum = filteredReturns
+      .filter((r) => r.return_type === 'SALES_RETURN')
+      .reduce((acc, r) => acc + getSalesReturnGrand(r), 0);
+    return Math.max(0, gross - retSum);
+  }, [period, data, filteredInvoices, filteredReturns, getSalesReturnGrand]);
 
   const periodPurchaseTotal = useMemo(() => {
     if (period === 'all') return Number(data?.purchase_summary?.total_amount || 0);
-    return filteredPOs
+    const gross = filteredPOs
       .filter((p) => p.status !== 'CANCELLED')
       .reduce((acc, p) => acc + Number(p.total_amount || 0), 0);
-  }, [period, data, filteredPOs]);
+    const retSum = filteredReturns
+      .filter((r) => r.return_type === 'PURCHASE_RETURN')
+      .reduce((acc, r) => acc + Number(r.total_amount || 0), 0);
+    return Math.max(0, gross - retSum);
+  }, [period, data, filteredPOs, filteredReturns]);
 
   // Build real Sales vs Purchase monthly trend chart (last 6 months)
   const monthlyChartData = useMemo(() => {
@@ -257,8 +298,20 @@ export function DashboardModule({ onNavigate }) {
       if (map[key]) map[key].Purchase += Number(po.total_amount || 0);
     }
 
+    for (const ret of returns) {
+      const d = new Date(ret.return_date || ret.createdAt);
+      if (Number.isNaN(d.getTime())) continue;
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      if (!map[key]) continue;
+      if (ret.return_type === 'SALES_RETURN') {
+        map[key].Sales = Math.max(0, map[key].Sales - getSalesReturnGrand(ret));
+      } else if (ret.return_type === 'PURCHASE_RETURN') {
+        map[key].Purchase = Math.max(0, map[key].Purchase - Number(ret.total_amount || 0));
+      }
+    }
+
     return months;
-  }, [invoices, purchaseOrders]);
+  }, [invoices, purchaseOrders, returns, getSalesReturnGrand]);
 
   // Operations Snapshot Bar Chart (live from /dashboard)
   const opsChartData = useMemo(
@@ -302,6 +355,20 @@ export function DashboardModule({ onNavigate }) {
         .sort((a, b) => new Date(b.payment_date || b.createdAt || 0) - new Date(a.payment_date || a.createdAt || 0))
         .slice(0, 6),
     [filteredPayments]
+  );
+
+  // Keep both dashboard summary tables the exact same row count so card bottoms align with no empty trailing space.
+  const matchedRowCount =
+    recentBills.length > 0 && recentPayments.length > 0
+      ? Math.min(recentBills.length, recentPayments.length)
+      : 6;
+  const visibleRecentBills = useMemo(
+    () => recentBills.slice(0, matchedRowCount),
+    [recentBills, matchedRowCount]
+  );
+  const visibleRecentPayments = useMemo(
+    () => recentPayments.slice(0, matchedRowCount),
+    [recentPayments, matchedRowCount]
   );
 
   const firstName = user?.name ? String(user.name).trim() : 'Admin';
@@ -662,7 +729,7 @@ export function DashboardModule({ onNavigate }) {
       </section>
 
       {/* Recent Bills / Invoices & Recent Payments Row */}
-      <section className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+      <section className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
         {/* Recent Bills & Purchase Orders */}
         <div className="bg-white border border-[#DCE5E1] rounded-xl shadow-[0_1px_3px_rgba(15,30,54,0.03)] overflow-hidden">
           <div className="px-5 py-4 border-b border-[#E6ECE9] flex items-center justify-between gap-2">
@@ -704,7 +771,7 @@ export function DashboardModule({ onNavigate }) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#EDF2F0]">
-                  {recentBills.map((row) => (
+                  {visibleRecentBills.map((row) => (
                     <tr
                       key={`${row.type}-${row.id}`}
                       onClick={() => onNavigate(row.route)}
@@ -772,7 +839,7 @@ export function DashboardModule({ onNavigate }) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#EDF2F0]">
-                  {recentPayments.map((pay) => {
+                  {visibleRecentPayments.map((pay) => {
                     const isReceipt = pay.payment_type === 'CUSTOMER_RECEIPT';
                     return (
                       <tr key={pay.payment_id || pay._id} className="hover:bg-[#F7FAF8] transition-colors">

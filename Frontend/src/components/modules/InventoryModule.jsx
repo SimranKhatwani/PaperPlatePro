@@ -109,6 +109,12 @@ export function InventoryModule() {
   useEffect(() => {
     load();
     loadRefs();
+    const onDataChanged = () => {
+      load();
+      loadRefs();
+    };
+    window.addEventListener('paperflow:data-changed', onDataChanged);
+    return () => window.removeEventListener('paperflow:data-changed', onDataChanged);
   }, [load, loadRefs]);
 
   // ---------------- Location CRUD ----------------

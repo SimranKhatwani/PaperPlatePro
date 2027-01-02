@@ -29,6 +29,7 @@ import {
 } from '../ui/SupplierInvoiceUploader.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { Button, Field, inputClass, Modal, PageHeader, SectionTabs, selectClass, StatusText } from '../ui/Primitives.jsx';
+import { SearchableSelect } from '../ui/SearchableSelect.jsx';
 import { extractItems } from '../ui/LiveTable.jsx';
 import { formatDate, formatINR } from '../../utils/calculations.js';
 
@@ -1449,29 +1450,28 @@ export function PurchaseModule() {
                 </div>
 
                 <Field label="Raw Material" required>
-                  <select
-                    className={selectClass}
-                    required
+                  <SearchableSelect
+                    options={materials.map((m) => ({
+                      value: m.material_id,
+                      label: `${m.item_code ? `${m.item_code} — ` : ''}${m.material_name} (${m.unit})`,
+                      sub: `Default: ${formatINR(m.price_per_unit || 0)}/${m.unit} · Stock: ${m.current_stock ?? 0} ${m.unit}`,
+                    }))}
                     value={item.material_id}
-                    onChange={(e) => {
-                      const mat = materials.find((m) => m.material_id === e.target.value);
+                    onChange={(selectedId) => {
+                      const mat = materials.find((m) => m.material_id === selectedId);
                       updatePoItem(idx, {
-                        material_id: e.target.value,
+                        material_id: selectedId,
                         unit: (mat?.unit || item.unit || 'KG').toUpperCase(),
-                        unit_price: mat?.price_per_unit ?? item.unit_price,
+                        unit_price: Number(mat?.price_per_unit || 0) > 0 ? mat.price_per_unit : '',
                       });
                       if (idx === 0 && mat?.GST_rate !== undefined) {
                         setPoForm((prev) => ({ ...prev, gst_rate: mat.GST_rate }));
                       }
                     }}
-                  >
-                    <option value="">-- Select Raw Material --</option>
-                    {materials.map((m) => (
-                      <option key={m.material_id} value={m.material_id}>
-                        {m.item_code ? `${m.item_code} — ` : ''}{m.material_name} ({m.unit})
-                      </option>
-                    ))}
-                  </select>
+                    placeholder="-- Select Raw Material --"
+                    searchPlaceholder="Search raw material or code..."
+                    required
+                  />
                 </Field>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">

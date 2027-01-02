@@ -22,6 +22,7 @@ import {
   ShieldCheck,
   ShoppingCart,
   Truck,
+  X,
 } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
@@ -30,6 +31,7 @@ import { convertUnitQty, effectiveConsumptionPerPiece } from '../../utils/yieldC
 import { formatINR } from '../../utils/calculations.js';
 
 const READ_STORAGE_KEY = 'paperflow_notif_read_ids';
+const DISMISSED_NOTIF_KEY = 'paperflow_notif_dismissed_ids';
 const PREV_SHORTAGES_KEY = 'paperflow_prev_rm_shortages';
 const RESTOCKED_NOTIFS_KEY = 'paperflow_restocked_notifs';
 const PREV_FG_STOCK_KEY = 'paperflow_prev_fg_stock';
@@ -61,6 +63,7 @@ const saveJsonStorage = (key, value) => {
 };
 
 const loadReadIds = () => new Set(loadJsonStorage(READ_STORAGE_KEY, []));
+const loadDismissedNotifIds = () => new Set(loadJsonStorage(DISMISSED_NOTIF_KEY, []));
 
 const getDayDiffFromToday = (dateVal) => {
   if (!dateVal) return null;
@@ -101,6 +104,7 @@ export function NotificationBell({ onNavigate }) {
   const [loading, setLoading] = useState(false);
   const [alerts, setAlerts] = useState([]);
   const [readIds, setReadIds] = useState(loadReadIds);
+  const [dismissedIds, setDismissedIds] = useState(loadDismissedNotifIds);
   const [lastUpdated, setLastUpdated] = useState(null);
   const wrapRef = useRef(null);
 
@@ -110,7 +114,7 @@ export function NotificationBell({ onNavigate }) {
       const branchParam = activeBranchId || undefined;
       const reqOpts = (params) => ({ params, skipCache: force });
       const [rmRes, fgRes, soRes, poRes, grnRes, invRes, qcRes, woRes] = await Promise.all([
-        (can('raw_materials:read') || can('inventory:view'))
+        (can('raw_materials:read') || can('inventory:view') || can('sales_orders:read') || can('masters:read') || can('dashboard:view'))
           ? api.get('/raw-materials', reqOpts({ branch_id: branchParam, limit: 100 })).catch(() => null)
           : null,
         (can('finished_goods:read') || can('sales_orders:read'))
@@ -146,22 +150,24 @@ export function NotificationBell({ onNavigate }) {
       const wos = extractItems(woRes);
       const list = [];
 
-      // 1. Low / out-of-stock raw materials (automatically removed once stock > reorder)
+      // 1. Low / out-of-stock active raw materials (automatically removed once stock > reorder)
       const lowItems = materials.filter((m) => {
+        if (String(m.status || 'ACTIVE').toUpperCase() === 'INACTIVE') return false;
         const stock = Number(m.current_stock || 0);
         const reorder = Number(m.reorder_level || 0);
         return stock <= 0 || (reorder > 0 && stock <= reorder);
       });
       for (const m of lowItems.slice(0, 8)) {
         const stock = Number(m.current_stock || 0);
+        const reorder = Number(m.reorder_level || 0);
         const isOut = stock <= 0;
         list.push({
-          id: `stock-${m.material_id}-${stock}`,
+          id: `stock-${m.material_id}-${stock}-${reorder}`,
           category: 'ALERTS',
           severity: isOut ? 'high' : 'medium',
           priority: isOut ? 1 : 2,
           title: isOut ? `Out of stock: ${m.material_name}` : `Low stock: ${m.material_name}`,
-          detail: `Available: ${stock} ${m.unit || ''} · Reorder: ${m.reorder_level ?? 0} ${m.unit || ''}`,
+          detail: `Available: ${stock} ${m.unit || ''} · Reorder: ${reorder} ${m.unit || ''}`,
           targetPage: 'inventory',
           icon: AlertTriangle,
         });
@@ -179,9 +185,10 @@ export function NotificationBell({ onNavigate }) {
       for (const so of activeOrders) {
         for (const line of so.items_embedded || []) {
           const fg = products.find((p) => p.product_id === line.product_id);
+          if (!fg || String(fg.status || 'ACTIVE').toUpperCase() === 'INACTIVE') continue;
           const stockUnit = String(fg?.base_unit || fg?.unit || 'PCS').toUpperCase();
-          const lineUnit = String(line.unit || fg?.selling_unit || stockUnit).toUpperCase();
-          const ppp = Number(line.pieces_per_pack || fg?.pieces_per_pack || 1) || 1;
+          const lineUnit = String(line.unit || stockUnit).toUpperCase();
+          const ppp = lineUnit === 'PCS' ? 1 : (Number(line.pieces_per_pack || fg?.pieces_per_pack || 1) || 1);
           const ordered = Number(line.ordered_qty || 0);
           const delivered = Number(line.delivered_qty || 0);
           const remaining = Math.max(0, Number((ordered - delivered).toFixed(3)));
@@ -614,16 +621,28 @@ export function NotificationBell({ onNavigate }) {
     };
   }, [open]);
 
+  const visibleAlerts = useMemo(
+    () => alerts.filter((a) => !dismissedIds.has(a.id)),
+    [alerts, dismissedIds]
+  );
   const unreadCount = useMemo(
-    () => alerts.filter((a) => !readIds.has(a.id)).length,
-    [alerts, readIds]
+    () => visibleAlerts.filter((a) => !readIds.has(a.id)).length,
+    [visibleAlerts, readIds]
   );
-  const alertCount = useMemo(() => alerts.filter((a) => a.category === 'ALERTS').length, [alerts]);
-  const activityCount = useMemo(() => alerts.filter((a) => a.category === 'ACTIVITY').length, [alerts]);
+  const alertCount = useMemo(() => visibleAlerts.filter((a) => a.category === 'ALERTS').length, [visibleAlerts]);
+  const activityCount = useMemo(() => visibleAlerts.filter((a) => a.category === 'ACTIVITY').length, [visibleAlerts]);
   const filteredAlerts = useMemo(
-    () => (filter === 'ALL' ? alerts : alerts.filter((a) => a.category === filter)),
-    [alerts, filter]
+    () => (filter === 'ALL' ? visibleAlerts : visibleAlerts.filter((a) => a.category === filter)),
+    [visibleAlerts, filter]
   );
+
+  const dismissOne = (id) => {
+    if (!id) return;
+    const next = new Set(dismissedIds);
+    next.add(id);
+    setDismissedIds(next);
+    saveJsonStorage(DISMISSED_NOTIF_KEY, Array.from(next));
+  };
 
   const markOneRead = (id) => {
     if (!id || readIds.has(id)) return;
@@ -704,7 +723,7 @@ export function NotificationBell({ onNavigate }) {
 
           <div className="px-3 py-2 border-b border-[#EDF2F0] flex items-center gap-1.5">
             {[
-              { id: 'ALL', label: `All (${alerts.length})` },
+              { id: 'ALL', label: `All (${visibleAlerts.length})` },
               { id: 'ALERTS', label: `Alerts (${alertCount})` },
               { id: 'ACTIVITY', label: `Activity (${activityCount})` },
             ].map((t) => (
@@ -735,13 +754,22 @@ export function NotificationBell({ onNavigate }) {
                 const Icon = a.icon;
                 const isRead = readIds.has(a.id);
                 return (
-                  <button
+                  <div
                     key={a.id}
-                    type="button"
+                    role="button"
+                    tabIndex={0}
                     onClick={() => {
                       markOneRead(a.id);
                       setOpen(false);
                       if (onNavigate) onNavigate(a.targetPage);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        markOneRead(a.id);
+                        setOpen(false);
+                        if (onNavigate) onNavigate(a.targetPage);
+                      }
                     }}
                     className={`w-full text-left px-4 py-3 hover:bg-[#F7FAF9] transition-colors flex items-start gap-3 cursor-pointer ${isRead ? 'opacity-60' : ''}`}
                   >
@@ -755,8 +783,22 @@ export function NotificationBell({ onNavigate }) {
                       </div>
                       {a.detail && <p className="text-[11.5px] text-slate-500 mt-0.5 truncate">{a.detail}</p>}
                     </div>
-                    {!isRead && <span className="w-2 h-2 rounded-full bg-red-600 shrink-0 mt-2" />}
-                  </button>
+                    <div className="flex items-center gap-1.5 shrink-0 mt-1">
+                      {!isRead && <span className="w-2 h-2 rounded-full bg-red-600" />}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          dismissOne(a.id);
+                        }}
+                        title="Remove notification"
+                        aria-label="Remove notification"
+                        className="w-6 h-6 rounded-md inline-flex items-center justify-center text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
                 );
               })
             )}

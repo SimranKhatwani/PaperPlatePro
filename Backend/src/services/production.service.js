@@ -9,6 +9,8 @@ import { Packaging } from '../models/Packaging.model.js';
 import { QcInspection } from '../models/QcInspection.model.js';
 import { FinishedGood } from '../models/FinishedGood.model.js';
 import { RawMaterial } from '../models/RawMaterial.model.js';
+import { StockLedger } from '../models/StockLedger.model.js';
+import { StockLocation } from '../models/StockLocation.model.js';
 import { Roll } from '../models/Roll.model.js';
 import { SalesOrder } from '../models/SalesOrder.model.js';
 import { ApiError } from '../utils/ApiError.js';
@@ -378,6 +380,144 @@ export const createMaterialIssueService = async (tenantId, branchId, payload, ac
   });
 };
 
+/**
+ * Automatically deducts un-issued BOM raw materials from StockLedger when production is recorded.
+ * Checks prior MaterialIssue records for this Work Order so manual + auto issues NEVER double-deduct.
+ */
+const deductBomRawMaterialsIfNotIssued = async ({
+  tenantId,
+  branchId,
+  wo,
+  cumulativeProducedQty,
+  actorUserId,
+  session,
+}) => {
+  const bomItems = Array.isArray(wo.BOM_snapshot_embedded) ? wo.BOM_snapshot_embedded : [];
+  if (bomItems.length === 0) return [];
+
+  const plannedTotal = Math.max(0, toNumber(wo.planned_qty));
+  if (plannedTotal <= 0) return [];
+
+  const ratio = Math.min(1, Math.max(0, toNumber(cumulativeProducedQty) / plannedTotal));
+  if (ratio <= 0) return [];
+
+  const priorIssues = await MaterialIssue.find({
+    tenant_id: tenantId,
+    work_order_id: wo.work_order_id,
+    status: 'ISSUED',
+  })
+    .session(session)
+    .lean();
+
+  const alreadyIssuedMap = new Map();
+  for (const iss of priorIssues) {
+    for (const m of iss.materials_embedded || []) {
+      alreadyIssuedMap.set(m.material_id, round3((alreadyIssuedMap.get(m.material_id) || 0) + toNumber(m.issued_qty)));
+    }
+  }
+
+  const branchLocations = await StockLocation.find({
+    tenant_id: tenantId,
+    branch_id: branchId,
+    is_active: true,
+  })
+    .session(session)
+    .lean();
+  if (branchLocations.length === 0) return [];
+
+  const issueId = generateId('ISS');
+  const embeddedMaterials = [];
+  const ledgerEntries = [];
+
+  for (const b of bomItems) {
+    const reqTotal = toNumber(b.required_qty) > 0
+      ? toNumber(b.required_qty)
+      : round3(
+          plannedTotal *
+            toNumber(b.quantity_per_unit) *
+            (1 + toNumber(b.wastage_percent) / 100)
+        );
+    const neededCumulative = round3(reqTotal * ratio);
+    const alreadyIssued = alreadyIssuedMap.get(b.material_id) || 0;
+    const toDeduct = round3(neededCumulative - alreadyIssued);
+    if (toDeduct <= 0.001) continue;
+
+    // Pick the active location in this branch with the highest balance for this raw material
+    const balAgg = await StockLedger.aggregate([
+      {
+        $match: {
+          tenant_id: tenantId,
+          branch_id: branchId,
+          item_type: 'RAW_MATERIAL',
+          item_id: b.material_id,
+        },
+      },
+      {
+        $group: {
+          _id: '$location_id',
+          balance: { $sum: { $subtract: ['$quantity_in', '$quantity_out'] } },
+        },
+      },
+    ]).session(session);
+
+    const bestLoc = balAgg
+      .map((x) => ({ location_id: x._id, balance: toNumber(x.balance) }))
+      .filter((x) => branchLocations.some((l) => l.location_id === x.location_id))
+      .sort((a, c) => c.balance - a.balance)[0];
+
+    const targetLocId = bestLoc?.location_id || branchLocations[0].location_id;
+
+    // Only auto-deduct if sufficient stock exists; if not, throw a clear error inside the transaction
+    const ledgerEntry = await postStockLedgerEntry({
+      tenantId,
+      branchId,
+      locationId: targetLocId,
+      itemType: 'RAW_MATERIAL',
+      itemId: b.material_id,
+      rollId: null,
+      transactionType: 'PRODUCTION_CONSUMPTION',
+      sourceType: 'MATERIAL_ISSUE',
+      sourceId: issueId,
+      quantityOut: toDeduct,
+      createdBy: actorUserId,
+      session,
+    });
+    ledgerEntries.push(ledgerEntry);
+
+    const matDoc = await RawMaterial.findOne({ tenant_id: tenantId, material_id: b.material_id })
+      .session(session)
+      .lean();
+    embeddedMaterials.push({
+      material_id: b.material_id,
+      material_name: b.material_name || matDoc?.material_name || b.material_id,
+      roll_id: null,
+      location_id: targetLocId,
+      issued_qty: String(toDeduct),
+      unit: b.unit || matDoc?.unit || 'KG',
+    });
+  }
+
+  if (embeddedMaterials.length > 0) {
+    await MaterialIssue.create(
+      [
+        {
+          issue_id: issueId,
+          tenant_id: tenantId,
+          branch_id: branchId,
+          work_order_id: wo.work_order_id,
+          materials_embedded: embeddedMaterials,
+          issue_date: new Date(),
+          status: 'ISSUED',
+        },
+      ],
+      sessionOpt(session)
+    );
+    await logAudit({ tenantId, userId: actorUserId, action: 'AUTO_CONSUME', module: 'MATERIAL_ISSUE', recordId: issueId, session });
+  }
+
+  return ledgerEntries;
+};
+
 // ---------------- Production Entry ----------------
 export const createProductionEntryService = async (tenantId, branchId, payload, actorUserId) => {
   return withTransaction(async (session) => {
@@ -392,7 +532,17 @@ export const createProductionEntryService = async (tenantId, branchId, payload, 
     }
 
     const producedNow = round3(payload.produced_qty);
-    await validateProductionAndQcQuantities(tenantId, wo, producedNow, { session });
+    const { previouslyProduced } = await validateProductionAndQcQuantities(tenantId, wo, producedNow, { session });
+
+    // Auto-deduct un-issued BOM raw materials atomically (never double-deducts if manually issued)
+    await deductBomRawMaterialsIfNotIssued({
+      tenantId,
+      branchId,
+      wo,
+      cumulativeProducedQty: round3(previouslyProduced + producedNow),
+      actorUserId,
+      session,
+    });
 
     const [entry] = await ProductionEntry.create(
       [
@@ -443,6 +593,16 @@ export const sendToOutboundQcService = async (tenantId, branchId, payload, actor
     } = await validateProductionAndQcQuantities(tenantId, wo, actualProduced, {
       prodRejectedQty: prodRejected,
       qcTransferQty,
+      session,
+    });
+
+    // Auto-deduct un-issued BOM raw materials atomically (never double-deducts if manually issued)
+    await deductBomRawMaterialsIfNotIssued({
+      tenantId,
+      branchId,
+      wo,
+      cumulativeProducedQty: round3(totalProducedBefore + actualProduced),
+      actorUserId,
       session,
     });
 

@@ -165,6 +165,9 @@ export function ReportsAdminModule() {
 
   useEffect(() => {
     load();
+    const onDataChanged = () => load();
+    window.addEventListener('paperflow:data-changed', onDataChanged);
+    return () => window.removeEventListener('paperflow:data-changed', onDataChanged);
   }, [load]);
 
   const reportColumns = rows.length

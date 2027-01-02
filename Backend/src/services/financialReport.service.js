@@ -185,7 +185,7 @@ const loadFinancialContext = async (tenantId, query = {}, authContext = null) =>
   const prodFilter = { ...baseFilter, status: { $ne: 'CANCELLED' } };
   addDateCond(prodFilter, 'production_date', range);
 
-  const retFilter = { ...baseFilter, status: 'APPROVED' };
+  const retFilter = { ...baseFilter, status: { $in: ['APPROVED', 'COMPLETED'] } };
   addDateCond(retFilter, 'return_date', range);
 
   const adjFilter = { ...baseFilter, status: { $ne: 'CANCELLED' } };
@@ -369,7 +369,38 @@ export const getFinancialReportService = async (tenantId, section, query = {}, a
       .reduce((s, r) => s + toNumber(r.total_amount), 0)
   );
 
-  const totalPurchaseValue = round2(grns.reduce((s, g) => s + toNumber(g.bill_amount), 0));
+  // ReturnDoc stores ex-GST line totals; compute matching GST reversal from the linked SalesInvoice
+  // so Net GST Collected and Receivables (incl. GST) reconcile to exact ₹0 on a full return.
+  const invById = new Map(invoices.map((i) => [i.invoice_id, i]));
+  const salesReturnGst = round2(
+    returns
+      .filter((r) => r.return_type === 'SALES_RETURN')
+      .reduce((sum, r) => {
+        const srcInv = invById.get(r.source_id);
+        if (!srcInv) return sum;
+        const invTaxable = toNumber(srcInv.taxable_amount);
+        const invGst = toNumber(srcInv.cgst) + toNumber(srcInv.sgst) + toNumber(srcInv.igst);
+        const fallbackRatio = invTaxable > 0 ? invGst / invTaxable : 0;
+        let retGst = 0;
+        for (const ri of r.items_embedded || []) {
+          const lineTotal = toNumber(ri.line_total || toNumber(ri.quantity) * toNumber(ri.unit_price));
+          const invLine = (srcInv.items_embedded || []).find((li) => li.product_id === ri.item_id);
+          const lineRate = invLine ? toNumber(invLine.gst_rate) / 100 : fallbackRatio;
+          retGst += lineTotal * lineRate;
+        }
+        return sum + retGst;
+      }, 0)
+  );
+  const netSalesGst = round2(Math.max(0, totalSalesGst - salesReturnGst));
+  const salesReturnsGrand = round2(salesReturnsExGst + salesReturnGst);
+
+  const purchaseReturnsValue = round2(
+    returns
+      .filter((r) => r.return_type === 'PURCHASE_RETURN')
+      .reduce((s, r) => s + toNumber(r.total_amount), 0)
+  );
+
+  const totalPurchaseValue = round2(Math.max(0, grns.reduce((s, g) => s + toNumber(g.bill_amount), 0) - purchaseReturnsValue));
   const totalMaterialConsumptionCost = round2(
     issues.reduce(
       (s, iss) =>
@@ -389,7 +420,7 @@ export const getFinancialReportService = async (tenantId, section, query = {}, a
   const totalSupplierPayments = round2(
     payments.filter((p) => p.payment_type === 'SUPPLIER_PAYMENT').reduce((s, p) => s + toNumber(p.amount), 0)
   );
-  const receivables = round2(Math.max(0, totalInvoicedGrand - totalCustomerReceipts));
+  const receivables = round2(Math.max(0, totalInvoicedGrand - totalCustomerReceipts - salesReturnsGrand));
   const payables = round2(Math.max(0, totalPurchaseValue - totalSupplierPayments));
 
   const rmInventoryValue = round2(
@@ -445,13 +476,21 @@ export const getFinancialReportService = async (tenantId, section, query = {}, a
       }
       b.profit = round2(b.revenue - b.cost);
     }
+    for (const ret of returns) {
+      if (ret.return_type !== 'SALES_RETURN') continue;
+      const k = bucket(ret.return_date);
+      if (!monthlyMap.has(k)) monthlyMap.set(k, { month: k, revenue: 0, cost: 0, profit: 0 });
+      const b = monthlyMap.get(k);
+      b.revenue = round2(Math.max(0, b.revenue - toNumber(ret.total_amount)));
+      b.profit = round2(b.revenue - b.cost);
+    }
 
     return {
       section,
       range,
       summary: {
         sales_revenue_ex_gst: pnl.net_sales_revenue,
-        sales_gst_collected: round2(totalSalesGst),
+        sales_gst_collected: netSalesGst,
         purchase_value: totalPurchaseValue,
         production_cost: totalMaterialConsumptionCost,
         cogs: pnl.cogs,
@@ -641,7 +680,7 @@ export const getFinancialReportService = async (tenantId, section, query = {}, a
     return {
       section,
       range,
-      summary: { gross_sales_ex_gst: round2(grossSalesExGst), sales_returns_ex_gst: salesReturnsExGst, net_sales_revenue: pnl.net_sales_revenue, total_gst: round2(totalSalesGst) },
+      summary: { gross_sales_ex_gst: round2(grossSalesExGst), sales_returns_ex_gst: salesReturnsExGst, net_sales_revenue: pnl.net_sales_revenue, total_gst: netSalesGst, sales_return_gst: salesReturnGst },
       by_customer: Array.from(byCustomer.values()),
       by_product: Array.from(byProduct.values()),
       invoices: invoiceRows,

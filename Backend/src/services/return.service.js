@@ -4,6 +4,7 @@
  */
 import { ReturnDoc } from '../models/Return.model.js';
 import { SalesInvoice } from '../models/SalesInvoice.model.js';
+import { SalesOrder } from '../models/SalesOrder.model.js';
 import { Grn } from '../models/Grn.model.js';
 import { PurchaseOrder } from '../models/PurchaseOrder.model.js';
 import { StockLedger } from '../models/StockLedger.model.js';
@@ -242,6 +243,46 @@ export const approveReturnService = async (tenantId, returnId, payload = {}, act
 
     ret.status = 'COMPLETED';
     await ret.save(sessionOpt(session));
+
+    // Sync linked Sales Order status to PARTIALLY_RETURNED or RETURNED when goods come back
+    if (ret.return_type === 'SALES_RETURN') {
+      const srcInv = await SalesInvoice.findOne({ tenant_id: tenantId, invoice_id: ret.source_id })
+        .session(session)
+        .lean();
+      if (srcInv?.sales_order_id) {
+        const so = await SalesOrder.findOne({ tenant_id: tenantId, sales_order_id: srcInv.sales_order_id }).session(session);
+        if (so && so.status !== 'CANCELLED') {
+          const linkedInvs = await SalesInvoice.find({
+            tenant_id: tenantId,
+            sales_order_id: so.sales_order_id,
+            status: { $ne: 'CANCELLED' },
+          })
+            .session(session)
+            .lean();
+          const invIds = linkedInvs.map((i) => i.invoice_id);
+          const allSoReturns = await ReturnDoc.find({
+            tenant_id: tenantId,
+            return_type: 'SALES_RETURN',
+            source_id: { $in: invIds },
+            status: { $in: ['APPROVED', 'COMPLETED'] },
+          })
+            .session(session)
+            .lean();
+
+          const totalOrdered = (so.items_embedded || []).reduce((s, li) => s + toNumber(li.ordered_qty), 0);
+          const totalReturned = allSoReturns.reduce(
+            (s, r) => s + (r.items_embedded || []).reduce((ls, li) => ls + toNumber(li.quantity), 0),
+            0
+          );
+
+          if (totalOrdered > 0 && totalReturned > 0) {
+            so.status = totalReturned >= totalOrdered - 0.001 ? 'RETURNED' : 'PARTIALLY_RETURNED';
+            await so.save(sessionOpt(session));
+          }
+        }
+      }
+    }
+
     await logAudit({ tenantId, userId: actorUserId, action: 'APPROVE', module: 'RETURN', recordId: returnId, session });
     return { return_doc: ret.toJSON(), stock_ledger_entries: ledgerEntries };
   });

@@ -66,9 +66,9 @@ export function StatusText({ status }) {
   let cls = 'bg-slate-100 text-slate-600 border-slate-200/80';
   if (['paid', 'approved', 'completed', 'packed', 'active', 'confirmed', 'issued', 'processed', 'invoiced', 'posted', 'delivered'].includes(key)) {
     cls = 'bg-[#EAF5F0] text-[#17523F] border-[#C6E2D6]';
-  } else if (['partially paid', 'qc pending', 'in progress', 'in_progress', 'planned', 'warning', 'low stock', 'pending', 'draft', 'open', 'dispatched'].includes(key)) {
+  } else if (['partially paid', 'partially_returned', 'partially returned', 'qc pending', 'in progress', 'in_progress', 'planned', 'warning', 'low stock', 'low', 'pending', 'draft', 'open', 'dispatched'].includes(key)) {
     cls = 'bg-amber-50 text-amber-800 border-amber-200/80';
-  } else if (['unpaid', 'cancelled', 'overdue', 'critical', 'damaged', 'rejected', 'inactive'].includes(key)) {
+  } else if (['unpaid', 'cancelled', 'overdue', 'critical', 'damaged', 'rejected', 'returned', 'inactive', 'out of stock', 'out'].includes(key)) {
     cls = 'bg-red-50 text-red-700 border-red-200/80';
   }
   return (

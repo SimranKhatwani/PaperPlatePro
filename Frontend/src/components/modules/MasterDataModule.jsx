@@ -199,6 +199,9 @@ export function MasterDataModule() {
 
   useEffect(() => {
     load();
+    const onDataChanged = () => load();
+    window.addEventListener('paperflow:data-changed', onDataChanged);
+    return () => window.removeEventListener('paperflow:data-changed', onDataChanged);
   }, [load]);
 
   const filteredCustomers = useMemo(() => {

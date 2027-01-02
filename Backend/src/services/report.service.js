@@ -49,7 +49,7 @@ export const getDashboardSummaryService = async (tenantId, query = {}, authConte
     customerReceiptsAgg,
     supplierPaymentsAgg,
     grnBillsAgg,
-    salesReturnsAgg,
+    salesReturnsList,
     purchaseReturnsAgg,
     custAdjAgg,
     suppAdjAgg,
@@ -98,10 +98,10 @@ export const getDashboardSummaryService = async (tenantId, query = {}, authConte
       { $match: { ...base, status: { $ne: 'CANCELLED' } } },
       { $group: { _id: null, total: { $sum: '$bill_amount' } } },
     ]),
-    ReturnDoc.aggregate([
-      { $match: { ...base, return_type: 'SALES_RETURN', status: { $in: ['APPROVED', 'COMPLETED'] } } },
-      { $group: { _id: null, total: { $sum: '$total_amount' } } },
-    ]),
+    ReturnDoc.find(
+      { ...base, return_type: 'SALES_RETURN', status: { $in: ['APPROVED', 'COMPLETED'] } },
+      { source_id: 1, total_amount: 1, items_embedded: 1 }
+    ).lean(),
     ReturnDoc.aggregate([
       { $match: { ...base, return_type: 'PURCHASE_RETURN', status: { $in: ['APPROVED', 'COMPLETED'] } } },
       { $group: { _id: null, total: { $sum: '$total_amount' } } },
@@ -123,7 +123,36 @@ export const getDashboardSummaryService = async (tenantId, query = {}, authConte
 
   const totalSales = salesAgg.length ? round2(toNumber(salesAgg[0].total)) : 0;
   const totalReceipts = customerReceiptsAgg.length ? round2(toNumber(customerReceiptsAgg[0].total)) : 0;
-  const totalSalesReturns = salesReturnsAgg.length ? round2(toNumber(salesReturnsAgg[0].total)) : 0;
+
+  // ReturnDoc stores ex-GST amounts; include matching GST reversal from the source SalesInvoice
+  // so GST-inclusive Dashboard totals & Customer Outstanding reconcile to ₹0 on a full return.
+  const totalSalesReturnsExGst = round2(salesReturnsList.reduce((s, r) => s + toNumber(r.total_amount), 0));
+  let totalSalesReturnGst = 0;
+  if (salesReturnsList.length > 0) {
+    const srcIds = [...new Set(salesReturnsList.map((r) => r.source_id).filter(Boolean))];
+    const srcInvs = srcIds.length
+      ? await SalesInvoice.find(
+          { tenant_id: tenantId, invoice_id: { $in: srcIds } },
+          { invoice_id: 1, taxable_amount: 1, cgst: 1, sgst: 1, igst: 1, items_embedded: 1 }
+        ).lean()
+      : [];
+    const invMap = new Map(srcInvs.map((inv) => [inv.invoice_id, inv]));
+    for (const r of salesReturnsList) {
+      const srcInv = invMap.get(r.source_id);
+      if (!srcInv) continue;
+      const invTaxable = toNumber(srcInv.taxable_amount);
+      const invGst = toNumber(srcInv.cgst) + toNumber(srcInv.sgst) + toNumber(srcInv.igst);
+      const fallbackRatio = invTaxable > 0 ? invGst / invTaxable : 0;
+      for (const ri of r.items_embedded || []) {
+        const lineTotal = toNumber(ri.line_total || toNumber(ri.quantity) * toNumber(ri.unit_price));
+        const invLine = (srcInv.items_embedded || []).find((li) => li.product_id === ri.item_id);
+        const lineRate = invLine ? toNumber(invLine.gst_rate) / 100 : fallbackRatio;
+        totalSalesReturnGst += lineTotal * lineRate;
+      }
+    }
+    totalSalesReturnGst = round2(totalSalesReturnGst);
+  }
+  const totalSalesReturns = round2(totalSalesReturnsExGst + totalSalesReturnGst);
   const custDebitAdj = toNumber(custAdjAgg.find((a) => a._id === 'CUSTOMER_DEBIT')?.total);
   const custCreditAdj = toNumber(custAdjAgg.find((a) => a._id === 'CUSTOMER_CREDIT')?.total);
 
@@ -138,11 +167,15 @@ export const getDashboardSummaryService = async (tenantId, query = {}, authConte
     total_suppliers: totalSuppliers,
     purchase_summary: {
       count: poAgg.length ? poAgg[0].count : 0,
-      total_amount: poAgg.length ? round2(toNumber(poAgg[0].total)) : 0,
+      gross_amount: poAgg.length ? round2(toNumber(poAgg[0].total)) : 0,
+      returns_amount: totalPurchaseReturns,
+      total_amount: round2(Math.max(0, (poAgg.length ? toNumber(poAgg[0].total) : 0) - totalPurchaseReturns)),
     },
     sales_summary: {
       count: salesAgg.length ? salesAgg[0].count : 0,
-      total_amount: totalSales,
+      gross_amount: totalSales,
+      returns_amount: totalSalesReturns,
+      total_amount: round2(Math.max(0, totalSales - totalSalesReturns)),
     },
     raw_material_stock: stockMap.RAW_MATERIAL || 0,
     finished_goods_stock: stockMap.FINISHED_GOOD || 0,
