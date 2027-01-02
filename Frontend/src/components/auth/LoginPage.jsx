@@ -39,6 +39,7 @@ const TENANT_FEATURES = [
 export function LoginPage() {
   const { login } = useAuth();
   const [form, setForm] = useState({ email: '', password: '' });
+  const [rememberMe, setRememberMe] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -55,7 +56,7 @@ export function LoginPage() {
 
     setSubmitting(true);
     try {
-      await login({ email, password: form.password });
+      await login({ email, password: form.password, rememberMe });
     } catch (err) {
       setError(err.message || 'Invalid credentials. Please verify and try again.');
     } finally {
@@ -136,6 +137,18 @@ export function LoginPage() {
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
             </div>
+          </div>
+
+          <div className="flex items-center justify-between pt-0.5">
+            <label className="inline-flex items-center gap-2 text-[13px] font-medium text-slate-600 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={rememberMe}
+                onChange={(e) => setRememberMe(e.target.checked)}
+                className="w-4 h-4 rounded border-[#CBD5E1] accent-[#2F6F5E] cursor-pointer"
+              />
+              Remember me
+            </label>
           </div>
 
           <button

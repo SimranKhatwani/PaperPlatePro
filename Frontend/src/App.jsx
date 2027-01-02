@@ -33,6 +33,7 @@ import { LandingPage } from './components/landing/LandingPage.jsx';
 import { SuperAdminRoutes } from './superadmin/SuperAdminRoutes.jsx';
 import { BrandMark, ConfirmDialog, ToastStack } from './components/ui/Primitives.jsx';
 import { NotificationBell } from './components/ui/NotificationBell.jsx';
+import { NotFoundPage } from './components/ui/NotFoundPage.jsx';
 import { DashboardModule } from './components/modules/DashboardModule.jsx';
 import { MasterDataModule } from './components/modules/MasterDataModule.jsx';
 import { PurchaseModule } from './components/modules/PurchaseModule.jsx';
@@ -89,8 +90,9 @@ const NAV_ITEMS = NAV_GROUPS.flatMap((g) => g.items);
 
 const resolvePageFromUrl = () => {
   const clean = window.location.pathname.replace(/\/+$/, '') || '/dashboard';
+  if (clean === '/' || clean === '/login') return 'dashboard';
   const found = NAV_ITEMS.find((n) => n.path === clean);
-  return found ? found.id : 'dashboard';
+  return found ? found.id : 'not-found';
 };
 
 const getInitials = (name) => {
@@ -109,6 +111,7 @@ function ErpShell() {
   );
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
 
   // Enforce clean URLs while keeping `/` (landing), `/login` (tenant login), and `/dashboard`+ intact
   useEffect(() => {
@@ -126,8 +129,7 @@ function ErpShell() {
       if (matched) {
         setActivePage(matched.id);
       } else if (user) {
-        window.history.replaceState(null, '', '/dashboard');
-        setActivePage('dashboard');
+        setActivePage('not-found');
       } else {
         window.history.replaceState(null, '', '/');
         setAuthView('landing');
@@ -156,9 +158,9 @@ function ErpShell() {
 
   const visibleItems = useMemo(() => visibleGroups.flatMap((g) => g.items), [visibleGroups]);
 
-  // If the current page is not permitted for this user, redirect to their first allowed module
+  // If the current page is not permitted for this user, redirect to their first allowed module (never overwrite 404)
   useEffect(() => {
-    if (!user || loading || visibleItems.length === 0) return;
+    if (!user || loading || visibleItems.length === 0 || activePage === 'not-found') return;
     if (!visibleItems.some((item) => item.id === activePage)) {
       const firstAllowed = visibleItems[0];
       setActivePage(firstAllowed.id);
@@ -200,6 +202,15 @@ function ErpShell() {
     );
   }
 
+  if (activePage === 'not-found') {
+    return (
+      <>
+        <NotFoundPage />
+        <ToastStack toasts={toasts} onDismiss={dismissToast} />
+      </>
+    );
+  }
+
   const currentNav = NAV_ITEMS.find((n) => n.id === activePage) || NAV_ITEMS[0];
   const currentGroup = NAV_GROUPS.find((g) => g.items.some((i) => i.id === currentNav.id));
 
@@ -219,7 +230,8 @@ function ErpShell() {
       case 'reports': return <ReportsAdminModule />;
       case 'users': return <UsersPermissionsModule />;
       case 'settings': return <SettingsModule />;
-      default: return <DashboardModule onNavigate={navigate} />;
+      case 'not-found': return <NotFoundPage onGoHome={() => navigate(visibleItems[0]?.id || 'dashboard')} />;
+      default: return <NotFoundPage onGoHome={() => navigate(visibleItems[0]?.id || 'dashboard')} />;
     }
   };
 
@@ -307,36 +319,29 @@ function ErpShell() {
           ))}
         </nav>
 
-        {/* Logout & Collapse Footer */}
-        <div className="border-t border-[#E6ECE9] p-3 bg-[#F9FBFA] shrink-0">
-          <div className={`flex items-center gap-2 ${!expanded ? 'flex-col justify-center' : 'justify-between'}`}>
-            <button
-              type="button"
-              onClick={logout}
-              title={!expanded ? 'Logout' : undefined}
-              className={`inline-flex items-center justify-center gap-2 rounded-lg text-[13.5px] font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 hover:border-red-300 transition-colors cursor-pointer ${!expanded ? 'p-2.5 w-full' : 'px-3.5 py-2 flex-1'
-                }`}
-            >
-              <LogOut className="w-4 h-4 shrink-0" />
-              {expanded && <span>Logout</span>}
-            </button>
-            <button
-              type="button"
-              onClick={() => setCollapsed((c) => !c)}
-              className="hidden lg:inline-flex p-2 rounded-lg text-slate-500 hover:text-[#174236] hover:bg-[#E8F1ED] cursor-pointer shrink-0 transition-colors"
-              aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-              title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            >
-              {collapsed ? <PanelLeftOpen className="w-[18px] h-[18px]" /> : <PanelLeftClose className="w-[18px] h-[18px]" />}
-            </button>
-          </div>
+        {/* Sidebar Collapse Footer (single Logout kept in top header) */}
+        <div className="hidden lg:flex border-t border-[#E6ECE9] p-3 bg-[#F9FBFA] shrink-0 justify-end">
+          <button
+            type="button"
+            onClick={() => setCollapsed((c) => !c)}
+            className="inline-flex items-center justify-center gap-2 p-2 rounded-lg text-slate-500 hover:text-[#174236] hover:bg-[#E8F1ED] cursor-pointer shrink-0 transition-colors w-full"
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          >
+            {collapsed ? <PanelLeftOpen className="w-[18px] h-[18px]" /> : (
+              <>
+                <PanelLeftClose className="w-[18px] h-[18px]" />
+                <span className="text-[13px] font-semibold">Collapse</span>
+              </>
+            )}
+          </button>
         </div>
       </aside>
 
       {/* Content Area */}
-      <div className={`flex-1 flex flex-col min-w-0 w-full transition-all duration-200 ${collapsed ? 'lg:pl-[80px]' : 'lg:pl-[278px]'}`}>
-        {/* Topbar */}
-        <header className="sticky top-0 z-20 h-[60px] sm:h-[72px] w-full bg-white/95 backdrop-blur-md border-b border-[#DCE5E1] px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-3">
+      <div className={`flex-1 flex flex-col min-w-0 w-full pt-[60px] sm:pt-[72px] transition-all duration-200 ${collapsed ? 'lg:pl-[80px]' : 'lg:pl-[278px]'}`}>
+        {/* Fixed Topbar */}
+        <header className={`fixed top-0 right-0 left-0 z-30 h-[60px] sm:h-[72px] bg-white/95 backdrop-blur-md border-b border-[#DCE5E1] px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-3 transition-all duration-200 ${collapsed ? 'lg:left-[80px]' : 'lg:left-[278px]'}`}>
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               type="button"
@@ -378,14 +383,75 @@ function ErpShell() {
 
             <NotificationBell onNavigate={navigate} />
 
-            <div className="hidden md:flex items-center gap-2.5 pl-1 pr-2 py-1 rounded-lg">
-              <div className="w-9 h-9 rounded-full bg-gradient-to-br from-[#174236] to-[#2F6F5E] text-white text-[13px] font-bold flex items-center justify-center shrink-0 shadow-xs">
-                {getInitials(user.name)}
-              </div>
-              <div className="hidden xl:block text-left leading-tight">
-                <p className="text-[13.5px] font-bold text-[#0F1E36] max-w-[160px] truncate">{user.name}</p>
-                <p className="text-[11.5px] text-slate-500 max-w-[160px] truncate">{user.email}</p>
-              </div>
+            {/* Tenant Admin / User Profile Section */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setProfileOpen((p) => !p)}
+                className="inline-flex items-center gap-2 pl-1 pr-2 py-1 rounded-lg hover:bg-[#F4F8F6] border border-transparent hover:border-[#DCE5E1] transition-colors cursor-pointer"
+                aria-label="User profile"
+              >
+                <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-gradient-to-br from-[#174236] to-[#2F6F5E] text-white text-[12px] sm:text-[13px] font-bold flex items-center justify-center shrink-0 shadow-xs">
+                  {getInitials(user.name)}
+                </div>
+                <div className="hidden md:block text-left leading-tight">
+                  <p className="text-[13px] font-bold text-[#0F1E36] max-w-[150px] truncate">{user.name}</p>
+                  <p className="text-[11px] text-[#2F6F5E] font-semibold max-w-[150px] truncate">
+                    {user.is_tenant_admin ? 'Tenant Admin' : ((user.role_assignments_embedded || [])[0]?.role_name?.replace(/_/g, ' ') || 'User')}
+                  </p>
+                </div>
+              </button>
+
+              {profileOpen && (
+                <div className="fixed left-3 right-3 top-[66px] sm:absolute sm:left-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-[270px] bg-white border border-[#DCE5E1] rounded-xl shadow-xl overflow-hidden z-50">
+                  <div className="px-4 py-3.5 bg-[#F8FBFA] border-b border-[#DCE5E1] flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#174236] to-[#2F6F5E] text-white text-[14px] font-bold flex items-center justify-center shrink-0">
+                      {getInitials(user.name)}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-[13.5px] font-extrabold text-[#0F1E36] truncate">{user.name}</p>
+                      <p className="text-[11.5px] text-slate-500 truncate">{user.email}</p>
+                    </div>
+                  </div>
+                  <div className="p-3.5 space-y-2 text-[12.5px]">
+                    <div className="flex justify-between gap-2">
+                      <span className="text-slate-500">Role</span>
+                      <span className="font-bold text-[#174236]">
+                        {user.is_tenant_admin ? 'Tenant Admin' : ((user.role_assignments_embedded || []).map((r) => r.role_name).join(', ') || 'User')}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <span className="text-slate-500">Workspace</span>
+                      <span className="font-semibold text-[#0F1E36] truncate max-w-[140px]">{tenant?.business_name || '—'}</span>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <span className="text-slate-500">Branch</span>
+                      <span className="font-semibold text-[#0F1E36] truncate max-w-[140px]">
+                        {branches.find((b) => b.branch_id === activeBranchId)?.branch_name || 'All'}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="px-3.5 py-2.5 border-t border-[#EDF2F0] flex items-center justify-between gap-2 bg-[#FAFCFB]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProfileOpen(false);
+                        navigate('settings');
+                      }}
+                      className="text-[12px] font-semibold text-[#174236] hover:underline cursor-pointer"
+                    >
+                      Business Settings
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setProfileOpen(false)}
+                      className="text-[12px] font-medium text-slate-500 hover:text-slate-700 cursor-pointer"
+                    >
+                      Close
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
             <button

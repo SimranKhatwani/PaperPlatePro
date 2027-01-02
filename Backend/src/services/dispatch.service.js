@@ -147,6 +147,28 @@ export const createDeliveryService = async (tenantId, branchId, payload, actorUs
       session,
     });
 
+    const maxDispatchQty = await (async () => {
+      const invIds = (dispatch.invoice_references_embedded || []).map((r) => r.invoice_id).filter(Boolean);
+      if (invIds.length === 0) return null;
+      const invs = await SalesInvoice.find({ tenant_id: tenantId, invoice_id: { $in: invIds } }).session(session).lean();
+      const total = invs.reduce((sum, i) => sum + (i.items_embedded || []).reduce((s, it) => s + Number(it.quantity || 0), 0), 0);
+      return total > 0 ? total : null;
+    })();
+
+    const reqStatus = payload.delivery_status || 'PENDING';
+    if (reqStatus === 'PARTIALLY_DELIVERED') {
+      const qty = Number(payload.delivered_qty);
+      if (!Number.isFinite(qty) || qty <= 0) {
+        throw new ApiError(400, 'Delivered quantity must be greater than 0 for PARTIALLY_DELIVERED.');
+      }
+      if (maxDispatchQty !== null && qty >= maxDispatchQty) {
+        throw new ApiError(
+          400,
+          `For PARTIALLY_DELIVERED, delivered quantity (${qty}) must be strictly less than total dispatched quantity (${maxDispatchQty}). Use DELIVERED for the full quantity.`
+        );
+      }
+    }
+
     const [delivery] = await DeliveryRegister.create(
       [
         {
@@ -161,6 +183,7 @@ export const createDeliveryService = async (tenantId, branchId, payload, actorUs
           receiver_name: payload.receiver_name.trim(),
           receiver_phone: payload.receiver_phone.trim(),
           delivery_status: payload.delivery_status || 'PENDING',
+          delivered_qty: payload.delivered_qty != null ? Number(payload.delivered_qty) : null,
           remarks: payload.remarks ? payload.remarks.trim() : '',
         },
       ],
@@ -188,7 +211,29 @@ export const updateDeliveryStatusService = async (tenantId, deliveryId, payload,
     if (!delivery) throw new ApiError(404, 'Delivery record not found.');
     if (authContext) assertBranchAccess(authContext, delivery.branch_id, 'delivery record');
 
+    if (payload.delivery_status === 'PARTIALLY_DELIVERED') {
+      const qty = payload.delivered_qty != null ? Number(payload.delivered_qty) : NaN;
+      if (!Number.isFinite(qty) || qty <= 0) {
+        throw new ApiError(400, 'Delivered quantity must be greater than 0 for PARTIALLY_DELIVERED.');
+      }
+      const dsp = await VehicleDispatch.findOne({ tenant_id: tenantId, dispatch_id: delivery.dispatch_id }).session(session).lean();
+      const invIds = (dsp?.invoice_references_embedded || []).map((r) => r.invoice_id).filter(Boolean);
+      if (invIds.length > 0) {
+        const invs = await SalesInvoice.find({ tenant_id: tenantId, invoice_id: { $in: invIds } }).session(session).lean();
+        const total = invs.reduce((sum, i) => sum + (i.items_embedded || []).reduce((s, it) => s + Number(it.quantity || 0), 0), 0);
+        if (total > 0 && qty >= total) {
+          throw new ApiError(
+            400,
+            `For PARTIALLY_DELIVERED, delivered quantity (${qty}) must be strictly less than total dispatched quantity (${total}). Use DELIVERED for the full quantity.`
+          );
+        }
+      }
+    }
+
     delivery.delivery_status = payload.delivery_status;
+    if (payload.delivered_qty !== undefined) {
+      delivery.delivered_qty = payload.delivered_qty != null ? Number(payload.delivered_qty) : null;
+    }
     if (payload.remarks !== undefined) delivery.remarks = payload.remarks.trim();
     await delivery.save(sessionOpt(session));
 

@@ -493,6 +493,7 @@ export const createDeliverySchema = {
     receiver_name: z.string().trim().min(2).max(120),
     receiver_phone: tenDigitPhone,
     delivery_status: z.enum(['PENDING', 'IN_TRANSIT', 'PARTIALLY_DELIVERED', 'DELIVERED', 'FAILED']).optional(),
+    delivered_qty: nonNegNum.nullable().optional(),
     remarks: z.string().trim().max(500).optional(),
   }),
 };
@@ -500,6 +501,7 @@ export const createDeliverySchema = {
 export const updateDeliveryStatusSchema = {
   body: z.object({
     delivery_status: z.enum(['PENDING', 'IN_TRANSIT', 'PARTIALLY_DELIVERED', 'DELIVERED', 'FAILED']),
+    delivered_qty: nonNegNum.nullable().optional(),
     remarks: z.string().trim().max(500).optional(),
   }),
 };

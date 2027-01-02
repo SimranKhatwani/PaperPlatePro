@@ -35,16 +35,20 @@ const notifyDataChanged = (method, path, payload) => {
 
 export const getStoredToken = () => {
   try {
-    return localStorage.getItem(TOKEN_KEY) || '';
+    return localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_KEY) || '';
   } catch {
     return '';
   }
 };
 
-export const setStoredToken = (token) => {
+export const setStoredToken = (token, rememberMe = true) => {
   try {
-    if (token) localStorage.setItem(TOKEN_KEY, token);
-    else localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(TOKEN_KEY);
+    sessionStorage.removeItem(TOKEN_KEY);
+    if (token) {
+      if (rememberMe) localStorage.setItem(TOKEN_KEY, token);
+      else sessionStorage.setItem(TOKEN_KEY, token);
+    }
     clearApiCache();
   } catch {
     // ignore storage errors

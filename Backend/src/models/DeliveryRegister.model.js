@@ -21,6 +21,7 @@ const deliveryRegisterSchema = new mongoose.Schema(
       uppercase: true,
       trim: true,
     },
+    delivered_qty: { type: Number, default: null, min: 0 },
     remarks: { type: String, trim: true, default: '' },
   },
   {

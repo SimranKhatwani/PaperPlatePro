@@ -104,9 +104,9 @@ export function AuthProvider({ children }) {
     hydrateSession();
   }, [hydrateSession]);
 
-  const login = useCallback(async ({ tenant_id, email, password }) => {
+  const login = useCallback(async ({ tenant_id, email, password, rememberMe = true }) => {
     const res = await api.post('/auth/login', { tenant_id, email, password });
-    setStoredToken(res.data.token);
+    setStoredToken(res.data.token, rememberMe);
     setSession({
       user: res.data.user,
       tenant: res.data.tenant,
@@ -121,7 +121,16 @@ export function AuthProvider({ children }) {
     return res.data;
   }, [toast]);
 
-  const logout = useCallback(async () => {
+  const logout = useCallback(async ({ skipConfirm = false } = {}) => {
+    if (!skipConfirm) {
+      const ok = await askConfirm({
+        title: 'Log out of PaperFlow ERP?',
+        message: 'Are you sure you want to end your current session?',
+        confirmLabel: 'Logout',
+        danger: true,
+      });
+      if (!ok) return;
+    }
     try {
       await api.post('/auth/logout');
     } catch {
@@ -132,7 +141,7 @@ export function AuthProvider({ children }) {
     setActiveBranchId('');
     setSessionPasswords({});
     toast('Logged out.', 'info');
-  }, [toast]);
+  }, [askConfirm, toast]);
 
   const permissionSet = useMemo(
     () => new Set(session?.permissions || []),

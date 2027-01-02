@@ -1,14 +1,17 @@
 /**
  * @file Module 8: Delivery & Dispatch — Create vehicle dispatches, delivery records, and status updates.
  */
-import React, { useCallback, useEffect, useState } from 'react';
-import { Eye, Pencil, Plus, RefreshCw } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Eye, Pencil, Plus, RefreshCw, Truck } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { Button, Field, inputClass, Modal, PageHeader, sanitizePhone, SectionTabs, selectClass, StatusText } from '../ui/Primitives.jsx';
+import { SearchableSelect } from '../ui/SearchableSelect.jsx';
 import { extractItems, LiveTable } from '../ui/LiveTable.jsx';
 import { formatDate } from '../../utils/calculations.js';
 import { shortId } from '../../utils/formatId.js';
+
+const todayStr = () => new Date().toISOString().slice(0, 10);
 
 export function DispatchModule() {
   const { activeBranchId, can, toast } = useAuth();
@@ -17,30 +20,50 @@ export function DispatchModule() {
   const [customers, setCustomers] = useState([]);
   const [dispatches, setDispatches] = useState([]);
   const [invoices, setInvoices] = useState([]);
+  const [salesOrders, setSalesOrders] = useState([]);
+  const [locations, setLocations] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
   const [dspOpen, setDspOpen] = useState(false);
-  const [dspForm, setDspForm] = useState({ customer_id: '', vehicle_number: '', driver_name: '', driver_phone: '', invoice_id: '' });
+  const [dspForm, setDspForm] = useState({
+    customer_id: '',
+    ref_value: '',
+    transporter_name: '',
+    vehicle_number: '',
+    driver_name: '',
+    driver_phone: '',
+    dispatch_date: todayStr(),
+    location_id: '',
+    load_qty: '',
+    bales_count: '',
+    qty_per_bale: 10,
+  });
 
   const [delOpen, setDelOpen] = useState(false);
-  const [delForm, setDelForm] = useState({ dispatch_id: '', delivery_address: '', receiver_name: '', receiver_phone: '', delivery_status: 'PENDING' });
+  const [delForm, setDelForm] = useState({ dispatch_id: '', delivery_address: '', receiver_name: '', receiver_phone: '', delivery_status: 'PENDING', delivered_qty: '' });
 
   const [viewDsp, setViewDsp] = useState(null);
   const [viewDel, setViewDel] = useState(null);
   const [editDel, setEditDel] = useState(null);
   const [editDelStatus, setEditDelStatus] = useState('PENDING');
+  const [editDelQty, setEditDelQty] = useState('');
 
   const loadRefs = useCallback(async () => {
     try {
-      const [cRes, iRes, dRes] = await Promise.all([
+      const branchParams = { branch_id: activeBranchId || undefined, limit: 100 };
+      const [cRes, iRes, soRes, dRes, lRes] = await Promise.all([
         api.get('/customers', { params: { limit: 100 } }),
-        api.get('/sales-invoices', { params: { branch_id: activeBranchId || undefined, limit: 100 } }),
-        api.get('/dispatches', { params: { branch_id: activeBranchId || undefined, limit: 100 } }),
+        api.get('/sales-invoices', { params: branchParams }),
+        api.get('/sales-orders', { params: branchParams }).catch(() => null),
+        api.get('/dispatches', { params: branchParams }),
+        api.get('/stock-locations', { params: { branch_id: activeBranchId || undefined } }).catch(() => null),
       ]);
       setCustomers(extractItems(cRes));
       setInvoices(extractItems(iRes));
+      setSalesOrders(soRes ? extractItems(soRes) : []);
       setDispatches(extractItems(dRes));
+      setLocations(lRes ? extractItems(lRes) : []);
     } catch {
       // handled per tab
     }
@@ -66,18 +89,123 @@ export function DispatchModule() {
     loadRefs();
   }, [load, loadRefs]);
 
+  const dispatchedInvoiceIds = useMemo(() => {
+    const s = new Set();
+    for (const d of dispatches) {
+      if (d.status === 'CANCELLED') continue;
+      for (const ref of d.invoice_references_embedded || []) {
+        if (ref.invoice_id) s.add(ref.invoice_id);
+      }
+    }
+    return s;
+  }, [dispatches]);
+
+  const dispatchRefOptions = useMemo(() => {
+    const opts = [];
+    for (const inv of invoices) {
+      if (inv.status === 'CANCELLED' || dispatchedInvoiceIds.has(inv.invoice_id)) continue;
+      const cust = customers.find((c) => c.customer_id === inv.customer_id);
+      const totalQty = (inv.items_embedded || []).reduce((sum, i) => sum + Number(i.quantity || 0), 0);
+      opts.push({
+        value: `INV::${inv.invoice_id}`,
+        label: `${inv.invoice_number} — ${cust?.customer_name || inv.customer_id}`,
+        sub: `Invoice · Qty: ${totalQty || '—'} · ${inv.status}`,
+        customer_id: inv.customer_id,
+        invoice_id: inv.invoice_id,
+        qty: totalQty,
+      });
+    }
+    for (const so of salesOrders) {
+      if (['CANCELLED', 'DELIVERED', 'DRAFT'].includes(so.status)) continue;
+      const cust = customers.find((c) => c.customer_id === so.customer_id);
+      const totalQty = (so.items_embedded || []).reduce((sum, i) => sum + Number(i.pending_qty ?? i.ordered_qty ?? 0), 0);
+      opts.push({
+        value: `SO::${so.sales_order_id}`,
+        label: `${so.order_number} — ${cust?.customer_name || so.customer_id}`,
+        sub: `Sales Order · Remaining Qty: ${totalQty || '—'} · ${so.status}`,
+        customer_id: so.customer_id,
+        invoice_id: '',
+        qty: totalQty,
+      });
+    }
+    return opts;
+  }, [invoices, salesOrders, customers, dispatchedInvoiceIds]);
+
+  const totalDispatchRefs = useMemo(
+    () => invoices.filter((i) => i.status !== 'CANCELLED').length + salesOrders.filter((s) => !['CANCELLED', 'DELIVERED', 'DRAFT'].includes(s.status)).length,
+    [invoices, salesOrders]
+  );
+
+  const openNewDispatch = () => {
+    const firstOpt = dispatchRefOptions[0] || null;
+    const defaultQty = firstOpt?.qty || '';
+    setDspForm({
+      customer_id: firstOpt?.customer_id || customers[0]?.customer_id || '',
+      ref_value: firstOpt?.value || '',
+      transporter_name: '',
+      vehicle_number: '',
+      driver_name: '',
+      driver_phone: '',
+      dispatch_date: todayStr(),
+      location_id: locations[0]?.location_id || '',
+      load_qty: defaultQty !== '' ? String(defaultQty) : '',
+      bales_count: defaultQty ? String(Math.ceil(Number(defaultQty) / 10)) : '',
+      qty_per_bale: 10,
+    });
+    setDspOpen(true);
+  };
+
+  const handleDispatchRefChange = (val) => {
+    const match = dispatchRefOptions.find((o) => o.value === val);
+    const qty = match?.qty || '';
+    setDspForm((prev) => ({
+      ...prev,
+      ref_value: val,
+      customer_id: match?.customer_id || prev.customer_id,
+      load_qty: qty !== '' ? String(qty) : prev.load_qty,
+      bales_count: qty ? String(Math.ceil(Number(qty) / (Number(prev.qty_per_bale) || 10))) : prev.bales_count,
+    }));
+  };
+
+  const handleLoadQtyChange = (val) => {
+    const q = Number(val);
+    const perBale = Number(dspForm.qty_per_bale) || 10;
+    setDspForm((prev) => ({
+      ...prev,
+      load_qty: val,
+      bales_count: val && Number.isFinite(q) && q > 0 ? String(Math.ceil(q / perBale)) : '',
+    }));
+  };
+
+  const handleBalesChange = (val) => {
+    const b = Number(val);
+    const perBale = Number(dspForm.qty_per_bale) || 10;
+    setDspForm((prev) => ({
+      ...prev,
+      bales_count: val,
+      load_qty: val && Number.isFinite(b) && b > 0 ? String(Number((b * perBale).toFixed(3))) : '',
+    }));
+  };
+
   const createDispatch = async (e) => {
     e.preventDefault();
+    const match = dispatchRefOptions.find((o) => o.value === dspForm.ref_value);
+    const resolvedCustomerId = match?.customer_id || dspForm.customer_id;
+    if (!resolvedCustomerId) {
+      toast('Please select an Order / Invoice reference.', 'error');
+      return;
+    }
     try {
       await api.post('/dispatches', {
         branch_id: activeBranchId,
-        customer_id: dspForm.customer_id,
-        vehicle_number: dspForm.vehicle_number,
-        driver_name: dspForm.driver_name,
+        customer_id: resolvedCustomerId,
+        vehicle_number: dspForm.vehicle_number.trim().toUpperCase(),
+        driver_name: dspForm.driver_name.trim(),
         driver_phone: dspForm.driver_phone,
-        invoice_references_embedded: dspForm.invoice_id ? [{ invoice_id: dspForm.invoice_id }] : [],
+        dispatch_date: dspForm.dispatch_date || undefined,
+        invoice_references_embedded: match?.invoice_id ? [{ invoice_id: match.invoice_id }] : [],
       });
-      toast('Vehicle dispatch created.');
+      toast('Vehicle dispatch & gate pass created.');
       setDspOpen(false);
       load();
       loadRefs();
@@ -86,10 +214,42 @@ export function DispatchModule() {
     }
   };
 
+  const dispatchMaxQty = useCallback(
+    (dispatchId) => {
+      const dsp = dispatches.find((d) => d.dispatch_id === dispatchId);
+      if (!dsp) return null;
+      const invIds = (dsp.invoice_references_embedded || []).map((r) => r.invoice_id).filter(Boolean);
+      const total = invoices
+        .filter((i) => invIds.includes(i.invoice_id))
+        .reduce((sum, i) => sum + (i.items_embedded || []).reduce((s, it) => s + Number(it.quantity || 0), 0), 0);
+      return total > 0 ? total : null;
+    },
+    [dispatches, invoices]
+  );
+
   const createDelivery = async (e) => {
     e.preventDefault();
+    const isPartial = delForm.delivery_status === 'PARTIALLY_DELIVERED';
+    const qtyVal = isPartial ? Number(delForm.delivered_qty) : null;
+    if (isPartial && (!Number.isFinite(qtyVal) || qtyVal <= 0)) {
+      toast('Please enter a valid delivered quantity greater than 0.', 'error');
+      return;
+    }
+    const maxQty = dispatchMaxQty(delForm.dispatch_id);
+    if (isPartial && maxQty && qtyVal >= maxQty) {
+      toast(`For partially delivered, quantity must be less than ${maxQty}. Select DELIVERED for the full quantity.`, 'error');
+      return;
+    }
     try {
-      await api.post('/deliveries', { branch_id: activeBranchId, ...delForm });
+      await api.post('/deliveries', {
+        branch_id: activeBranchId,
+        dispatch_id: delForm.dispatch_id,
+        delivery_address: delForm.delivery_address,
+        receiver_name: delForm.receiver_name,
+        receiver_phone: delForm.receiver_phone,
+        delivery_status: delForm.delivery_status,
+        delivered_qty: isPartial ? qtyVal : null,
+      });
       toast('Delivery record created.');
       setDelOpen(false);
       load();
@@ -111,8 +271,22 @@ export function DispatchModule() {
   const updateDeliveryStatus = async (e) => {
     e.preventDefault();
     if (!editDel) return;
+    const isPartial = editDelStatus === 'PARTIALLY_DELIVERED';
+    const qtyVal = isPartial ? Number(editDelQty) : null;
+    if (isPartial && (!Number.isFinite(qtyVal) || qtyVal <= 0)) {
+      toast('Please enter a valid delivered quantity greater than 0.', 'error');
+      return;
+    }
+    const maxQty = dispatchMaxQty(editDel.dispatch_id);
+    if (isPartial && maxQty && qtyVal >= maxQty) {
+      toast(`For partially delivered, quantity must be less than ${maxQty}. Select DELIVERED for the full quantity.`, 'error');
+      return;
+    }
     try {
-      await api.patch(`/deliveries/${editDel.delivery_id}/status`, { delivery_status: editDelStatus });
+      await api.patch(`/deliveries/${editDel.delivery_id}/status`, {
+        delivery_status: editDelStatus,
+        delivered_qty: isPartial ? qtyVal : null,
+      });
       toast('Delivery status updated.');
       setEditDel(null);
       load();
@@ -171,7 +345,7 @@ export function DispatchModule() {
             {can('delivery:update') && (
               <button
                 type="button"
-                onClick={() => { setEditDel(r); setEditDelStatus(r.delivery_status || 'PENDING'); }}
+                onClick={() => { setEditDel(r); setEditDelStatus(r.delivery_status || 'PENDING'); setEditDelQty(r.delivered_qty != null ? String(r.delivered_qty) : ''); }}
                 className="inline-flex items-center gap-1 h-[28px] px-2.5 py-1 text-[12px] font-semibold leading-none rounded-md bg-white text-[#0F1E36] hover:bg-[#F4F8F6] border border-[#D4DFDA] cursor-pointer whitespace-nowrap"
               >
                 <Pencil className="w-3 h-3 text-[#2F6F5E]" /> Status
@@ -200,22 +374,145 @@ export function DispatchModule() {
         actions={
           <div className="flex gap-2">
             <Button variant="secondary" size="sm" onClick={() => { load(); loadRefs(); }}><RefreshCw className="w-3.5 h-3.5" /> Refresh</Button>
-            {tab === 'dispatches' && can('dispatch:create') && <Button variant="primary" size="sm" onClick={() => { setDspForm({ customer_id: customers[0]?.customer_id || '', vehicle_number: '', driver_name: '', driver_phone: '', invoice_id: '' }); setDspOpen(true); }}><Plus className="w-3.5 h-3.5" /> New Dispatch</Button>}
-            {tab === 'deliveries' && can('delivery:create') && <Button variant="primary" size="sm" onClick={() => { setDelForm({ dispatch_id: dispatches[0]?.dispatch_id || '', delivery_address: '', receiver_name: '', receiver_phone: '', delivery_status: 'PENDING' }); setDelOpen(true); }}><Plus className="w-3.5 h-3.5" /> New Delivery</Button>}
+            {tab === 'dispatches' && can('dispatch:create') && <Button variant="primary" size="sm" onClick={openNewDispatch}><Plus className="w-3.5 h-3.5" /> New Dispatch</Button>}
+            {tab === 'deliveries' && can('delivery:create') && <Button variant="primary" size="sm" onClick={() => { setDelForm({ dispatch_id: dispatches[0]?.dispatch_id || '', delivery_address: '', receiver_name: '', receiver_phone: '', delivery_status: 'PENDING', delivered_qty: '' }); setDelOpen(true); }}><Plus className="w-3.5 h-3.5" /> New Delivery</Button>}
           </div>
         }
       />
       <SectionTabs active={tab} onChange={setTab} tabs={[{ id: 'dispatches', label: 'Vehicle Dispatches' }, { id: 'deliveries', label: 'Delivery Register' }]} />
       <LiveTable columns={columnsMap[tab]} rows={rows} loading={loading} error={error} onRefresh={load} />
 
-      <Modal open={dspOpen} onClose={() => setDspOpen(false)} title="Create Vehicle Dispatch">
-        <form onSubmit={createDispatch} className="space-y-3">
-          <Field label="Customer" required><select className={selectClass} required value={dspForm.customer_id} onChange={(e) => setDspForm({ ...dspForm, customer_id: e.target.value })}>{customers.map((c) => <option key={c.customer_id} value={c.customer_id}>{c.customer_name}</option>)}</select></Field>
-          <Field label="Vehicle Number" required><input className={inputClass} required value={dspForm.vehicle_number} onChange={(e) => setDspForm({ ...dspForm, vehicle_number: e.target.value })} /></Field>
-          <Field label="Driver Name" required><input className={inputClass} required value={dspForm.driver_name} onChange={(e) => setDspForm({ ...dspForm, driver_name: e.target.value })} /></Field>
-          <Field label="Driver Phone" required hint="10 digits only"><input type="tel" inputMode="numeric" maxLength={10} pattern="[0-9]{10}" title="Enter a valid 10-digit phone number" placeholder="9876543210" className={inputClass} required value={dspForm.driver_phone} onChange={(e) => setDspForm({ ...dspForm, driver_phone: sanitizePhone(e.target.value) })} /></Field>
-          <Field label="Invoice (optional)"><select className={selectClass} value={dspForm.invoice_id} onChange={(e) => setDspForm({ ...dspForm, invoice_id: e.target.value })}><option value="">None</option>{invoices.map((i) => <option key={i.invoice_id} value={i.invoice_id}>{i.invoice_number}</option>)}</select></Field>
-          <div className="flex justify-end gap-2 pt-2"><Button variant="secondary" type="button" onClick={() => setDspOpen(false)}>Cancel</Button><Button variant="primary" type="submit">Create Dispatch</Button></div>
+      <Modal
+        open={dspOpen}
+        onClose={() => setDspOpen(false)}
+        title="Plan Vehicle Dispatch & Gate Pass"
+        subtitle="Select Sales Order or Invoice, assign transporter carrier, vehicle number & quantity to ship"
+        width="max-w-2xl"
+      >
+        <form onSubmit={createDispatch} className="space-y-4">
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="text-[12px] font-extrabold uppercase tracking-wider text-[#0F1E36]">
+                Select Order / Invoice Reference <span className="text-red-600">*</span>
+              </label>
+              <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                {dispatchRefOptions.length} OF {totalDispatchRefs} AVAILABLE TO DISPATCH
+              </span>
+            </div>
+            <SearchableSelect
+              options={dispatchRefOptions}
+              value={dspForm.ref_value}
+              onChange={handleDispatchRefChange}
+              placeholder={dispatchRefOptions.length ? 'Select Sales Order or Invoice...' : 'No pending Sales Orders or Invoices available'}
+              searchPlaceholder="Search order, invoice, or customer..."
+              required={dispatchRefOptions.length > 0}
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <Field label="Transporter / Carrier Name" required>
+              <input
+                className={inputClass}
+                required
+                placeholder="e.g. V-Trans India Ltd"
+                value={dspForm.transporter_name}
+                onChange={(e) => setDspForm({ ...dspForm, transporter_name: e.target.value })}
+              />
+            </Field>
+            <Field label="Vehicle Number" required>
+              <input
+                className={`${inputClass} uppercase font-mono`}
+                required
+                placeholder="e.g. GJ-05-BX-1000"
+                value={dspForm.vehicle_number}
+                onChange={(e) => setDspForm({ ...dspForm, vehicle_number: e.target.value.toUpperCase() })}
+              />
+            </Field>
+            <Field label="Driver Name" required>
+              <input
+                className={inputClass}
+                required
+                placeholder="e.g. Ramesh Kumar"
+                value={dspForm.driver_name}
+                onChange={(e) => setDspForm({ ...dspForm, driver_name: e.target.value })}
+              />
+            </Field>
+            <Field label="Driver Phone Number" required hint="10 digits only">
+              <input
+                type="tel"
+                inputMode="numeric"
+                maxLength={10}
+                pattern="[0-9]{10}"
+                title="Enter a valid 10-digit phone number"
+                placeholder="9876543210"
+                className={inputClass}
+                required
+                value={dspForm.driver_phone}
+                onChange={(e) => setDspForm({ ...dspForm, driver_phone: sanitizePhone(e.target.value) })}
+              />
+            </Field>
+            <Field label="Dispatch Date" required>
+              <input
+                type="date"
+                className={inputClass}
+                required
+                value={dspForm.dispatch_date}
+                onChange={(e) => setDspForm({ ...dspForm, dispatch_date: e.target.value })}
+              />
+            </Field>
+            <Field label="Dispatch Location Dock" required>
+              <SearchableSelect
+                options={locations.map((l) => ({
+                  value: l.location_id,
+                  label: `${l.location_name}`,
+                  sub: l.location_type || '',
+                }))}
+                value={dspForm.location_id}
+                onChange={(val) => setDspForm({ ...dspForm, location_id: val })}
+                placeholder="Select dock / location..."
+                searchPlaceholder="Search location..."
+                required={locations.length > 0}
+              />
+            </Field>
+          </div>
+
+          <div className="pt-3 border-t border-[#DCE5E1] space-y-2.5">
+            <div>
+              <p className="text-[12px] font-extrabold uppercase tracking-wider text-[#0F1E36]">Quantity to Load &amp; Baling</p>
+              <p className="text-[12px] text-slate-500">Edit either field, the other updates automatically</p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <Field label="Quantity to Load">
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  className={`${inputClass} tabular-nums`}
+                  placeholder="Enter quantity"
+                  value={dspForm.load_qty}
+                  onChange={(e) => handleLoadQtyChange(e.target.value)}
+                />
+              </Field>
+              <Field label="No. of Bales / Packages">
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  className={`${inputClass} tabular-nums`}
+                  placeholder="Auto-calculated"
+                  value={dspForm.bales_count}
+                  onChange={(e) => handleBalesChange(e.target.value)}
+                />
+              </Field>
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="secondary" type="button" onClick={() => setDspOpen(false)}>Cancel</Button>
+            <Button variant="primary" type="submit">
+              <Truck className="w-4 h-4" /> Confirm &amp; Plan Dispatch
+            </Button>
+          </div>
         </form>
       </Modal>
 
@@ -226,6 +523,24 @@ export function DispatchModule() {
           <Field label="Receiver Phone" required hint="10 digits only"><input type="tel" inputMode="numeric" maxLength={10} pattern="[0-9]{10}" title="Enter a valid 10-digit phone number" placeholder="9876543210" className={inputClass} required value={delForm.receiver_phone} onChange={(e) => setDelForm({ ...delForm, receiver_phone: sanitizePhone(e.target.value) })} /></Field>
           <Field label="Delivery Address" required><input className={inputClass} required value={delForm.delivery_address} onChange={(e) => setDelForm({ ...delForm, delivery_address: e.target.value })} /></Field>
           <Field label="Status"><select className={selectClass} value={delForm.delivery_status} onChange={(e) => setDelForm({ ...delForm, delivery_status: e.target.value })}><option>PENDING</option><option>IN_TRANSIT</option><option>PARTIALLY_DELIVERED</option><option>DELIVERED</option><option>FAILED</option></select></Field>
+          {delForm.delivery_status === 'PARTIALLY_DELIVERED' && (() => {
+            const maxQ = dispatchMaxQty(delForm.dispatch_id);
+            return (
+              <Field label="Quantity Delivered" required hint={maxQ ? `Must be less than total dispatched quantity (${maxQ})` : 'Enter the quantity actually delivered'}>
+                <input
+                  type="number"
+                  step="any"
+                  min="0.001"
+                  max={maxQ ? Math.max(0.001, Number((maxQ - 0.001).toFixed(3))) : undefined}
+                  required
+                  className={`${inputClass} tabular-nums`}
+                  placeholder="Enter delivered quantity"
+                  value={delForm.delivered_qty}
+                  onChange={(e) => setDelForm({ ...delForm, delivered_qty: e.target.value })}
+                />
+              </Field>
+            );
+          })()}
           <div className="flex justify-end gap-2 pt-2"><Button variant="secondary" type="button" onClick={() => setDelOpen(false)}>Cancel</Button><Button variant="primary" type="submit">Save Delivery</Button></div>
         </form>
       </Modal>
@@ -252,6 +567,9 @@ export function DispatchModule() {
               <div><p className="text-[11px] font-bold uppercase text-slate-400">Status</p><div className="mt-1"><StatusText status={viewDel.delivery_status} /></div></div>
               <div><p className="text-[11px] font-bold uppercase text-slate-400">Receiver</p><p className="font-semibold text-slate-700 mt-0.5">{viewDel.receiver_name}</p></div>
               <div><p className="text-[11px] font-bold uppercase text-slate-400">Phone</p><p className="font-semibold text-slate-700 mt-0.5">{viewDel.receiver_phone || '—'}</p></div>
+              {viewDel.delivered_qty != null && (
+                <div className="col-span-2"><p className="text-[11px] font-bold uppercase text-slate-400">Quantity Delivered</p><p className="font-bold text-[#17523F] mt-0.5 tabular-nums">{viewDel.delivered_qty}</p></div>
+              )}
               <div className="col-span-2"><p className="text-[11px] font-bold uppercase text-slate-400">Address</p><p className="text-slate-700 mt-0.5">{viewDel.delivery_address}</p></div>
             </div>
             <div className="flex justify-end"><Button size="sm" variant="secondary" onClick={() => setViewDel(null)}>Close</Button></div>
@@ -270,6 +588,24 @@ export function DispatchModule() {
               <option>FAILED</option>
             </select>
           </Field>
+          {editDelStatus === 'PARTIALLY_DELIVERED' && (() => {
+            const maxQ = editDel ? dispatchMaxQty(editDel.dispatch_id) : null;
+            return (
+              <Field label="Quantity Delivered" required hint={maxQ ? `Must be less than total dispatched quantity (${maxQ})` : 'Enter the quantity actually delivered'}>
+                <input
+                  type="number"
+                  step="any"
+                  min="0.001"
+                  max={maxQ ? Math.max(0.001, Number((maxQ - 0.001).toFixed(3))) : undefined}
+                  required
+                  className={`${inputClass} tabular-nums`}
+                  placeholder="Enter delivered quantity"
+                  value={editDelQty}
+                  onChange={(e) => setEditDelQty(e.target.value)}
+                />
+              </Field>
+            );
+          })()}
           <div className="flex justify-end gap-2 pt-2"><Button variant="secondary" type="button" onClick={() => setEditDel(null)}>Cancel</Button><Button variant="primary" type="submit">Update</Button></div>
         </form>
       </Modal>

@@ -9,6 +9,7 @@ import { Button, Field, inputClass, Modal, PageHeader, SectionTabs, selectClass,
 import { extractItems, LiveTable } from '../ui/LiveTable.jsx';
 import { formatDate, formatINR } from '../../utils/calculations.js';
 import { shortId } from '../../utils/formatId.js';
+import { convertUnitQty, effectiveConsumptionPerPiece } from '../../utils/yieldCalculator.js';
 
 export function ProductionModule() {
   const { activeBranchId, can, toast } = useAuth();
@@ -275,6 +276,12 @@ export function ProductionModule() {
   useEffect(() => {
     load();
     loadRefs();
+    const onDataChanged = () => {
+      load();
+      loadRefs();
+    };
+    window.addEventListener('paperflow:data-changed', onDataChanged);
+    return () => window.removeEventListener('paperflow:data-changed', onDataChanged);
   }, [load, loadRefs]);
 
   const eligibleSalesOrders = useMemo(
@@ -843,12 +850,15 @@ export function ProductionModule() {
           const pcs = unit === 'PCS' ? qty : qty * ppp;
           for (const b of fg.BOM_embedded || []) {
             const mat = materials.find((m) => m.material_id === b.material_id);
-            const eff = Number(b.quantity_per_unit || 0) * (1 + Number(b.wastage_percent || 0) / 100);
+            const bomUnit = String(b.unit || mat?.unit || 'KG').toUpperCase();
+            const stockUnit = String(mat?.unit || bomUnit).toUpperCase();
+            const eff = effectiveConsumptionPerPiece(b.quantity_per_unit, b.wastage_percent);
             const req = Number((pcs * eff).toFixed(3));
-            const avail = Number(mat?.current_stock || 0);
+            const availRaw = Math.max(0, Number(mat?.current_stock || 0));
+            const avail = convertUnitQty(availRaw, stockUnit, bomUnit) ?? 0;
             const shortage = Math.max(0, Number((req - avail).toFixed(3)));
             if (shortage > 0.001) {
-              rmShorts.push(`${b.material_name || mat?.material_name || b.material_id}: -${shortage} ${b.unit || mat?.unit || 'KG'}`);
+              rmShorts.push(`${b.material_name || mat?.material_name || b.material_id}: -${shortage} ${bomUnit}`);
             }
           }
         }
