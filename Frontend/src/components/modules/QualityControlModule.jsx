@@ -410,18 +410,28 @@ export function QualityControlModule() {
             const unitSpace = activeUnit ? ` ${activeUnit}` : '';
             const inspectedNum = Number(form.inspected_qty || 0);
             const passedNum = Number(form.passed_qty || 0);
+            const rejectedNum = Number(form.rejected_qty || 0);
             const maxRej = Math.max(0, Number((inspectedNum - passedNum).toFixed(3)));
+            const inspExceeds = maxSource !== null && inspectedNum > maxSource + 0.001;
+            const splitInvalid = inspectedNum > 0 && Math.abs(passedNum + rejectedNum - inspectedNum) > 0.001;
+            const passedExceeds = inspectedNum > 0 && passedNum > inspectedNum + 0.001;
+            const rejectedExceeds = inspectedNum > 0 && rejectedNum > maxRej + 0.001;
             return (
               <>
                 <div className="grid grid-cols-[1fr_130px] gap-3">
-                  <Field label={`Inspected Qty${unitSuffix}`} required hint={maxSource !== null ? `Max available: ${maxSource}${unitSpace}` : undefined}>
+                  <Field
+                    label={`Inspected Qty${unitSuffix}`}
+                    required
+                    error={inspExceeds ? `Cannot exceed max available (${maxSource}${unitSpace}).` : undefined}
+                    hint={!inspExceeds && maxSource !== null ? `Max available: ${maxSource}${unitSpace}` : undefined}
+                  >
                     <input
                       type="number"
                       step="0.001"
                       min="0.001"
                       max={maxSource !== null ? maxSource : undefined}
                       required
-                      className={inputClass}
+                      className={`${inputClass} ${inspExceeds ? 'border-red-500 focus:border-red-500 focus:ring-red-200' : ''}`}
                       value={form.inspected_qty}
                       onChange={(e) => {
                         const val = e.target.value;
@@ -455,14 +465,19 @@ export function QualityControlModule() {
                     </select>
                   </Field>
                 </div>
-                <Field label={`Passed Qty${unitSuffix}`} required hint={inspectedNum > 0 ? `Max: ${inspectedNum}${unitSpace}` : undefined}>
+                <Field
+                  label={`Passed Qty${unitSuffix}`}
+                  required
+                  error={passedExceeds ? `Cannot exceed inspected qty (${inspectedNum}${unitSpace}).` : undefined}
+                  hint={!passedExceeds && inspectedNum > 0 ? `Max: ${inspectedNum}${unitSpace}` : undefined}
+                >
                   <input
                     type="number"
                     step="0.001"
                     min="0"
                     max={inspectedNum > 0 ? inspectedNum : undefined}
                     required
-                    className={inputClass}
+                    className={`${inputClass} ${passedExceeds ? 'border-red-500 focus:border-red-500 focus:ring-red-200' : ''}`}
                     value={form.passed_qty}
                     onChange={(e) => {
                       const val = e.target.value;
@@ -475,14 +490,19 @@ export function QualityControlModule() {
                     }}
                   />
                 </Field>
-                <Field label={`Rejected Qty${unitSuffix}`} required hint={inspectedNum > 0 ? `Max remaining: ${maxRej}${unitSpace}` : undefined}>
+                <Field
+                  label={`Rejected Qty${unitSuffix}`}
+                  required
+                  error={rejectedExceeds || splitInvalid ? `Passed + Rejected must equal Inspected qty (${inspectedNum}${unitSpace}).` : undefined}
+                  hint={!rejectedExceeds && !splitInvalid && inspectedNum > 0 ? `Max remaining: ${maxRej}${unitSpace}` : undefined}
+                >
                   <input
                     type="number"
                     step="0.001"
                     min="0"
                     max={inspectedNum > 0 ? maxRej : undefined}
                     required
-                    className={inputClass}
+                    className={`${inputClass} ${rejectedExceeds || splitInvalid ? 'border-red-500 focus:border-red-500 focus:ring-red-200' : ''}`}
                     value={form.rejected_qty}
                     onChange={(e) => setForm({ ...form, rejected_qty: e.target.value })}
                   />
@@ -491,7 +511,25 @@ export function QualityControlModule() {
             );
           })()}
           <Field label="Remarks"><input className={inputClass} value={form.remarks} onChange={(e) => setForm({ ...form, remarks: e.target.value })} /></Field>
-          <div className="flex justify-end gap-2 pt-2"><Button variant="secondary" type="button" onClick={() => setCreateOpen(false)}>Cancel</Button><Button variant="primary" type="submit">Save Inspection</Button></div>
+          {(() => {
+            const meta = form.qc_type === 'INBOUND' ? getGrnMeta(form.grn_id) : getProdMeta(form.production_id);
+            const maxSource = meta.totalQty > 0 ? meta.totalQty : null;
+            const insp = Number(form.inspected_qty || 0);
+            const pass = Number(form.passed_qty || 0);
+            const rej = Number(form.rejected_qty || 0);
+            const hasQtyError =
+              insp <= 0 ||
+              (maxSource !== null && insp > maxSource + 0.001) ||
+              pass < 0 ||
+              rej < 0 ||
+              Math.abs(pass + rej - insp) > 0.001;
+            return (
+              <div className="flex justify-end gap-2 pt-2">
+                <Button variant="secondary" type="button" onClick={() => setCreateOpen(false)}>Cancel</Button>
+                <Button variant="primary" type="submit" disabled={hasQtyError}>Save Inspection</Button>
+              </div>
+            );
+          })()}
         </form>
       </Modal>
       <Modal

@@ -1843,12 +1843,25 @@ export function ProductionModule() {
               </div>
             </div>
 
-            <div className="flex justify-end gap-2.5 pt-2 border-t border-[#E6ECE9]">
-              <Button variant="secondary" type="button" disabled={wipSaving} onClick={() => setWipOpen(false)}>Cancel</Button>
-              <Button variant="accent" type="submit" disabled={wipSaving || wipStats.remaining <= 0}>
-                {wipSaving ? 'Moving to WIP...' : 'Confirm & Move to WIP'}
-              </Button>
-            </div>
+            {(() => {
+              const reqQty = Number(wipForm.production_qty || 0);
+              const invalidWip = reqQty <= 0 || reqQty > wipStats.remaining + 0.001;
+              return (
+                <div className="space-y-2 pt-2 border-t border-[#E6ECE9]">
+                  {reqQty > wipStats.remaining + 0.001 && (
+                    <p className="text-[12px] font-semibold text-red-600">
+                      Production quantity ({reqQty}) cannot exceed remaining Sales Order quantity ({wipStats.remaining}).
+                    </p>
+                  )}
+                  <div className="flex justify-end gap-2.5">
+                    <Button variant="secondary" type="button" disabled={wipSaving} onClick={() => setWipOpen(false)}>Cancel</Button>
+                    <Button variant="accent" type="submit" disabled={wipSaving || wipStats.remaining <= 0 || invalidWip}>
+                      {wipSaving ? 'Moving to WIP...' : 'Confirm & Move to WIP'}
+                    </Button>
+                  </div>
+                </div>
+              );
+            })()}
           </form>
         )}
       </Modal>
@@ -1998,12 +2011,38 @@ export function ProductionModule() {
                 <div><p className="text-[10.5px] font-bold uppercase text-slate-500">Remaining WO Qty</p><p className="font-extrabold text-amber-700 mt-0.5 tabular-nums">{sendQcStats.remainingAfterProd} {unit}</p></div>
               </div>
 
-              <div className="flex justify-end gap-2.5 pt-2 border-t border-[#E6ECE9]">
-                <Button variant="secondary" type="button" disabled={sendQcSaving} onClick={() => setSendQcOpen(false)}>Cancel</Button>
-                <Button variant="accent" type="submit" disabled={sendQcSaving || sendQcStats.remainingProd <= 0}>
-                  {sendQcSaving ? 'Sending to QC...' : 'Confirm & Send to QC'}
-                </Button>
-              </div>
+              {(() => {
+                const actualNow = Number(sendQcForm.actual_produced_qty || 0);
+                const overProd = actualNow > sendQcStats.remainingProd + 0.001;
+                const badRej = sendQcStats.rejected < 0 || sendQcStats.rejected > actualNow + 0.001;
+                const overQc = sendQcStats.sending > sendQcStats.goodNow + 0.001;
+                const invalidSend = actualNow <= 0 || overProd || badRej || sendQcStats.sending <= 0 || overQc;
+                return (
+                  <div className="space-y-2 pt-2 border-t border-[#E6ECE9]">
+                    {overProd && (
+                      <p className="text-[12px] font-semibold text-red-600">
+                        Actual produced ({actualNow} {unit}) exceeds remaining Work Order quantity ({sendQcStats.remainingProd} {unit}).
+                      </p>
+                    )}
+                    {!overProd && badRej && (
+                      <p className="text-[12px] font-semibold text-red-600">
+                        Rejected quantity ({sendQcStats.rejected} {unit}) cannot exceed actual produced ({actualNow} {unit}).
+                      </p>
+                    )}
+                    {!overProd && !badRej && overQc && (
+                      <p className="text-[12px] font-semibold text-red-600">
+                        Quantity sending to QC ({sendQcStats.sending} {unit}) cannot exceed good produced ({sendQcStats.goodNow} {unit}).
+                      </p>
+                    )}
+                    <div className="flex justify-end gap-2.5">
+                      <Button variant="secondary" type="button" disabled={sendQcSaving} onClick={() => setSendQcOpen(false)}>Cancel</Button>
+                      <Button variant="accent" type="submit" disabled={sendQcSaving || sendQcStats.remainingProd <= 0 || invalidSend}>
+                        {sendQcSaving ? 'Sending to QC...' : 'Confirm & Send to QC'}
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })()}
             </form>
           );
         })()}
@@ -2125,12 +2164,38 @@ export function ProductionModule() {
                 onChange={(e) => setApproveQcForm({ ...approveQcForm, remarks: e.target.value })}
               />
             </Field>
-            <div className="flex justify-end gap-2.5 pt-2 border-t border-[#E6ECE9]">
-              <Button variant="secondary" type="button" disabled={approveQcSaving} onClick={() => setApproveQcItem(null)}>Cancel</Button>
-              <Button variant="accent" type="submit" disabled={approveQcSaving}>
-                {approveQcSaving ? 'Approving...' : 'Approve QC'}
-              </Button>
-            </div>
+            {(() => {
+              const maxInsp = Number(approveQcItem.inspected_qty || 0);
+              const insp = Number(approveQcForm.inspected_qty || 0);
+              const pass = Number(approveQcForm.passed_qty || 0);
+              const rej = Number(approveQcForm.rejected_qty || 0);
+              const invalidApprove =
+                insp <= 0 ||
+                (maxInsp > 0 && insp > maxInsp + 0.001) ||
+                pass < 0 ||
+                rej < 0 ||
+                Math.abs(pass + rej - insp) > 0.001;
+              return (
+                <div className="space-y-2 pt-2 border-t border-[#E6ECE9]">
+                  {maxInsp > 0 && insp > maxInsp + 0.001 && (
+                    <p className="text-[12px] font-semibold text-red-600">
+                      Inspected qty ({insp}) cannot exceed submitted quantity ({maxInsp}).
+                    </p>
+                  )}
+                  {!(maxInsp > 0 && insp > maxInsp + 0.001) && insp > 0 && Math.abs(pass + rej - insp) > 0.001 && (
+                    <p className="text-[12px] font-semibold text-red-600">
+                      Passed ({pass}) + Rejected ({rej}) must equal Inspected qty ({insp}).
+                    </p>
+                  )}
+                  <div className="flex justify-end gap-2.5">
+                    <Button variant="secondary" type="button" disabled={approveQcSaving} onClick={() => setApproveQcItem(null)}>Cancel</Button>
+                    <Button variant="accent" type="submit" disabled={approveQcSaving || invalidApprove}>
+                      {approveQcSaving ? 'Approving...' : 'Approve QC'}
+                    </Button>
+                  </div>
+                </div>
+              );
+            })()}
           </form>
         )}
       </Modal>
