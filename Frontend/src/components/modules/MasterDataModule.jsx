@@ -623,7 +623,12 @@ export function MasterDataModule() {
           status: form.status || 'ACTIVE',
         };
         if (editingMaterial) {
-          await api.put(`/raw-materials/${editingMaterial.material_id}`, payload);
+          const targetId = editingMaterial.material_id || editingMaterial.id || editingMaterial._id;
+          if (!targetId) {
+            toast('Missing raw material ID. Please refresh and try again.', 'error');
+            return;
+          }
+          await api.put(`/raw-materials/${targetId}`, payload);
           toast('Raw material updated successfully.');
         } else {
           await api.post('/raw-materials', payload);
@@ -1493,7 +1498,7 @@ export function MasterDataModule() {
             : tab === 'suppliers'
               ? (editingSupplier ? `Edit Supplier — ${editingSupplier.supplier_name}` : 'Add New Suppliers Record')
               : tab === 'rawMaterials'
-                ? (editingMaterial ? `Edit Raw Material — ${editingMaterial.material_name}` : 'Add New Raw Materials Record')
+                ? (editingMaterial ? `Edit Raw Material — ${editingMaterial.material_name || editingMaterial.item_code || 'Raw Material'}` : 'Add New Raw Materials Record')
                 : (editingFinishedGood ? `Edit Finished Good — ${editingFinishedGood.product_name}` : 'Add New Finished Goods Record')
         }
         subtitle="PaperFlow ERP Master Data Entry"
@@ -2601,7 +2606,7 @@ export function MasterDataModule() {
                 <div><p className="text-[11px] font-bold uppercase text-slate-400">Unit (UOM)</p><p className="font-semibold text-slate-700 mt-0.5">{m.unit || '—'}</p></div>
                 <div><p className="text-[11px] font-bold uppercase text-slate-400">Price / Unit</p><p className="font-bold text-[#17523F] mt-0.5 tabular-nums">{formatINR(m.price_per_unit || 0)}</p></div>
                 <div><p className="text-[11px] font-bold uppercase text-slate-400">Reorder Level</p><p className="font-semibold text-slate-700 mt-0.5 tabular-nums">{m.reorder_level ?? 0} <span className="text-[11.5px] text-[#174236]">{m.unit || ''}</span></p></div>
-                <div><p className="text-[11px] font-bold uppercase text-slate-400">HSN Code</p><p className="font-mono font-semibold text-slate-700 mt-0.5">{m.HSN_code || '—'}</p></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">HSN Code</p><p className="font-mono font-semibold text-slate-700 mt-0.5">{m.HSN || m.HSN_code || '—'}</p></div>
                 <div><p className="text-[11px] font-bold uppercase text-slate-400">GST Rate</p><p className="font-semibold text-slate-700 mt-0.5">{m.GST_rate ?? 0}%</p></div>
                 <div><p className="text-[11px] font-bold uppercase text-slate-400">Default Location</p><p className="font-semibold text-slate-700 mt-0.5">{m.default_location || '—'}</p></div>
                 <div><p className="text-[11px] font-bold uppercase text-slate-400">Current Stock</p><p className="font-bold text-[#0F1E36] mt-0.5 tabular-nums">{m.current_stock ?? 0} <span className="text-[11.5px] text-[#174236]">{m.unit || ''}</span></p></div>
@@ -2633,7 +2638,7 @@ export function MasterDataModule() {
                 <div><p className="text-[11px] font-bold uppercase text-slate-400">Unit (UOM)</p><p className="font-semibold text-slate-700 mt-0.5">{p.unit || '—'}</p></div>
                 <div><p className="text-[11px] font-bold uppercase text-slate-400">Selling Price</p><p className="font-bold text-[#17523F] mt-0.5 tabular-nums">{formatINR(p.price_per_unit || 0)}</p></div>
                   <div><p className="text-[11px] font-bold uppercase text-slate-400">Pack Conversion</p><p className="font-bold text-[#174236] mt-0.5 tabular-nums">{formatPackConversionLabel(p.selling_unit || p.unit || 'PCS', p.pieces_per_pack || 1)}</p></div>
-                <div><p className="text-[11px] font-bold uppercase text-slate-400">HSN Code</p><p className="font-mono font-semibold text-slate-700 mt-0.5">{p.HSN_code || '—'}</p></div>
+                <div><p className="text-[11px] font-bold uppercase text-slate-400">HSN Code</p><p className="font-mono font-semibold text-slate-700 mt-0.5">{p.HSN || p.HSN_code || '—'}</p></div>
                 <div><p className="text-[11px] font-bold uppercase text-slate-400">GST Rate</p><p className="font-semibold text-slate-700 mt-0.5">{p.GST_rate ?? 0}%</p></div>
                 <div><p className="text-[11px] font-bold uppercase text-slate-400">Current Stock</p><p className="font-bold text-[#0F1E36] mt-0.5 tabular-nums">{p.current_stock ?? 0}</p></div>
                 <div><p className="text-[11px] font-bold uppercase text-slate-400">BOM Components</p><p className="font-semibold text-slate-700 mt-0.5">{(p.BOM_embedded || []).length} item{(p.BOM_embedded || []).length === 1 ? '' : 's'}</p></div>

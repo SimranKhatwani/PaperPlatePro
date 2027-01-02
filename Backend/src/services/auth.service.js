@@ -44,7 +44,7 @@ const buildSessionResponse = async (user, tenant) => {
       is_active: true,
     })
       .select('branch_id branch_name address GSTIN is_active -_id')
-      .sort({ branch_id: 1 })
+      .sort({ createdAt: 1, branch_id: 1 })
       .lean();
   } else if (branchScope.branchIds.length > 0) {
     accessibleBranches = await Branch.find({
@@ -53,7 +53,7 @@ const buildSessionResponse = async (user, tenant) => {
       is_active: true,
     })
       .select('branch_id branch_name address GSTIN is_active -_id')
-      .sort({ branch_id: 1 })
+      .sort({ createdAt: 1, branch_id: 1 })
       .lean();
   }
 

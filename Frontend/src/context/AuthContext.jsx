@@ -71,6 +71,11 @@ export function AuthProvider({ children }) {
     });
   }, []);
 
+  const pickDefaultBranchId = (branches = []) => {
+    const main = branches.find((b) => /main/i.test(String(b.branch_name || '')));
+    return main?.branch_id || branches[0]?.branch_id || '';
+  };
+
   const hydrateSession = useCallback(async () => {
     const token = getStoredToken();
     if (!token) {
@@ -83,7 +88,9 @@ export function AuthProvider({ children }) {
       setSession(res.data);
       const branches = res.data?.accessible_branches || [];
       if (branches.length > 0) {
-        setActiveBranchId((prev) => (prev && branches.some((b) => b.branch_id === prev) ? prev : branches[0].branch_id));
+        setActiveBranchId((prev) =>
+          prev && branches.some((b) => b.branch_id === prev) ? prev : pickDefaultBranchId(branches)
+        );
       }
     } catch {
       setStoredToken('');
@@ -108,7 +115,7 @@ export function AuthProvider({ children }) {
     });
     const branches = res.data.accessible_branches || [];
     setActiveBranchId((prev) =>
-      prev && branches.some((b) => b.branch_id === prev) ? prev : (branches[0]?.branch_id || '')
+      prev && branches.some((b) => b.branch_id === prev) ? prev : pickDefaultBranchId(branches)
     );
     toast('Signed in successfully.', 'success');
     return res.data;
