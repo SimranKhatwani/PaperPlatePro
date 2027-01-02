@@ -370,7 +370,19 @@ export function DispatchModule() {
       { key: 'vehicle_number', label: 'Vehicle' },
       { key: 'driver_name', label: 'Driver' },
       { key: 'driver_phone', label: 'Phone' },
-      { key: 'invoices', label: 'Invoices', render: (r) => (r.invoice_references_embedded || []).length },
+      {
+        key: 'invoices',
+        label: 'Invoice #',
+        render: (r) => {
+          const refs = r.invoice_references_embedded || [];
+          if (refs.length === 0) return <span className="text-slate-400">—</span>;
+          return (
+            <span className="font-mono text-[12.5px] font-semibold text-[#174236] whitespace-nowrap">
+              {refs.map((i) => shortId(i.invoice_id, i.invoice_number)).join(', ')}
+            </span>
+          );
+        },
+      },
       { key: 'status', label: 'Status', render: (r) => <StatusText status={r.status} /> },
       {
         key: 'actions',
